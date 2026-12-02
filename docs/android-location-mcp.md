@@ -113,6 +113,9 @@ location_stream_stop      stops now and clears the queue (the phone's Stop butto
 | `scripts/e2e_mcp.py`, 22 checks, same APK: denied permission, approximate-only, pairing, 401, Origin, background fix, offline, location off, revoke, stop | **ALL PASSED** | **SIMULATED** |
 | Physical phone | **not run** | none: no real GPS accuracy, no real cellular, no real Android OEM background limits measured |
 
+Cold start: on a freshly booted emulator the first `get_location` can return `stale` (the old cached fix, honestly flagged with its age) because the GPS has
+nothing listening yet; the retry returns `ok`. Expect the same on a real phone after a long idle: agents should retry once.
+
 Not tested: other Android versions or OEMs (battery managers can kill a foreground service), the https delivery path against a real TLS
 server (the e2e uses http on loopback), Windows host (adb is the same there), AOS tools that need privileges.
 
@@ -133,20 +136,39 @@ AOS tools exist only on arm64 devices (the bundled binary is arm64); other CPUs 
 
 ## F-Droid
 
-**Self-hosted (fdroid.deemwar.com), not done, needs owner approval.** Follows the `fdroid` skill ("Add a different app"):
+**Published 2026-12-02 to the existing Deemwar repo** (owner authorization via task 17ebac5e), not Google Play, no new repository.
 
-1. Copy `fdroid/com.deemwar.locationmcp.yml` to `~/upipay-release-local/fdroid/metadata/` and to `~/muthu/deemwarworkspace/fdroid/metadata/`.
-2. Copy the staged APK to `~/upipay-release-local/fdroid/repo/com.deemwar.locationmcp_2.apk`.
-3. Add the cert hash above to `Policy.TRUSTED_CERT_SHA256` in fdroidadmin (`Repo.kt`) and publish a Device Admin version, or it shows the app but blocks the install.
-4. Copy `publish-deviceadmin.sh` to `publish-locationmcp.sh` (build step replaced by `scripts/release.sh`), run it, then `scripts/verify.sh 2 com.deemwar.locationmcp`.
-5. On the phone: F-Droid app, repo `https://fdroid.deemwar.com/repo`, refresh, install.
+| | |
+|---|---|
+| Repository URL | `https://fdroid.deemwar.com/repo` (landing page `https://fdroid.deemwar.com`) |
+| Repo signing fingerprint | `302cd39360ead81be14ef80102d41cc40d0e9783066ebd92cb05c74995b9e8cf` |
+| Package ID | `com.deemwar.locationmcp` |
+| Version | 0.2.0 (versionCode 2), 8.1 MB, minSdk 26, targetSdk 35 |
+| APK | `https://fdroid.deemwar.com/repo/com.deemwar.locationmcp_2.apk`, sha256 `d26768399029c5a4d103b6eeb793d303b68ea275968bc1a2887284ec5fa86f0e` |
+| App signing cert (SHA-256) | `055929f854e39b55ff8c25bbf99f541f818c974ea0b134b87fdfad3b8f8a10ad` |
 
-Step 4 deploys to a public site, so it was not run. No Google Play Services or tracker is in the APK. The bundled binary is built from this
-repo's source (`scripts/build-aos.sh`), not downloaded.
+The listing says plainly: early build, tested on an emulator only, screen-control tools not available. The other four apps (Device Admin v16,
+UPI Forwarder v4, Hello v3, Counter v3) were not touched; their APKs still serve.
+
+**Install on the phone** (pick one):
+
+1. *adb, works on the work-profile phone* (`scripts/phone-sync.sh` in `~/muthu/deemwarworkspace/fdroid`, which checks sha256 and the pinned cert):
+   ```sh
+   ~/muthu/deemwarworkspace/fdroid/scripts/phone-sync.sh com.deemwar.locationmcp
+   ```
+   USB debugging on, phone unlocked. (`setup-phone.sh` now installs it too, with the other repo apps.)
+2. *F-Droid app:* add `https://fdroid.deemwar.com/repo` (fingerprint above), refresh, install **Deemwar Location**. On an Intune work-profile
+   phone the work policy can block this path; use option 1.
+3. *Deemwar Admin:* **not yet.** Its pinned-certificate list does not contain this app's cert, so it shows the app but blocks the install, until
+   a Device Admin release adds `055929f8…` to `Policy.TRUSTED_CERT_SHA256`. That is a change to another product, so it was not made.
+
+Then follow "Use it" above. First thing to try on the phone: Allow location (Precise), Share for 1 hour, New pairing code.
+
+**Update flow:** bump `versionCode`/`versionName`, `scripts/release.sh`, then `~/muthu/deemwarworkspace/fdroid/scripts/publish-locationmcp.sh <versionCode>`
+and `scripts/verify.sh <versionCode> com.deemwar.locationmcp`. Old APKs stay in the repo.
 
 **Official F-Droid, separate and not assumed.** Template: `fdroid/fdroiddata-submission.yml`. It needs a public source repo (owner decision per
-deemwar-kernel ch. 27) and a `prebuild` that builds the Go binary (a Go toolchain in the F-Droid build server, to be agreed with the reviewers);
-a 17 MB prebuilt-looking native binary in an APK draws scrutiny, so expect questions. Acceptance is up to F-Droid and takes weeks.
+deemwar-kernel ch. 27) and a `prebuild` that builds the Go binary; a bundled native binary draws reviewer scrutiny. Acceptance takes weeks and is up to F-Droid.
 
 ## Blockers and decisions (owner)
 
@@ -157,7 +179,7 @@ a 17 MB prebuilt-looking native binary in an APK draws scrutiny, so expect quest
    (The webhook stream is outbound from the phone, so it does work on mobile data to an https endpoint.)
 3. **Real-phone test**, with the owner's go-ahead and the screen unlocked: `scripts/e2e_mcp.py e8fe7c809665 <apk> --device` (safe subset). The
    full suite toggles settings and is emulator-only.
-4. **applicationId** `com.deemwar.locationmcp` is permanent once published (aos brand is personal, the F-Droid repo is deemwar's): confirm.
-5. **Publish** to fdroid.deemwar.com and the Device Admin cert pin: approve.
+4. **applicationId** `com.deemwar.locationmcp` is now published and permanent (aos brand is personal, the F-Droid repo is deemwar's). Owner authorized publishing; the name was not separately confirmed.
+5. **Device Admin cert pin**: add the cert to `Policy.TRUSTED_CERT_SHA256` and release Device Admin, so it can install this app. Not done.
 6. **Approximate fixes** need a network location provider on the phone (Google or microG).
 7. AOS `process` sees only the app's own processes; `watch` and `serve` are not MCP tools; no QR pairing (typed code).

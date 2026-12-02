@@ -5,7 +5,7 @@ License: Apache-2.0
 AuthorName: Deemwar
 Name: Deemwar Location
 AutoName: Deemwar Location
-Summary: Your phone for your paired agent: GPS, files and AOS tools
+Summary: Your phone for your paired agent, GPS and AOS tools
 Description: |-
   Lets a terminal or voice agent you paired use this phone through an
   authenticated MCP endpoint: one precise GPS fix on demand, and, if you
@@ -15,6 +15,9 @@ Description: |-
   Optionally, an agent can set a webhook address for location updates, but
   nothing is sent until you tap Start on the phone and confirm, and a
   notification with a Stop button stays on while it runs.
+  Early build: tested on an Android emulator, not yet on physical phones.
+  Screen-control tools (windows, mouse, keys, screenshots) are not available
+  on Android yet.
   The phone is never tracked in the background without that opt-in. Pairing
   uses a one-time code shown on the phone, tokens are revocable from the
   phone, and there is no Google Play Services or any tracker.

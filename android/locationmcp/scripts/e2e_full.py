@@ -105,8 +105,13 @@ check("pairing scopes chosen on the phone", set(scope_full.split(",")) == {"loca
 s, b = rpc(tok_loc, "tools/list"); loc_names = [t["name"] for t in b["result"]["tools"]]
 check("location-only pairing sees exactly the original 2 tools", loc_names == ["get_location", "location_status"], str(loc_names))
 geo(12.9716, 77.5946); time.sleep(2)
+# A cold GPS (fresh boot, nothing listening yet) can miss the first request: the app then returns the old cached fix flagged
+# 'stale' with its age instead of pretending. So: the first answer must be ok or an honest stale, and a retry must be ok.
 s, sc, err = tool(tok_loc, "get_location", {"max_age_seconds": 0, "timeout_seconds": 20})
-check("get_location still works (precise, fresh, simulated)", sc and sc["status"] == "ok" and sc["simulated_device"] is True and sc["precision"] == "precise" and sc["age_s"] <= 15, sc and sc["status"])
+first = sc["status"]
+check("first get_location after a cold start is ok or honestly stale", first in ("ok", "stale") and (first == "ok" or sc["age_s"] > 10), f"first={first}")
+if first != "ok": geo(12.9716, 77.5946); time.sleep(2); s, sc, err = tool(tok_loc, "get_location", {"max_age_seconds": 0, "timeout_seconds": 20})
+check("get_location still works (precise, fresh, simulated)", sc and sc["status"] == "ok" and sc["simulated_device"] is True and sc["precision"] == "precise" and sc["age_s"] <= 15, f"status={sc['status']} (first call was {first})")
 s, sc, err = tool(tok_loc, "location_status"); check("location_status still works and returns no coordinates", sc and "latitude" not in sc)
 
 # ---------- AOS capability set through the same endpoint ----------
