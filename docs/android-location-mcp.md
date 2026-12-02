@@ -1,6 +1,6 @@
 # Deemwar Location (Android): AOS, GPS and location updates on one paired endpoint
 
-App: `android/locationmcp/` · applicationId `com.deemwar.locationmcp` · v0.3.0 · minSdk 26 · targetSdk 35.
+App: `android/locationmcp/` · applicationId `com.deemwar.locationmcp` · v0.3.1 · minSdk 26 · targetSdk 35.
 Branch/worktree: `feat/android-location-mcp` at `~/muthu/gitworkspace/aos-wt-android-location`. Design: ADR 0003.
 
 One app, one pairing, one MCP endpoint (`POST /mcp`). It carries:
@@ -11,7 +11,7 @@ One app, one pairing, one MCP endpoint (`POST /mcp`). It carries:
 3. **Location updates to a webhook** (optional, off until the person starts it on the phone): `location_stream_configure`,
    `location_stream_status`, `location_stream_stop`.
 
-## Install once, update the Go logic and the React UI without reinstalling (v0.3.0, ADR 0004)
+## Install once, update the Go logic and the React UI without reinstalling (v0.3.1, ADR 0004)
 
 The APK is the **stable host**: permissions, the native bridge, GPS on demand, the opt-in location stream, the paired MCP endpoint, the updater and a WebView.
 Two things inside it now update on their own from the Deemwar artifact repository, without a new APK, a reinstall or a package-manager step:
@@ -137,17 +137,19 @@ location_stream_stop      stops now and clears the queue (the phone's Stop butto
   Credentials in the URL are refused. Enforced in code (`UrlPolicy`) because Android's network security config cannot express ranges.
 - The bearer token is stored in the app's private preferences (not encrypted at rest); it is never returned by any tool.
 
-## Tests (2026-12-02): updates (v0.3.0)
+## Tests (2026-12-02): updates (v0.3.1)
 
 | What | Result | Real or simulated |
 |---|---|---|
 | 92 Kotlin unit tests (66 earlier + 26 updater: signature, wrong key, backup key, tampered manifest and artifact, replay, forward-only codes, host API, health failure and rollback, crash recovery, runtime rollback, pruning, zip-slip, manifest strictness, offline, reset, a manifest signed by the Go tool verified by Kotlin) | all pass | logic only |
-| 11 Go tests (WASM host: v1 and v2 modules, host imports, deadline, bad module, size limits; signing tool) | all pass | logic only |
-| `scripts/e2e_update.py`: 34 checks on **Android 15 and Android 16 (API 36.1)** emulators, debug build with a local channel signed by the test key, driving the real React UI over CDP and native dialogs: logic updates alone, UI updates alone, APK facts unchanged, tampered module, wrong signing key, edited manifest, replayed older manifest, module failing its health check (rolled back), UI that never says ready (rolled back by itself), Use built-in, offline | **ALL PASSED on both** | **SIMULATED** (emulator) |
+| 16 Go tests (WASM host: v1 and v2 modules, host imports, deadline, reset after a deadline, unhealthy after repeated failures, a hanging module, bad module, size limits; signing tool) | all pass | logic only |
+| `scripts/e2e_update.py`: 38 checks on **Android 15, Android 16 (API 36.1) and Android 17 (API 37.0)** emulators, debug build with a local channel signed by the test key, driving the real React UI over CDP and native dialogs: logic updates alone, UI updates alone, APK facts unchanged, tampered module, wrong signing key, edited manifest, replayed older manifest, module failing its health check (rolled back), UI that never says ready (rolled back by itself), a module that passes its health check and then hangs in every call (cut off by the deadline, reset, then rolled back by itself), Use built-in, offline | **ALL PASSED on all three** | **SIMULATED** (emulator) |
+| Exec / `System.load` probe from inside the app (see ADR 0004) | same on 15, 16 and 17: exec from the app's storage denied, `System.load` allowed | emulators |
+| `scripts/e2e_upgrade.py`: install the published **0.2.0**, pair, then `adb install -r` the published **0.3.1** over it | ALL PASSED: same install, pairing survives, its reach did not widen | SIMULATED |
 | `scripts/e2e_update_real.py`: **release APK against the real `downloads.deemwar.com/locationmcp/`**, production key: logic 1.0.0 to 1.1.0, then UI 1.0.0 to 1.1.0, `dumpsys package` identical (versionCode 3, install time, path) before and after | **ALL PASSED** | **SIMULATED** GPS; real network and real repository |
-| Same script with `--converge`, using the APK **as downloaded from the live F-Droid repo**, on Android 15 and 16: a fresh install reaches the latest signed UI and logic by itself | ALL PASSED on both | SIMULATED |
-| Earlier suites on the 0.3.0 release APK: `e2e_full.py` 47 checks, `e2e_mcp.py` 22 checks | ALL PASSED | SIMULATED |
-| Physical phone, Android 17, a real TLS webhook | **not run** | none |
+| Same script with `--converge`, using 0.3.1 **as downloaded from the live F-Droid repo**, on Android 15, 16 and 17: a fresh install reaches the latest signed UI and logic by itself | ALL PASSED on all three | SIMULATED |
+| Earlier suites on the 0.3.1 release APK (Android 17 emulator): `e2e_full.py` 47 checks, `e2e_mcp.py` 22 checks | ALL PASSED | SIMULATED |
+| A physical phone, or a real TLS webhook | **not run** | none |
 
 ## Tests (2026-12-02): location, AOS and stream (v0.2.0, still passing on 0.3.0)
 
@@ -171,10 +173,10 @@ cd android/locationmcp
 scripts/build-aos.sh                                   # AOS for android/arm64 -> app/src/main/jniLibs (git-ignored)
 JAVA_HOME=~/.jenv/versions/openjdk64-17.0.19 gradle testDebugUnitTest assembleDebug
 scripts/release.sh                                     # builds AOS, tests, signs with the app's own key (via sec), stages the APK
-adb install -r ~/upipay-release-local/apk/com.deemwar.locationmcp_3.apk
+adb install -r ~/upipay-release-local/apk/com.deemwar.locationmcp_4.apk
 ```
 
-**Install artifact:** `~/upipay-release-local/apk/com.deemwar.locationmcp_3.apk` (11.7 MB, v0.3.0, versionCode 3, v2 signature), cert SHA-256
+**Install artifact:** `~/upipay-release-local/apk/com.deemwar.locationmcp_4.apk` (11.7 MB, v0.3.1, versionCode 4, v2 signature), cert SHA-256
 `055929f854e39b55ff8c25bbf99f541f818c974ea0b134b87fdfad3b8f8a10ad` (same key as v1: it updates in place). Key
 `~/upipay-release-local/deemwar-locationmcp.jks`, password in `sec` as `LOCATIONMCP_APP_KS_PASS`. Back it up: losing it ends updates.
 AOS tools exist only on arm64 devices (the bundled binary is arm64); other CPUs install the app with location and stream but no AOS tools.
@@ -188,8 +190,8 @@ AOS tools exist only on arm64 devices (the bundled binary is arm64); other CPUs 
 | Repository URL | `https://fdroid.deemwar.com/repo` (landing page `https://fdroid.deemwar.com`) |
 | Repo signing fingerprint | `302cd39360ead81be14ef80102d41cc40d0e9783066ebd92cb05c74995b9e8cf` |
 | Package ID | `com.deemwar.locationmcp` |
-| Version | **0.3.0 (versionCode 3), 11.7 MB**, minSdk 26, targetSdk 35. This is the bootstrap: install it once. 0.2.0 is still in the repo |
-| APK | `https://fdroid.deemwar.com/repo/com.deemwar.locationmcp_3.apk`, sha256 `64beb467f1ab02e317a93690335f05b09b09bb9d5295affb6eb9b54d94df8e36` |
+| Version | **0.3.1 (versionCode 4), 11.7 MB**, minSdk 26, targetSdk 35. This is the bootstrap: install it once. 0.2.0 and 0.3.0 stay in the repo (0.3.0 has the hung-module flaw fixed in 0.3.1) |
+| APK | `https://fdroid.deemwar.com/repo/com.deemwar.locationmcp_4.apk`, sha256 `a074660d8e0a8362b01470938761e0d5c59d545ca58944d20d3e517c64ef354d` |
 | App signing cert (SHA-256) | `055929f854e39b55ff8c25bbf99f541f818c974ea0b134b87fdfad3b8f8a10ad` |
 
 The listing says plainly: early build, tested on an emulator only, screen-control tools not available. The other four apps (Device Admin v16,

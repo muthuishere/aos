@@ -241,6 +241,22 @@ time.sleep(12)   # the app waits 10 s for the bundle to say ready
 t = wait_text("UI 1.1.0", 15)
 check("a bundle that never says ready is rolled back to the previous UI by itself", "UI 1.1.0" in t, re.search(r"UI [^\n]*", t).group(0) if re.search(r"UI [^\n]*", t) else t[:60])
 hs = host_status(tok); check("state records ui code 5 as bad and uses code 2", hs["ui"]["code"] == 2)
+# 6b. a module that passes its health check but never returns from a real call: cut off by the deadline, reset, then rolled back
+hang_wasm = os.path.join(chan, "logic-6.wasm")
+subprocess.run([os.path.join(here, "build-logic.sh"), hang_wasm, "9.9.8", "6", "hang"], check=True)
+publish(12, ui="2:1.1.0:2", logic="6:9.9.8")
+click_button("Check for updates"); time.sleep(3); tap_ui_button_and_dialog("Install update", "Install"); time.sleep(8)
+hs = host_status(tok)
+check("hanging module passes the health check (ping and tools answer) and is activated", hs["logic"]["code"] == 6, f"logic={hs['logic']['code']}")
+errs = []
+for i in range(3):   # each call runs into the 10 s deadline
+    t0 = time.time(); r, e = tool(tok, "logic_location_digest", {"max_age_seconds": 0}); errs.append((round(time.time() - t0), (r if isinstance(r, str) else str(e))[:60]))
+print("INFO hang calls (seconds, answer):", errs)
+check("every hanging call returns an error instead of freezing the app", all(x[0] <= 25 for x in errs), str(errs))
+time.sleep(2); hs = host_status(tok)
+check("after repeated failures the module is rolled back to the previous logic by itself", hs["logic"]["code"] == 2 and hs["logic"]["version"] == "1.1.0", f"logic={hs['logic']['code']} v={hs['logic']['version']}")
+d3, _ = tool(tok, "logic_location_digest", {"max_age_seconds": 0}); check("and the rolled-back logic answers normally again", d3 and d3.get("logic_version") == "1.1.0")
+
 # 7. safe mode reset
 click_button("Use built-in"); tap_text("Reset"); time.sleep(5)
 t = wait_text("UI 1.0.0", 15); hs = host_status(tok)

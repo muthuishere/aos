@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -35,20 +36,44 @@ type Engine struct {
 	rt       wazero.Runtime
 	mod      api.Module
 	host     Host
+	wasm     []byte
 	alloc    api.Function
 	free     api.Function
 	callFn   api.Function
+	resets   int // consecutive calls that ended with the instance closed
 	Deadline time.Duration
 }
+
+// ErrReset: this call failed and the instance was thrown away; the next call starts a fresh one.
+// ErrUnhealthy: it keeps happening, so the module itself is bad (the phone's updater rolls it back).
+var (
+	ErrReset     = errors.New("module was reset")
+	ErrUnhealthy = errors.New("module keeps failing")
+)
+
+const MaxConsecutiveResets = 3
 
 // New compiles and starts a module. A module without the three exports (alloc, free, call) is refused.
 func New(ctx context.Context, wasm []byte, host Host) (*Engine, error) {
 	if len(wasm) == 0 || len(wasm) > MaxModuleBytes {
 		return nil, fmt.Errorf("module size %d out of range", len(wasm))
 	}
+	e := &Engine{host: host, wasm: wasm, Deadline: DefaultDeadline}
+	if err := e.instantiate(ctx); err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+// instantiate builds a fresh runtime and instance from the module bytes (used at start and after a reset).
+func (e *Engine) instantiate(ctx context.Context) error {
+	if e.rt != nil {
+		e.rt.Close(ctx)
+		e.rt, e.mod = nil, nil
+	}
+	host := e.host
 	rt := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigInterpreter().
 		WithMemoryLimitPages(MemoryPages).WithCloseOnContextDone(true))
-	e := &Engine{rt: rt, host: host, Deadline: DefaultDeadline}
 
 	_, err := rt.NewHostModuleBuilder("host").
 		NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(func(ctx context.Context, m api.Module, st []uint64) {
@@ -73,31 +98,59 @@ func New(ctx context.Context, wasm []byte, host Host) (*Engine, error) {
 		Instantiate(ctx)
 	if err != nil {
 		rt.Close(ctx)
-		return nil, err
+		return err
 	}
 	wasi_snapshot_preview1.MustInstantiate(ctx, rt) // clock, random, exit only: no file system is mounted, no args, no env
 
-	mod, err := rt.InstantiateWithConfig(ctx, wasm, wazero.NewModuleConfig().
+	mod, err := rt.InstantiateWithConfig(ctx, e.wasm, wazero.NewModuleConfig().
 		WithStartFunctions("_initialize").WithName("logic"))
 	if err != nil {
 		rt.Close(ctx)
-		return nil, fmt.Errorf("start module: %w", err)
+		return fmt.Errorf("start module: %w", err)
 	}
-	e.mod = mod
+	e.rt, e.mod = rt, mod
 	e.alloc, e.free, e.callFn = mod.ExportedFunction("alloc"), mod.ExportedFunction("free"), mod.ExportedFunction("call")
 	if e.alloc == nil || e.free == nil || e.callFn == nil {
 		rt.Close(ctx)
-		return nil, errors.New("module must export alloc, free and call")
+		e.rt, e.mod = nil, nil
+		return errors.New("module must export alloc, free and call")
 	}
-	return e, nil
+	return nil
 }
 
 // Call sends one JSON request and returns the module's JSON answer. One call at a time; each has a deadline.
 func (e *Engine) Call(ctx context.Context, req []byte) ([]byte, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.resets >= MaxConsecutiveResets {
+		return nil, ErrUnhealthy
+	}
+	// A call that ran past its deadline closes the instance for good. Start a fresh one instead of staying dead.
+	if e.mod == nil || e.mod.IsClosed() {
+		if err := e.instantiate(context.Background()); err != nil {
+			e.resets++
+			return nil, fmt.Errorf("%w: %v", ErrReset, err)
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, e.Deadline)
 	defer cancel()
+	out, err := e.callOnce(ctx, req)
+	if err != nil && e.mod != nil && e.mod.IsClosed() {
+		e.resets++
+		e.mod = nil
+		if e.resets >= MaxConsecutiveResets {
+			return nil, fmt.Errorf("%w: %v", ErrUnhealthy, err)
+		}
+		return nil, fmt.Errorf("%w: %v", ErrReset, err)
+	}
+	// Only a real tool call proves the module healthy: "ping" and "tools" answer even on a module that hangs in every call.
+	if err == nil && isToolCall(req) {
+		e.resets = 0
+	}
+	return out, err
+}
+
+func (e *Engine) callOnce(ctx context.Context, req []byte) ([]byte, error) {
 	r, err := e.alloc.Call(ctx, uint64(len(req)))
 	if err != nil {
 		return nil, fmt.Errorf("alloc: %w", err)
@@ -126,4 +179,17 @@ func (e *Engine) Call(ctx context.Context, req []byte) ([]byte, error) {
 	return out, nil
 }
 
-func (e *Engine) Close(ctx context.Context) { e.rt.Close(ctx) }
+func (e *Engine) Close(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.rt != nil {
+		e.rt.Close(ctx)
+	}
+}
+
+func isToolCall(req []byte) bool {
+	var h struct {
+		Op string `json:"op"`
+	}
+	return json.Unmarshal(req, &h) == nil && h.Op == "call"
+}

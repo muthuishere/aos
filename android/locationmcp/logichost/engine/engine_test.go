@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,13 +31,14 @@ func build(name, ver, code string, extra ...string) string {
 	return out
 }
 
-var v2, v1, bad string
+var v2, v1, bad, hang string
 
 func TestMain(m *testing.M) {
 	dir, _ = os.MkdirTemp("", "wasm")
 	v2 = build("v2.wasm", "1.1.0", "2")
 	v1 = build("v1.wasm", "1.0.0", "1", "v1")
 	bad = build("bad.wasm", "9.9.9", "99", "badping")
+	hang = build("hang.wasm", "9.9.8", "98", "hang")
 	c := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(c)
@@ -137,6 +139,24 @@ func TestDeadlineStopsARunawayCall(t *testing.T) {
 	if _, err := e.Call(context.Background(), []byte(`{"op":"ping"}`)); err == nil {
 		t.Fatal("deadline not enforced")
 	}
+	// the question that matters in production: is the module still usable afterwards?
+	e.Deadline = DefaultDeadline
+	if _, err := e.Call(context.Background(), []byte(`{"op":"ping"}`)); err != nil {
+		t.Logf("after a deadline the module is unusable: %v", err)
+		t.Fail()
+	}
+}
+
+func TestOneBadCallDoesNotBreakTheNextOne(t *testing.T) {
+	e := load(t, bad)
+	if _, err := e.Call(context.Background(), []byte(`{"op":"ping"}`)); err == nil {
+		t.Fatal("badping module answered its ping")
+	}
+	// a Go panic ends the instance; a later call must either work or fail cleanly so the host can restart it
+	if _, err := e.Call(context.Background(), []byte(`{"op":"tools"}`)); err != nil {
+		t.Logf("after a panic the module is unusable: %v", err)
+		t.Fail()
+	}
 }
 
 func TestRejectsNonModulesAndOversize(t *testing.T) {
@@ -163,4 +183,74 @@ func TestColdLoadTime(t *testing.T) {
 	_, _ = e.Call(context.Background(), []byte(`{"op":"ping"}`))
 	t.Logf("cold load %v, first call %v", load, time.Since(t1))
 	e.Close(context.Background())
+}
+
+func TestRepeatedDeadlinesMarkTheModuleUnhealthy(t *testing.T) {
+	e := load(t, v2)
+	e.Deadline = time.Nanosecond
+	var last error
+	for i := 0; i < MaxConsecutiveResets+1; i++ {
+		_, last = e.Call(context.Background(), []byte(`{"op":"ping"}`))
+		if last == nil {
+			t.Fatal("deadline not enforced")
+		}
+	}
+	if !errors.Is(last, ErrUnhealthy) {
+		t.Fatalf("want ErrUnhealthy after %d resets, got %v", MaxConsecutiveResets, last)
+	}
+	e.Deadline = DefaultDeadline
+	if _, err := e.Call(context.Background(), []byte(`{"op":"ping"}`)); !errors.Is(err, ErrUnhealthy) {
+		t.Fatal("an unhealthy module must stay refused so the phone can roll it back")
+	}
+}
+
+func TestASuccessfulCallClearsTheResetCount(t *testing.T) {
+	e := load(t, v2)
+	for round := 0; round < 3; round++ {
+		e.Deadline = time.Nanosecond
+		if _, err := e.Call(context.Background(), []byte(`{"op":"ping"}`)); !errors.Is(err, ErrReset) {
+			t.Fatalf("round %d: want ErrReset, got %v", round, err)
+		}
+		e.Deadline = DefaultDeadline
+		if _, err := e.Call(context.Background(), []byte(`{"op":"call","name":"logic_location_digest","args":{}}`)); err != nil {
+			t.Fatalf("round %d: a fresh instance must work: %v", round, err)
+		}
+	}
+}
+
+func TestPingAndToolsDoNotHideAModuleThatFailsEveryCall(t *testing.T) {
+	e := load(t, v2)
+	for i := 0; i < MaxConsecutiveResets; i++ {
+		e.Deadline = time.Nanosecond
+		_, _ = e.Call(context.Background(), []byte(`{"op":"call","name":"logic_location_digest","args":{}}`))
+		e.Deadline = DefaultDeadline
+		if i < MaxConsecutiveResets-1 { // in between, cheap ops succeed, exactly as the MCP layer does before every tool call
+			if _, err := e.Call(context.Background(), []byte(`{"op":"tools"}`)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := e.Call(context.Background(), []byte(`{"op":"ping"}`)); !errors.Is(err, ErrUnhealthy) {
+		t.Fatalf("successful ping/tools must not clear the failure count: %v", err)
+	}
+}
+
+func TestAModuleThatNeverReturnsIsCutOffAndReported(t *testing.T) {
+	e := load(t, hang)
+	if _, err := e.Call(context.Background(), []byte(`{"op":"ping"}`)); err != nil {
+		t.Fatal("a hanging module still passes ping and tools; that is why the deadline exists:", err)
+	}
+	e.Deadline = 300 * time.Millisecond
+	var last error
+	start := time.Now()
+	for i := 0; i < MaxConsecutiveResets; i++ {
+		_, _ = e.Call(context.Background(), []byte(`{"op":"tools"}`)) // what the MCP layer asks before every tool call
+		_, last = e.Call(context.Background(), []byte(`{"op":"call","name":"logic_location_digest","args":{}}`))
+	}
+	if !errors.Is(last, ErrUnhealthy) {
+		t.Fatalf("want ErrUnhealthy, got %v", last)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("the deadline did not cut the loop off promptly: %v", time.Since(start))
+	}
 }

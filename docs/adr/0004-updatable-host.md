@@ -1,6 +1,6 @@
 # ADR 0004: install the APK once, update the Go logic and the React UI without reinstalling
 
-- Status: **Accepted**, built and tested on Android 15 and 16 emulators and the real update channel. Not tested on Android 17 or a physical phone.
+- Status: **Accepted**, built and tested on Android 15, 16 and **17** emulators and against the real update channel. Not tested on a physical phone.
 - Date: 2026-12-02. Task: dmcp 681f6541. Branch `feat/android-location-mcp`. Builds on ADR 0003.
 
 ## Context
@@ -13,11 +13,14 @@ not an option, and the owner ruled out lowering targetSdk, disabling SELinux and
 
 From **inside the app process** (`untrusted_app` SELinux domain, targetSdk 35; a debug-only probe, not `run-as`, which can use a different domain):
 
-| Probe | Android 15 (API 35, emulator) | Android 16 (API 36.1, emulator) |
-|---|---|---|
-| exec an ELF the APK shipped, from the native library dir | works | works |
-| exec the same bytes after the app wrote them to its own `filesDir` | **error=13 Permission denied** | **error=13 Permission denied** |
-| `System.load` of a shared library the app wrote to `filesDir` (writable, and read-only) | works | works |
+| Probe | Android 15 (API 35) | Android 16 (API 36.1) | **Android 17 (API 37.0)** |
+|---|---|---|---|
+| exec an ELF the APK shipped, from the native library dir | works | works | works |
+| exec the same bytes after the app wrote them to its own `filesDir` | **error=13 Permission denied** | **error=13 Permission denied** | **error=13 Permission denied** |
+| `System.load` of a shared library the app wrote to `filesDir` (writable, and read-only) | works | works | works |
+
+All three are Google APIs arm64 emulator images (Android 17 is `system-images;android-37.0;google_apis;arm64-v8a`). The probe app targets SDK 35 and ran in the
+`untrusted_app` domain (`untrusted_app_34` on Android 17). These are emulators, not a physical Android 17 phone.
 
 The ownshop app documents the same `System.load` result on API 35 and ships its Go engine that way (`docs/android.md` in its worktree).
 Other measurements:
@@ -70,7 +73,7 @@ or click, and does nothing on Cancel. Location permission is the Android system 
   `https://downloads.deemwar.com/locationmcp/`); no redirects. Only the people holding the signing keys can make the app run new logic or UI.
 - Host API compatibility: `min_host_api` per artifact. A release needing a newer bridge is reported as "APK update needed" and not applied.
 
-**Distribution.** First install: the APK from the Deemwar F-Droid repo (0.3.0). After that: the artifact repository
+**Distribution.** First install: the APK from the Deemwar F-Droid repo (0.3.1; 0.3.0 had the hang flaw above and stays in the repo only for history). After that: the artifact repository
 (`downloads.deemwar.com/locationmcp/`, R2 bucket `deemwar-downloads`): immutable `ui-<code>.zip` and `logic-<code>.wasm`, then the
 signature and `manifest.json` last, both `no-cache`. APK updates only for native bridge, permission or security changes, a new bundled
 binary, or an unavoidable OS change.
@@ -84,13 +87,22 @@ binary, or an unavoidable OS change.
 
 ## Limits (read these)
 
-- **Android 17 was not tested.** No API 37 system image exists in the SDK manager and no Android 17 device is attached. The probes ran on
-  Android 15 and 16. Whether a future release restricts any of this is unknown. The WASM route is chosen precisely because it does not rely on
-  executing or loading downloaded native code.
+- **Android 17 was tested on an emulator only** (API 37.0 Google APIs, arm64), not on a physical phone: the probe, all 38 update checks and the fresh-install
+  convergence run there and pass. I first said no API 37 image existed; that was wrong, my package listing had been cut short. Whether a later release restricts
+  any of this is unknown. The WASM route is chosen precisely because it does not rely on executing or loading downloaded native code.
 - **The 124 AOS tools are native.** They cannot be updated over the air (the CLI does not compile to WASM); they change with an APK.
+- **A module that hangs is cut off, not waited for.** Each call has a 10 s deadline. Passing it closes the wazero instance for good (found in testing: without a fix the
+  host kept a dead module and nothing recovered it). The host now builds a fresh instance on the next call; three failed tool calls in a row (a successful *tool call* resets
+  the count, a successful `ping` or `tools` does not, because a hanging module still answers those) make the host report the module as failing, and the app rolls it back to the
+  previous logic by itself (tested end to end with a module that passes its health check and then hangs). The fix lives in the native host, so it shipped in the APK, 0.3.1.
 - **Logic modules are interpreted:** about 0.5 s to start and about 2 ms per call on a mid-range phone. Fine for decisions and formatting,
   wrong for heavy compute.
-- **Not tested on a physical phone**, on Android 17, or with a real TLS webhook. Emulator GPS is simulated.
+- **Not tested on a physical phone** or with a real TLS webhook. Emulator GPS is simulated. The release build's update buttons were driven from the native safe-mode screen
+  (same `Updates` code); the React update buttons were exercised on debug builds only (Chrome DevTools Protocol is debug-only).
+- **Reproducibility:** the published logic code 2 was built from commit `2b1a10b`; later commits added a test-only `hang` mode to the module source, so rebuilding code 2 from HEAD gives different bytes.
+  Published codes are immutable; do not republish a code.
+- **Keys:** the primary and backup update keys both live in `~/upipay-release-local/locationmcp-updates/` (and `sec`) on one machine, and both public keys are pinned in the APK. Moving the backup
+  somewhere else is the owner's call; replacing either public key needs an APK update.
 - The logic host and the UI need the `logic` / UI features of a recent System WebView (`WEB_MESSAGE_LISTENER`); without it the app opens the native safe screen.
 - **Official F-Droid inclusion is uncertain.** An app that loads signed logic and UI from outside its repository may meet reviewer objections. I could not
   retrieve F-Droid's inclusion policy text to confirm either way; [Anti-Features](https://f-droid.org/en/docs/Anti-Features/) lists nothing about it.

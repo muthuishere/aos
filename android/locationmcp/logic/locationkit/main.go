@@ -20,7 +20,7 @@ func hostLocation(maxAgeSec, bufPtr, bufCap uint32) uint32
 var (
 	version = "dev"
 	code    = "0"
-	mode    = "" // "badping": the test module for the rollback path; never published
+	mode    = "" // test modules, never published: "badping" fails its health check, "hang" never returns from a tool call
 )
 
 var keep = map[uint32][]byte{}

@@ -20,8 +20,8 @@ Description: |-
   every file and a sequence number that only moves forward, and rolls back by
   itself if an update fails its health check. Only the app (APK) itself, which
   holds the permissions, ever needs a new install. You confirm every update.
-  Early build: tested on Android 15 and 16 emulators, not yet on physical
-  phones, and not on Android 17.
+  Early build: tested on Android 15, 16 and 17 emulators, not yet on
+  physical phones.
   Screen-control tools (windows, mouse, keys, screenshots) are not available
   on Android yet.
   The phone is never tracked in the background without that opt-in. Pairing

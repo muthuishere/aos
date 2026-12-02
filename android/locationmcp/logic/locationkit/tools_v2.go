@@ -22,6 +22,10 @@ func tools() any {
 }
 
 func callTool(name string, args json.RawMessage) any {
+	if mode == "hang" { // test module for the deadline and rollback path; never published
+		for {
+		}
+	}
 	var a struct {
 		MaxAge    *uint32  `json:"max_age_seconds"`
 		Latitude  *float64 `json:"latitude"`

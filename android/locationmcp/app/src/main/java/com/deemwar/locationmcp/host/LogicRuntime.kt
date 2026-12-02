@@ -61,6 +61,10 @@ class LogicRuntime private constructor(private val app: Context) : LogicBridge {
     override fun call(name: String, args: JSONObject): JSONObject? {
         if (!ensure()) return null
         val r = host.request("call", name = name, args = args)
+        if (r?.optBoolean("fatal") == true) { // the module keeps failing (e.g. runs past its deadline every time): roll it back
+            Updates.get(app).updater.reportBad("logic"); reload()
+            return JSONObject().put("error", "the logic module kept failing and was rolled back; try again")
+        }
         if (r == null) { // the host died or hung: one restart, then blame the module
             if (++failedStarts >= 2) { Updates.get(app).updater.reportBad("logic"); failedStarts = 0 }
             return null

@@ -16,6 +16,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -114,7 +115,8 @@ func main() {
 			body, _ := json.Marshal(map[string]any{"op": req.Op, "name": req.Name, "args": args})
 			res, err := eng.Call(context.Background(), body)
 			if err != nil {
-				reply(map[string]any{"id": req.ID, "error": err.Error()})
+				// "fatal": the module keeps failing (not just this call); the phone's updater rolls it back
+				reply(map[string]any{"id": req.ID, "error": err.Error(), "fatal": errors.Is(err, engine.ErrUnhealthy)})
 				continue
 			}
 			reply(map[string]any{"id": req.ID, "result": json.RawMessage(res)})
