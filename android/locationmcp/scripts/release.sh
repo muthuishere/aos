@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export JAVA_HOME=${JAVA_HOME:-$HOME/.jenv/versions/openjdk64-17.0.19}
 L=$HOME/upipay-release-local
+scripts/build-aos.sh          # the AOS binary for android/arm64, bundled as libaos.so
 gradle --no-daemon -q testDebugUnitTest
 sec run LOCATIONMCP_APP_KS_PASS -- sh -c "KS_PASS=\$LOCATIONMCP_APP_KS_PASS KS_PATH=$L/deemwar-locationmcp.jks gradle --no-daemon -q assembleRelease"
 VC=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)

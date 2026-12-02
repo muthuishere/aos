@@ -5,14 +5,17 @@ License: Apache-2.0
 AuthorName: Deemwar
 Name: Deemwar Location
 AutoName: Deemwar Location
-Summary: One GPS fix for your paired agent, on demand
+Summary: Your phone for your paired agent: GPS, files and AOS tools
 Description: |-
-  Lets a terminal or voice agent you paired ask this phone for one precise GPS
-  position (latitude, longitude, accuracy in metres, time, permission state)
-  through an authenticated MCP endpoint. You start a sharing session for a time
-  you choose and can stop it at any moment; while it runs a notification is
-  shown. The phone is never tracked: the GPS is asked only when a request comes
-  in, nothing is stored and nothing is sent anywhere by the app. Pairing uses a
-  one-time code shown on the phone, tokens are revocable from the phone, and
-  there is no Google Play Services or any tracker.
+  Lets a terminal or voice agent you paired use this phone through an
+  authenticated MCP endpoint: one precise GPS fix on demand, and, if you
+  tick the box when you pair, the AOS toolbox (files, processes, commands).
+  You start a sharing session for a time you choose and can stop it at any
+  moment; a notification is shown while it runs.
+  Optionally, an agent can set a webhook address for location updates, but
+  nothing is sent until you tap Start on the phone and confirm, and a
+  notification with a Stop button stays on while it runs.
+  The phone is never tracked in the background without that opt-in. Pairing
+  uses a one-time code shown on the phone, tokens are revocable from the
+  phone, and there is no Google Play Services or any tracker.
 WebSite: https://fdroid.deemwar.com

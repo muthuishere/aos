@@ -126,9 +126,10 @@ check("status shows approximate-only permission and no coordinates", sc["permiss
 if not real: adb("emu", "geo", "fix", "77.5946", "12.9716")  # emulator console: lon lat (Bengaluru), SIMULATED
 time.sleep(2)
 st, sc = get_location(token, max_age_seconds=0, timeout_seconds=20); show("approximate-only", sc)
-# An emulator has no network location provider, so approximate-only gives no_fix there; a phone with one gives approximate.
+# An emulator has no network location provider: approximate-only gives no_fix, or a stale coarse-fuzzed cached fix
+# (Android rounds it and reports ~2000 m); a phone with a network provider gives approximate.
 # Either way a COARSE-only grant must never be reported as a precise, ok fix.
-check("approximate-only permission is never reported as ok/precise", sc["status"] in ("approximate", "no_fix") and sc.get("precision") != "precise", sc["status"])
+check("approximate-only permission is never reported as ok/precise", sc["status"] in ("approximate", "stale", "no_fix") and sc.get("precision") != "precise", sc["status"])
 
 # 3. precise granted while the session runs, app in the background
 adb("shell", "pm", "grant", PKG, "android.permission.ACCESS_FINE_LOCATION")

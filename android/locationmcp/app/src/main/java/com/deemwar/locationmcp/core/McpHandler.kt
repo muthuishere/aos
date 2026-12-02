@@ -4,9 +4,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** MCP over JSON-RPC 2.0, two tools. Returns null for notifications (no reply body). */
-class McpHandler(private val loc: LocationService, private val version: String) {
+class McpHandler(
+    private val loc: LocationService,
+    private val version: String,
+    private val stream: StreamControl? = null,
+    private val upstream: Upstream? = null,
+) {
 
-    fun handle(body: String): JSONObject? {
+    fun handle(body: String, scopes: Set<String> = setOf(PairStore.SCOPE)): JSONObject? {
         val req = try { JSONObject(body) } catch (e: Exception) {
             return error(JSONObject.NULL, -32700, "parse error")
         }
@@ -24,16 +29,53 @@ class McpHandler(private val loc: LocationService, private val version: String) 
                     .put("instructions", "Phone location on demand. Call get_location for a fresh precise fix; read status, accuracy_m and age_s before trusting it."))
             }
             "ping" -> ok(id, JSONObject())
-            "tools/list" -> ok(id, JSONObject().put("tools", tools()))
-            "tools/call" -> call(id, req.optJSONObject("params"))
+            "tools/list" -> ok(id, JSONObject().put("tools", allTools(scopes)))
+            "tools/call" -> call(id, req.optJSONObject("params"), scopes)
             else -> error(id, -32601, "method not found: $method")
         }
     }
 
-    private fun call(id: Any, params: JSONObject?): JSONObject {
+    private fun allTools(scopes: Set<String>): JSONArray {
+        val out = JSONArray()
+        val native = tools()
+        for (i in 0 until native.length()) {
+            val t = native.getJSONObject(i)
+            if (scopeFor(t.getString("name")) in scopes) out.put(t)
+        }
+        if (PairStore.AOS in scopes) upstream?.tools()?.let { for (i in 0 until it.length()) out.put(it.get(i)) }
+        return out
+    }
+
+    private fun scopeFor(tool: String) = when (tool) {
+        "location_stream_configure", "location_stream_status", "location_stream_stop" -> PairStore.STREAM
+        else -> PairStore.SCOPE
+    }
+
+    private val nativeNames = setOf("get_location", "location_status", "location_stream_configure", "location_stream_status", "location_stream_stop")
+
+    private fun call(id: Any, params: JSONObject?, scopes: Set<String>): JSONObject {
         val name = params?.optString("name", "") ?: ""
         val args = params?.optJSONObject("arguments") ?: JSONObject()
+        if (name !in nativeNames) { // an AOS tool: forwarded untouched, only with the aos scope
+            if (PairStore.AOS !in scopes) return error(id, -32602, "unknown tool: $name") // do not reveal AOS tools to a pairing without the scope
+            val up = upstream ?: return error(id, -32002, "AOS is not available on this phone")
+            val r = up.call(params ?: JSONObject()) ?: return error(id, -32002, "AOS did not answer")
+            return JSONObject(r.toString()).put("id", id)
+        }
+        if (scopeFor(name) !in scopes) return error(id, -32001, "this pairing does not include $name; pair again with it allowed")
         val result: JSONObject = when (name) {
+            "location_stream_configure" -> {
+                val s = stream ?: return error(id, -32002, "location updates are not available")
+                val url = args.optString("url", "")
+                UrlPolicy.check(url)?.let { return error(id, -32602, it) }
+                val iv = args.optInt("interval_seconds", 30)
+                if (iv !in StreamConfig.MIN_INTERVAL_S..StreamConfig.MAX_INTERVAL_S) return error(id, -32602, "interval_seconds must be ${StreamConfig.MIN_INTERVAL_S}..${StreamConfig.MAX_INTERVAL_S}")
+                val dist = args.optDouble("min_distance_m", 0.0).toFloat()
+                if (dist < 0f || dist > 100_000f) return error(id, -32602, "min_distance_m must be 0..100000")
+                s.configure(StreamConfig(url, args.optString("bearer_token", "").ifBlank { null }, iv, dist))
+            }
+            "location_stream_status" -> (stream ?: return error(id, -32002, "location updates are not available")).status()
+            "location_stream_stop" -> (stream ?: return error(id, -32002, "location updates are not available")).stop()
             "get_location" -> {
                 val maxAge = args.optLong("max_age_seconds", 30).coerceIn(0, 600) * 1000
                 val timeout = args.optLong("timeout_seconds", 15).coerceIn(1, 60) * 1000
@@ -55,6 +97,19 @@ class McpHandler(private val loc: LocationService, private val version: String) 
             .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()
                 .put("max_age_seconds", JSONObject().put("type", "integer").put("description", "Accept a cached fix this fresh. Default 30, 0 forces a new fix.").put("minimum", 0).put("maximum", 600))
                 .put("timeout_seconds", JSONObject().put("type", "integer").put("description", "How long to wait for a new fix. Default 15.").put("minimum", 1).put("maximum", 60)))))
+        .put(JSONObject().put("name", "location_stream_configure")
+            .put("description", "Set where the phone should deliver location events (webhook) and how often. This does NOT start anything: delivery starts only when the person taps Start on the phone and confirms. url must be https, or http on a private/VPN address. bearer_token is sent as Authorization: Bearer.")
+            .put("inputSchema", JSONObject().put("type", "object").put("required", JSONArray().put("url")).put("properties", JSONObject()
+                .put("url", JSONObject().put("type", "string"))
+                .put("bearer_token", JSONObject().put("type", "string"))
+                .put("interval_seconds", JSONObject().put("type", "integer").put("minimum", 5).put("maximum", 3600).put("description", "Minimum seconds between events. Default 30."))
+                .put("min_distance_m", JSONObject().put("type", "number").put("minimum", 0).put("description", "Minimum metres moved between events. Default 0 (time only).")))))
+        .put(JSONObject().put("name", "location_stream_status")
+            .put("description", "State of location delivery: off, running or auth_failed, destination host, interval, counts delivered, failed and dropped, queue length, last error. Never returns the token or coordinates.")
+            .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject())))
+        .put(JSONObject().put("name", "location_stream_stop")
+            .put("description", "Stop location delivery now and clear anything queued.")
+            .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject())))
         .put(JSONObject().put("name", "location_status")
             .put("description", "Permission and location-services state, network state and age of the last cached fix. Does not return coordinates and does not wake the GPS.")
             .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject())))

@@ -76,6 +76,8 @@ class AndroidDevice(private val ctx: Context) : Device {
         return listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER).filter { it in all }
     }
 
+    fun toFix(l: Location): Fix = fix(l)
+
     private fun fix(l: Location): Fix {
         val ageMs = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
         val mock = if (Build.VERSION.SDK_INT >= 31) l.isMock else @Suppress("DEPRECATION") l.isFromMockProvider

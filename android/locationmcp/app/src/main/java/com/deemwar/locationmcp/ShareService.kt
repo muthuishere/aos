@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.deemwar.locationmcp.core.HttpServer
+import com.deemwar.locationmcp.core.HttpUpstream
 import com.deemwar.locationmcp.core.LocationService
 import com.deemwar.locationmcp.core.McpHandler
 import com.deemwar.locationmcp.core.Router
@@ -26,6 +27,7 @@ import java.net.InetAddress
  */
 class ShareService : Service() {
     private var server: HttpServer? = null
+    private var aos: AosProcess? = null
     private val handler = Handler(Looper.getMainLooper())
     private val stopper = Runnable { stopSession() }
 
@@ -40,7 +42,9 @@ class ShareService : Service() {
         if (device.permission() == com.deemwar.locationmcp.core.Permission.DENIED) { stopSelf(); return START_NOT_STICKY }
 
         goForeground()
-        val router = Router(McpHandler(LocationService(device), BuildConfigVersion.NAME), Store.pairs(this), loopbackOnly = !network)
+        val aosProc = AosProcess(this).also { aos = it }
+        val upstream = if (aosProc.available()) HttpUpstream(aosProc.port, aosProc.token) { aosProc.ensure() } else null
+        val router = Router(McpHandler(LocationService(device), BuildConfigVersion.NAME, Streams.get(this), upstream), Store.pairs(this), loopbackOnly = !network)
         val bind = if (network) InetAddress.getByName("0.0.0.0") else InetAddress.getByName("127.0.0.1")
         val s = HttpServer(router, bind, PORT)
         try { s.start() } catch (e: Exception) { stopSession(); return START_NOT_STICKY }
@@ -55,12 +59,13 @@ class ShareService : Service() {
     private fun stopSession() {
         handler.removeCallbacks(stopper)
         server?.stop(); server = null
+        aos?.stop(); aos = null
         running = false; endsAtMs = 0L
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    override fun onDestroy() { server?.stop(); running = false; super.onDestroy() }
+    override fun onDestroy() { server?.stop(); aos?.stop(); running = false; super.onDestroy() }
 
     private fun goForeground() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -95,4 +100,4 @@ class ShareService : Service() {
     }
 }
 
-object BuildConfigVersion { const val NAME = "0.1.0" }
+object BuildConfigVersion { const val NAME = "0.2.0" }

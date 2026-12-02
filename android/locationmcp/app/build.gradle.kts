@@ -11,8 +11,8 @@ android {
         applicationId = "com.deemwar.locationmcp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     signingConfigs {
@@ -31,6 +31,9 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
     }
+
+    // The AOS binary ships as libaos.so and is executed from the native library directory.
+    packaging { jniLibs { useLegacyPackaging = true } }
 
     // F-Droid reproducible-build friendliness: no dependency metadata blob in the APK.
     dependenciesInfo {

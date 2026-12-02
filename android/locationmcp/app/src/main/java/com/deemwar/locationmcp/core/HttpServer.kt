@@ -37,7 +37,7 @@ class Router(private val mcp: McpHandler, private val pairs: PairStore, private 
         val b = try { JSONObject(r.body) } catch (e: Exception) { return json(400, err("bad json")) }
         return try {
             val token = pairs.redeem(b.optString("code", ""), b.optString("client_name", "client"))
-            json(200, JSONObject().put("token", token).put("scope", PairStore.SCOPE).put("token_type", "Bearer"))
+            json(200, JSONObject().put("token", token).put("scope", pairs.scopesOf(token)).put("token_type", "Bearer"))
         } catch (e: PairStore.BadCode) {
             json(403, err("bad or expired pairing code"))
         }
@@ -46,10 +46,9 @@ class Router(private val mcp: McpHandler, private val pairs: PairStore, private 
     private fun mcpCall(r: Request): Response {
         val auth = r.headers["authorization"] ?: ""
         val token = if (auth.startsWith("Bearer ", ignoreCase = true)) auth.substring(7).trim() else ""
-        if (pairs.lookup(token) == null) {
-            return json(401, err("unauthorized"), mapOf("WWW-Authenticate" to "Bearer"))
-        }
-        val reply = mcp.handle(r.body) ?: return Response(202)
+        val client = pairs.lookup(token)
+            ?: return json(401, err("unauthorized"), mapOf("WWW-Authenticate" to "Bearer"))
+        val reply = mcp.handle(r.body, client.scopes) ?: return Response(202)
         return json(200, reply)
     }
 

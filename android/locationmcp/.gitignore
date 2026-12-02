@@ -1,4 +1,5 @@
 .gradle/
+app/src/main/jniLibs/
 build/
 local.properties
 *.jks

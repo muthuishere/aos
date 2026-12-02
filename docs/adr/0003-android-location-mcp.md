@@ -31,6 +31,27 @@ A new Android app, `com.deemwar.locationmcp`, in `android/locationmcp/`:
    no_fix`; every answer carries permission state, `network_online`, `mock` (provider flagged as mock) and
    `simulated_device` (emulator), so a test can never be mistaken for real GPS.
 
+## Amendment 2026-12-02 (scope correction, task c2175028): the full AOS capability set
+
+The owner wants the whole existing AOS Android capability set, not a GPS-only app. Audit result: AOS had **no Android app, no Android
+backend, no location tool and no webhook or hook delivery**. What exists is the Go binary, which builds for android/arm64 and runs the
+Linux-style groups (file, exec, system, process, network reads, service, obs…) and serves 124 tools over MCP (`--gui=off`). Screen-control
+groups shell out to X11 tools and do not work. So:
+
+6. **The APK hosts AOS.** The arm64 binary is bundled as `libaos.so` and run as a loopback child (`serve mcp --gui=off`, private
+   random token and port). The phone's one paired endpoint merges the native location tools with AOS's own tools; AOS names, arguments
+   and results pass through untouched. Scope `aos` (opt-in, chosen on the phone with the pairing code) gates every AOS tool; without it
+   they are "unknown tool".
+7. **Scopes** `location.read` (always), `location.stream`, `aos`.
+8. **Location updates are a native stream to a webhook**, because AOS has no delivery hook (`aos watch` writes to stdout). An agent can
+   configure, read status and stop; only the person starts (confirm dialog, foreground service, visible notification). Interval and
+   distance gate, retry with backoff, bearer auth, https or private-network http only. No background-location permission.
+9. **Known gaps, not hidden:** screen-control groups (need an Android backend), `process` limited to the app's own processes, `watch` and
+   `serve` not exposed over MCP, AOS tools only on arm64 devices.
+
+Cleartext is permitted at the OS level (`network_security_config.xml`) because the app must call its own AOS child on 127.0.0.1 and a
+webhook on a private address; `UrlPolicy` is the real gate and has tests.
+
 ## Where does it run? (checklist)
 
 1. **macOS and Windows.** The app runs on Android. The agent side is any MCP client on macOS or Windows (a URL plus

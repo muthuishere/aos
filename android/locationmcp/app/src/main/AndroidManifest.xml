@@ -14,6 +14,8 @@
 
     <application
         android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@drawable/ic_launcher"
         android:label="Deemwar Location"
         android:theme="@android:style/Theme.Material.Light.DarkActionBar">
@@ -27,6 +29,11 @@
 
         <service
             android:name=".ShareService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <service
+            android:name=".StreamService"
             android:exported="false"
             android:foregroundServiceType="location" />
     </application>

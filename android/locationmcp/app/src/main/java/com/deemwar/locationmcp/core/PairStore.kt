@@ -18,7 +18,9 @@ class MemoryKV : KV {
     override fun put(key: String, value: String) { m[key] = value }
 }
 
-data class Client(val id: String, val name: String, val scope: String, val createdMs: Long, val lastUsedMs: Long, val uses: Int)
+data class Client(val id: String, val name: String, val scope: String, val createdMs: Long, val lastUsedMs: Long, val uses: Int) {
+    val scopes: Set<String> get() = scope.split(',').filter { it.isNotBlank() }.toSet()
+}
 
 /**
  * One-time pairing codes (memory only, single use, expire, brute-force budget) and scoped bearer tokens.
@@ -29,16 +31,17 @@ class PairStore(private val kv: KV, private val clock: () -> Long = System::curr
 
     class BadCode : Exception("bad or expired pairing code")
 
-    private data class Code(val code: String, val expiresMs: Long)
+    private data class Code(val code: String, val expiresMs: Long, val scopes: Set<String>)
     private val codes = ArrayList<Code>()
     private var failures = 0
     private val rng = SecureRandom()
 
-    @Synchronized fun newCode(): String {
+    /** location.read is always granted; location.stream and aos are opt-in, chosen on the phone when the code is made. */
+    @Synchronized fun newCode(extra: Set<String> = emptySet()): String {
         val chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // no 0/O/1/I/L
         val code = (1..CODE_LEN).map { chars[rng.nextInt(chars.length)] }.joinToString("")
         codes.removeAll { it.expiresMs < clock() }
-        codes.add(Code(code, clock() + CODE_TTL_MS))
+        codes.add(Code(code, clock() + CODE_TTL_MS, (extra.filter { it in OPT_IN }.toSet() + SCOPE)))
         failures = 0
         return code
     }
@@ -62,7 +65,7 @@ class PairStore(private val kv: KV, private val clock: () -> Long = System::curr
         val list = load()
         list.put(JSONObject()
             .put("id", id).put("name", clientName.take(40).ifBlank { "client" })
-            .put("hash", sha(token)).put("scope", SCOPE)
+            .put("hash", sha(token)).put("scope", hit.scopes.sorted().joinToString(","))
             .put("created", clock()).put("last", 0L).put("uses", 0))
         save(list)
         return token
@@ -81,6 +84,13 @@ class PairStore(private val kv: KV, private val clock: () -> Long = System::curr
             }
         }
         return null
+    }
+
+    /** Scopes of a token without counting a use (for the pairing reply). */
+    @Synchronized fun scopesOf(token: String): String {
+        val h = sha(token); val list = load()
+        for (i in 0 until list.length()) if (constantEq(list.getJSONObject(i).getString("hash"), h)) return list.getJSONObject(i).getString("scope")
+        return ""
     }
 
     @Synchronized fun clients(): List<Client> {
@@ -107,6 +117,9 @@ class PairStore(private val kv: KV, private val clock: () -> Long = System::curr
 
     companion object {
         const val SCOPE = "location.read"
+        const val STREAM = "location.stream"
+        const val AOS = "aos"
+        val OPT_IN = setOf(STREAM, AOS)
         const val CODE_LEN = 8
         const val CODE_TTL_MS = 15 * 60 * 1000L
         const val MAX_FAILURES = 5

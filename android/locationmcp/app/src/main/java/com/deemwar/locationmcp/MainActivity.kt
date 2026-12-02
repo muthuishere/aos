@@ -8,7 +8,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.app.AlertDialog
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -22,6 +24,9 @@ class MainActivity : Activity() {
     private lateinit var info: TextView
     private lateinit var clientsBox: LinearLayout
     private lateinit var net: Switch
+    private lateinit var allowAos: CheckBox
+    private lateinit var allowStream: CheckBox
+    private lateinit var streamInfo: TextView
     private var code: String? = null
     private var codeUntil = 0L
     private val ui = Handler(Looper.getMainLooper())
@@ -45,8 +50,16 @@ class MainActivity : Activity() {
         button("Share for 4 hours") { start(240) }
         button("Share until I stop it") { start(0) }
         button("Stop sharing") { ShareService.stop(this) }
+        text("Location updates (optional)", 20f)
+        streamInfo = text("")
+        button("Start location updates") { confirmStream() }
+        button("Stop location updates") { Streams.get(this).stop(); render() }
         text("Pairing", 20f)
-        button("New pairing code") { code = Store.pairs(this).newCode(); codeUntil = System.currentTimeMillis() + 15 * 60_000L; render() }
+        allowAos = CheckBox(this).apply { text = "Also allow AOS tools (files, processes, run commands)"; col.addView(this) }
+        allowStream = CheckBox(this).apply { text = "Also allow setting up location updates"; col.addView(this) }
+        button("New pairing code") { code = Store.pairs(this).newCode(setOfNotNull(
+            if (allowAos.isChecked) com.deemwar.locationmcp.core.PairStore.AOS else null,
+            if (allowStream.isChecked) com.deemwar.locationmcp.core.PairStore.STREAM else null)); codeUntil = System.currentTimeMillis() + 15 * 60_000L; render() }
         clientsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; col.addView(this) }
     }
 
@@ -64,6 +77,18 @@ class MainActivity : Activity() {
         ShareService.start(this, minutes, net.isChecked)
     }
 
+    private fun confirmStream() {
+        val s = Streams.get(this)
+        val cfg = s.config() ?: return
+        if (!has(Manifest.permission.ACCESS_FINE_LOCATION) && !has(Manifest.permission.ACCESS_COARSE_LOCATION)) { askPermissions(); return }
+        val host = try { java.net.URI(cfg.url).host } catch (e: Exception) { "?" }
+        AlertDialog.Builder(this).setTitle("Send my location?")
+            .setMessage("Send my position to $host at most every ${cfg.intervalS} s" + (if (cfg.minDistanceM > 0) " and after moving ${cfg.minDistanceM.toInt()} m" else "") +
+                ", until I stop it. A notification stays on while it runs.")
+            .setPositiveButton("Start") { _, _ -> s.startByPerson(); render() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
     private fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     private fun render() {
@@ -79,6 +104,11 @@ class MainActivity : Activity() {
         val addr = if (ShareService.running && ShareService.networkMode) "\nAddress: ${addresses()}:${ShareService.PORT}" else
             if (ShareService.running) "\nAddress: 127.0.0.1:${ShareService.PORT} (adb forward)" else ""
         val c = code?.takeIf { System.currentTimeMillis() < codeUntil }
+        val ss = Streams.get(this).status()
+        val streamText = if (Streams.get(this).config() == null) "Not set up. A paired agent can set a destination; nothing is sent until you start it here."
+            else "Destination: ${Streams.get(this).config()!!.url.substringAfter("://").substringBefore("/")} every ${Streams.get(this).config()!!.intervalS}s\nState: ${ss.getString("state")}, delivered ${ss.getLong("delivered")}, queued ${ss.getInt("queued")}" +
+            (if (!ss.isNull("last_error")) "\nLast problem: ${ss.getString("last_error")}" else "")
+        if (streamText != streamInfo.text.toString()) streamInfo.text = streamText
         val shown = "Location permission: $perm\nSharing: $share$addr" +
             (if (c != null) "\n\nPairing code: $c  (one use, 15 min)" else "")
         if (shown != lastInfo) { lastInfo = shown; info.text = shown }   // redraw only on change

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http is needed for two things only: the app talking to its own AOS child on 127.0.0.1, and a webhook on a
+     private or VPN address. Android's config cannot express CIDR ranges, so the allow-list lives in code:
+     core/Stream.kt UrlPolicy refuses plain http to any public address, and every other URL must be https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
