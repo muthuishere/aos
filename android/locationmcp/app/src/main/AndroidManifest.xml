@@ -20,12 +20,16 @@
         android:label="Deemwar Location"
         android:theme="@android:style/Theme.Material.Light.DarkActionBar">
 
-        <activity android:name=".MainActivity" android:exported="true">
+        <!-- The app screens: a WebView over the signed UI bundle (or the built-in one). This is the launcher. -->
+        <activity android:name=".host.UiActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Safe mode: the plain native screen. Not a launcher icon; opened from the app screens, on a fallback, or by component. -->
+        <activity android:name=".MainActivity" android:exported="true" />
 
         <service
             android:name=".ShareService"

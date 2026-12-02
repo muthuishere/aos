@@ -17,17 +17,18 @@ RepoType: git
 Repo: https://REPLACE-WITH-PUBLIC-REPO.git
 
 Builds:
-  - versionName: 0.2.0
-    versionCode: 2
-    commit: REPLACE-WITH-TAG-v0.2.0
+  - versionName: 0.3.0
+    versionCode: 3
+    commit: REPLACE-WITH-TAG-v0.3.0
     subdir: android/locationmcp/app
     # The bundled AOS binary is built from source in this repo. Needs a Go toolchain on the build server
     # (agree with the F-Droid reviewers; `srclibs`/`sudo` install of golang is the usual route).
-    prebuild: cd ../../.. && AOS_NO_SKILL_AUTOINSTALL=1 GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o android/locationmcp/app/src/main/jniLibs/arm64-v8a/libaos.so ./cmd/aos
+    # builds the baseline React UI (node, npm ci, zip) and WebAssembly logic, then libaos.so and liblogichost.so (Go). Needs node, go and zip on the build server.
+    prebuild: ../scripts/build-baseline.sh && ../scripts/build-aos.sh
     gradle:
       - yes
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 0.2.0
-CurrentVersionCode: 2
+CurrentVersion: 0.3.0
+CurrentVersionCode: 3

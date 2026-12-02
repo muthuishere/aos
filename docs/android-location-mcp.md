@@ -1,6 +1,6 @@
 # Deemwar Location (Android): AOS, GPS and location updates on one paired endpoint
 
-App: `android/locationmcp/` · applicationId `com.deemwar.locationmcp` · v0.2.0 · minSdk 26 · targetSdk 35.
+App: `android/locationmcp/` · applicationId `com.deemwar.locationmcp` · v0.3.0 · minSdk 26 · targetSdk 35.
 Branch/worktree: `feat/android-location-mcp` at `~/muthu/gitworkspace/aos-wt-android-location`. Design: ADR 0003.
 
 One app, one pairing, one MCP endpoint (`POST /mcp`). It carries:
@@ -10,6 +10,39 @@ One app, one pairing, one MCP endpoint (`POST /mcp`). It carries:
 2. **GPS on demand**: `get_location`, `location_status` (the original tools, unchanged).
 3. **Location updates to a webhook** (optional, off until the person starts it on the phone): `location_stream_configure`,
    `location_stream_status`, `location_stream_stop`.
+
+## Install once, update the Go logic and the React UI without reinstalling (v0.3.0, ADR 0004)
+
+The APK is the **stable host**: permissions, the native bridge, GPS on demand, the opt-in location stream, the paired MCP endpoint, the updater and a WebView.
+Two things inside it now update on their own from the Deemwar artifact repository, without a new APK, a reinstall or a package-manager step:
+
+| Layer | What it is | Updates | How often the APK must change |
+|---|---|---|---|
+| Logic | Go compiled to **WebAssembly**, run by a stable Go host (`liblogichost.so`, wazero) with only three imports: location, log, clock | signed `logic-<code>.wasm` | never for logic |
+| UI | **React** bundle in a WebView with a CSP that forbids all network | signed `ui-<code>.zip` | never for UI |
+| Native bridge, permissions, AOS binary, the WASM host itself | Kotlin + `libaos.so` + `liblogichost.so` | **APK only** | only for native, permission or security changes |
+
+Why not just swap the Go binary: measured from inside the app, exec of a binary the app wrote to its own storage fails with `Permission denied` (error=13) on Android 15 and 16 at
+targetSdk 35. No bypass was used. Loading a downloaded `.so` does work there, but that is downloaded native code with no supported guarantee, so WebAssembly was chosen. Full evidence,
+options and limits: [ADR 0004](adr/0004-updatable-host.md).
+
+**What an update must pass** (all tested, see below): a signature from a pinned key (primary or backup), a sequence number that only moves forward (an old manifest replayed is refused),
+the exact sha256 and size of every file, safe unzip, a health check before the swap is committed (a throwaway host process loads and pings the new module), automatic rollback to the previous
+version, and a **native confirmation dialog** the page cannot fake. Logic tools are named `logic_*` and are visible only to pairings that ticked the new **logic** scope, so an update never widens an existing pairing.
+
+**Publish an update** (the APK is not involved):
+
+```sh
+cd android/locationmcp
+scripts/publish-artifacts.sh --upload --logic 3:1.2.0 --ui 3:1.2.0:2 --notes "what changed"   # code:version[:ui level]; signs with the primary key, uploads artifacts then manifest last
+scripts/publish-artifacts.sh --local /tmp/chan --key test --logic 3:1.2.0                      # same, into a folder, for tests
+```
+
+Codes only go up; a published code's bytes never change. The phone offers the update on the next **Check for updates** (in the app screens or the safe-mode screen) and installs only after
+you confirm. **Use built-in** drops downloads and returns to what shipped in the APK.
+
+**Currently published** (`https://downloads.deemwar.com/locationmcp/manifest.json`, sequence 2): UI 1.1.0 (adds the Logic tools panel) and logic 1.1.0 (digest with geohash, suggested search radius and
+confidence; new tool `logic_distance_m`). The APK ships UI 1.0.0 and logic 1.0.0 as the baseline.
 
 ## Inventory: what AOS can do on Android today, measured
 
@@ -104,7 +137,19 @@ location_stream_stop      stops now and clears the queue (the phone's Stop butto
   Credentials in the URL are refused. Enforced in code (`UrlPolicy`) because Android's network security config cannot express ranges.
 - The bearer token is stored in the app's private preferences (not encrypted at rest); it is never returned by any tool.
 
-## Tests (2026-12-02)
+## Tests (2026-12-02): updates (v0.3.0)
+
+| What | Result | Real or simulated |
+|---|---|---|
+| 92 Kotlin unit tests (66 earlier + 26 updater: signature, wrong key, backup key, tampered manifest and artifact, replay, forward-only codes, host API, health failure and rollback, crash recovery, runtime rollback, pruning, zip-slip, manifest strictness, offline, reset, a manifest signed by the Go tool verified by Kotlin) | all pass | logic only |
+| 11 Go tests (WASM host: v1 and v2 modules, host imports, deadline, bad module, size limits; signing tool) | all pass | logic only |
+| `scripts/e2e_update.py`: 34 checks on **Android 15 and Android 16 (API 36.1)** emulators, debug build with a local channel signed by the test key, driving the real React UI over CDP and native dialogs: logic updates alone, UI updates alone, APK facts unchanged, tampered module, wrong signing key, edited manifest, replayed older manifest, module failing its health check (rolled back), UI that never says ready (rolled back by itself), Use built-in, offline | **ALL PASSED on both** | **SIMULATED** (emulator) |
+| `scripts/e2e_update_real.py`: **release APK against the real `downloads.deemwar.com/locationmcp/`**, production key: logic 1.0.0 to 1.1.0, then UI 1.0.0 to 1.1.0, `dumpsys package` identical (versionCode 3, install time, path) before and after | **ALL PASSED** | **SIMULATED** GPS; real network and real repository |
+| Same script with `--converge`, using the APK **as downloaded from the live F-Droid repo**, on Android 15 and 16: a fresh install reaches the latest signed UI and logic by itself | ALL PASSED on both | SIMULATED |
+| Earlier suites on the 0.3.0 release APK: `e2e_full.py` 47 checks, `e2e_mcp.py` 22 checks | ALL PASSED | SIMULATED |
+| Physical phone, Android 17, a real TLS webhook | **not run** | none |
+
+## Tests (2026-12-02): location, AOS and stream (v0.2.0, still passing on 0.3.0)
 
 | What | Result | Real or simulated |
 |---|---|---|
@@ -126,25 +171,25 @@ cd android/locationmcp
 scripts/build-aos.sh                                   # AOS for android/arm64 -> app/src/main/jniLibs (git-ignored)
 JAVA_HOME=~/.jenv/versions/openjdk64-17.0.19 gradle testDebugUnitTest assembleDebug
 scripts/release.sh                                     # builds AOS, tests, signs with the app's own key (via sec), stages the APK
-adb install -r ~/upipay-release-local/apk/com.deemwar.locationmcp_2.apk
+adb install -r ~/upipay-release-local/apk/com.deemwar.locationmcp_3.apk
 ```
 
-**Install artifact:** `~/upipay-release-local/apk/com.deemwar.locationmcp_2.apk` (8.1 MB, v0.2.0, versionCode 2, v2 signature), cert SHA-256
+**Install artifact:** `~/upipay-release-local/apk/com.deemwar.locationmcp_3.apk` (11.7 MB, v0.3.0, versionCode 3, v2 signature), cert SHA-256
 `055929f854e39b55ff8c25bbf99f541f818c974ea0b134b87fdfad3b8f8a10ad` (same key as v1: it updates in place). Key
 `~/upipay-release-local/deemwar-locationmcp.jks`, password in `sec` as `LOCATIONMCP_APP_KS_PASS`. Back it up: losing it ends updates.
 AOS tools exist only on arm64 devices (the bundled binary is arm64); other CPUs install the app with location and stream but no AOS tools.
 
 ## F-Droid
 
-**Published 2026-12-02 to the existing Deemwar repo** (owner authorization via task 17ebac5e), not Google Play, no new repository.
+**Published 2026-12-02 to the existing Deemwar repo** (owner authorization via task 17ebac5e; the 0.3.0 bootstrap via task 681f6541), not Google Play, no new repository. F-Droid is now only the way to get the first install: UI and logic updates come from the artifact repository above.
 
 | | |
 |---|---|
 | Repository URL | `https://fdroid.deemwar.com/repo` (landing page `https://fdroid.deemwar.com`) |
 | Repo signing fingerprint | `302cd39360ead81be14ef80102d41cc40d0e9783066ebd92cb05c74995b9e8cf` |
 | Package ID | `com.deemwar.locationmcp` |
-| Version | 0.2.0 (versionCode 2), 8.1 MB, minSdk 26, targetSdk 35 |
-| APK | `https://fdroid.deemwar.com/repo/com.deemwar.locationmcp_2.apk`, sha256 `d26768399029c5a4d103b6eeb793d303b68ea275968bc1a2887284ec5fa86f0e` |
+| Version | **0.3.0 (versionCode 3), 11.7 MB**, minSdk 26, targetSdk 35. This is the bootstrap: install it once. 0.2.0 is still in the repo |
+| APK | `https://fdroid.deemwar.com/repo/com.deemwar.locationmcp_3.apk`, sha256 `64beb467f1ab02e317a93690335f05b09b09bb9d5295affb6eb9b54d94df8e36` |
 | App signing cert (SHA-256) | `055929f854e39b55ff8c25bbf99f541f818c974ea0b134b87fdfad3b8f8a10ad` |
 
 The listing says plainly: early build, tested on an emulator only, screen-control tools not available. The other four apps (Device Admin v16,
@@ -168,7 +213,8 @@ Then follow "Use it" above. First thing to try on the phone: Allow location (Pre
 and `scripts/verify.sh <versionCode> com.deemwar.locationmcp`. Old APKs stay in the repo.
 
 **Official F-Droid, separate and not assumed.** Template: `fdroid/fdroiddata-submission.yml`. It needs a public source repo (owner decision per
-deemwar-kernel ch. 27) and a `prebuild` that builds the Go binary; a bundled native binary draws reviewer scrutiny. Acceptance takes weeks and is up to F-Droid.
+deemwar-kernel ch. 27) and a `prebuild` that builds the Go binary; a bundled native binary, and an app that loads signed UI and logic from outside the repository, may draw reviewer objections. I could not retrieve F-Droid's inclusion policy text to confirm
+either way (its [Anti-Features list](https://f-droid.org/en/docs/Anti-Features/) says nothing about it), so inclusion is **uncertain**; the self-hosted repository is what is in use. Acceptance takes weeks and is up to F-Droid.
 
 ## Blockers and decisions (owner)
 
@@ -177,7 +223,7 @@ deemwar-kernel ch. 27) and a `prebuild` that builds the Go binary; a bundled nat
    (more, reboot-proof, harder to publish). Needs a decision and its own task.
 2. **Driving on mobile data.** Works over USB `adb forward` and any network the terminal can reach (WireGuard, Wi-Fi). No phone-dials-out relay yet.
    (The webhook stream is outbound from the phone, so it does work on mobile data to an https endpoint.)
-3. **Real-phone test**, with the owner's go-ahead and the screen unlocked: `scripts/e2e_mcp.py e8fe7c809665 <apk> --device` (safe subset). The
+3. **Real-phone test**, with the owner's go-ahead and the screen unlocked: `scripts/e2e_mcp.py <serial> <apk> --device` (safe subset). (Correction: the attached device `e8fe7c809665` is a Redmi 23076RN4BI on Android 15, not the owner's Motorola; earlier notes that called it the owner's phone were wrong, and it was never installed on.) The
    full suite toggles settings and is emulator-only.
 4. **applicationId** `com.deemwar.locationmcp` is now published and permanent (aos brand is personal, the F-Droid repo is deemwar's). Owner authorized publishing; the name was not separately confirmed.
 5. **Device Admin cert pin**: add the cert to `Policy.TRUSTED_CERT_SHA256` and release Device Admin, so it can install this app. Not done.

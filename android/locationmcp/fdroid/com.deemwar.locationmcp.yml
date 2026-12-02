@@ -15,7 +15,13 @@ Description: |-
   Optionally, an agent can set a webhook address for location updates, but
   nothing is sent until you tap Start on the phone and confirm, and a
   notification with a Stop button stays on while it runs.
-  Early build: tested on an Android emulator, not yet on physical phones.
+  After you install it once, its screens and its logic update from a signed
+  channel without reinstalling: the app checks a pinned signature, a hash for
+  every file and a sequence number that only moves forward, and rolls back by
+  itself if an update fails its health check. Only the app (APK) itself, which
+  holds the permissions, ever needs a new install. You confirm every update.
+  Early build: tested on Android 15 and 16 emulators, not yet on physical
+  phones, and not on Android 17.
   Screen-control tools (windows, mouse, keys, screenshots) are not available
   on Android yet.
   The phone is never tracked in the background without that opt-in. Pairing

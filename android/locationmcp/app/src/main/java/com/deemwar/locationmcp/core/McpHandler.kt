@@ -9,6 +9,8 @@ class McpHandler(
     private val version: String,
     private val stream: StreamControl? = null,
     private val upstream: Upstream? = null,
+    private val logic: LogicBridge? = null,
+    private val info: HostInfo? = null,
 ) {
 
     fun handle(body: String, scopes: Set<String> = setOf(PairStore.SCOPE)): JSONObject? {
@@ -42,20 +44,41 @@ class McpHandler(
             val t = native.getJSONObject(i)
             if (scopeFor(t.getString("name")) in scopes) out.put(t)
         }
-        if (PairStore.AOS in scopes) upstream?.tools()?.let { for (i in 0 until it.length()) out.put(it.get(i)) }
+        val taken = HashSet<String>(nativeNames)
+        if (PairStore.AOS in scopes) upstream?.tools()?.let { for (i in 0 until it.length()) { out.put(it.get(i)); it.optJSONObject(i)?.optString("name")?.let { n -> taken.add(n) } } }
+        if (PairStore.LOGIC in scopes) {
+            out.put(hostStatusTool())
+            LogicTools.sanitize(logic?.tools(), taken).forEach { out.put(it) }
+        }
         return out
     }
 
+    private fun hostStatusTool() = JSONObject().put("name", "host_status")
+        .put("description", "Versions of the app (APK), the UI bundle and the logic module that are running, and the update state. No coordinates.")
+        .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
+
     private fun scopeFor(tool: String) = when (tool) {
+        "host_status" -> PairStore.LOGIC
         "location_stream_configure", "location_stream_status", "location_stream_stop" -> PairStore.STREAM
         else -> PairStore.SCOPE
     }
 
-    private val nativeNames = setOf("get_location", "location_status", "location_stream_configure", "location_stream_status", "location_stream_stop")
+    private val nativeNames = setOf("get_location", "location_status", "location_stream_configure", "location_stream_status", "location_stream_stop", "host_status")
 
     private fun call(id: Any, params: JSONObject?, scopes: Set<String>): JSONObject {
         val name = params?.optString("name", "") ?: ""
         val args = params?.optJSONObject("arguments") ?: JSONObject()
+        if (name.startsWith("logic_")) { // a tool from the updatable logic module, only with the logic scope
+            if (PairStore.LOGIC !in scopes) return error(id, -32602, "unknown tool: $name")
+            val lg = logic ?: return error(id, -32002, "logic module is not available")
+            if (name !in LogicTools.sanitize(lg.tools(), nativeNames).map { it.getString("name") }) return error(id, -32602, "unknown tool: $name")
+            val r = lg.call(name, args) ?: return error(id, -32002, "logic module did not answer")
+            val isErr = r.has("error")
+            val text = if (isErr) r.optString("error") else r.optString("text")
+            val res = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text))).put("isError", isErr)
+            if (!isErr) r.optJSONObject("data")?.let { res.put("structuredContent", it) }
+            return ok(id, res)
+        }
         if (name !in nativeNames) { // an AOS tool: forwarded untouched, only with the aos scope
             if (PairStore.AOS !in scopes) return error(id, -32602, "unknown tool: $name") // do not reveal AOS tools to a pairing without the scope
             val up = upstream ?: return error(id, -32002, "AOS is not available on this phone")
@@ -74,6 +97,7 @@ class McpHandler(
                 if (dist < 0f || dist > 100_000f) return error(id, -32602, "min_distance_m must be 0..100000")
                 s.configure(StreamConfig(url, args.optString("bearer_token", "").ifBlank { null }, iv, dist))
             }
+            "host_status" -> (info ?: return error(id, -32002, "host status is not available")).status()
             "location_stream_status" -> (stream ?: return error(id, -32002, "location updates are not available")).status()
             "location_stream_stop" -> (stream ?: return error(id, -32002, "location updates are not available")).stop()
             "get_location" -> {

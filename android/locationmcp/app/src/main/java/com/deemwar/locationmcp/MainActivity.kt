@@ -26,6 +26,8 @@ class MainActivity : Activity() {
     private lateinit var net: Switch
     private lateinit var allowAos: CheckBox
     private lateinit var allowStream: CheckBox
+    private lateinit var allowLogic: CheckBox
+    private lateinit var updInfo: TextView
     private lateinit var streamInfo: TextView
     private var code: String? = null
     private var codeUntil = 0L
@@ -57,10 +59,20 @@ class MainActivity : Activity() {
         text("Pairing", 20f)
         allowAos = CheckBox(this).apply { text = "Also allow AOS tools (files, processes, run commands)"; col.addView(this) }
         allowStream = CheckBox(this).apply { text = "Also allow setting up location updates"; col.addView(this) }
+        allowLogic = CheckBox(this).apply { text = "Also allow updatable logic tools"; col.addView(this) }
         button("New pairing code") { code = Store.pairs(this).newCode(setOfNotNull(
             if (allowAos.isChecked) com.deemwar.locationmcp.core.PairStore.AOS else null,
-            if (allowStream.isChecked) com.deemwar.locationmcp.core.PairStore.STREAM else null)); codeUntil = System.currentTimeMillis() + 15 * 60_000L; render() }
+            if (allowStream.isChecked) com.deemwar.locationmcp.core.PairStore.STREAM else null,
+            if (allowLogic.isChecked) com.deemwar.locationmcp.core.PairStore.LOGIC else null)); codeUntil = System.currentTimeMillis() + 15 * 60_000L; render() }
         clientsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; col.addView(this) }
+        text("Updates (safe mode)", 20f)
+        updInfo = text("")
+        button("Check for updates") { updateAction { val c = com.deemwar.locationmcp.host.Updates.get(this).check(); "${c.status.name.lowercase()}: ${c.reason}" + c.offers.joinToString("") { "\n  ${it.kind} ${it.version}" } } }
+        button("Install update") { updateAction { val r = com.deemwar.locationmcp.host.Updates.get(this).apply(); "applied ${r.applied.size}, rolled back ${r.rolledBack.size}" + r.failed.joinToString("") { "\n  $it" } } }
+        button("Use built-in screens and logic") { updateAction {
+            val u = com.deemwar.locationmcp.host.Updates.get(this).updater; u.resetToBaseline("ui"); u.resetToBaseline("logic")
+            com.deemwar.locationmcp.host.LogicRuntime.get(this).reload(); "reset to the versions built into the app" } }
+        button("Open the app screens") { startActivity(android.content.Intent(this, com.deemwar.locationmcp.host.UiActivity::class.java)) }
     }
 
     override fun onResume() { super.onResume(); ui.post(tick) }
@@ -76,6 +88,14 @@ class MainActivity : Activity() {
         if (!has(Manifest.permission.ACCESS_FINE_LOCATION) && !has(Manifest.permission.ACCESS_COARSE_LOCATION)) { askPermissions(); return }
         ShareService.start(this, minutes, net.isChecked)
     }
+
+    private fun updateAction(f: () -> String) {
+        updInfo.text = "working\u2026"
+        Thread { val s = try { f() } catch (e: Exception) { "failed" }; ui.post { updInfo.text = s + "\n" + updSummary() } }.start()
+    }
+
+    private fun updSummary(): String { val s = com.deemwar.locationmcp.host.Updates.get(this).updater.summary()
+        return "UI code ${s.getInt("ui_code")}, logic code ${s.getInt("logic_code")}, sequence ${s.getLong("sequence")}" }
 
     private fun confirmStream() {
         val s = Streams.get(this)
@@ -109,6 +129,7 @@ class MainActivity : Activity() {
             else "Destination: ${Streams.get(this).config()!!.url.substringAfter("://").substringBefore("/")} every ${Streams.get(this).config()!!.intervalS}s\nState: ${ss.getString("state")}, delivered ${ss.getLong("delivered")}, queued ${ss.getInt("queued")}" +
             (if (!ss.isNull("last_error")) "\nLast problem: ${ss.getString("last_error")}" else "")
         if (streamText != streamInfo.text.toString()) streamInfo.text = streamText
+        if (updInfo.text.isEmpty()) updInfo.text = updSummary()
         val shown = "Location permission: $perm\nSharing: $share$addr" +
             (if (c != null) "\n\nPairing code: $c  (one use, 15 min)" else "")
         if (shown != lastInfo) { lastInfo = shown; info.text = shown }   // redraw only on change

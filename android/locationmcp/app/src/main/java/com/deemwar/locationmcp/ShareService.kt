@@ -44,7 +44,7 @@ class ShareService : Service() {
         goForeground()
         val aosProc = AosProcess(this).also { aos = it }
         val upstream = if (aosProc.available()) HttpUpstream(aosProc.port, aosProc.token) { aosProc.ensure() } else null
-        val router = Router(McpHandler(LocationService(device), BuildConfigVersion.NAME, Streams.get(this), upstream), Store.pairs(this), loopbackOnly = !network)
+        val router = Router(McpHandler(LocationService(device), BuildConfigVersion.NAME, Streams.get(this), upstream, com.deemwar.locationmcp.host.LogicRuntime.get(this), com.deemwar.locationmcp.host.HostStatus(this)), Store.pairs(this), loopbackOnly = !network)
         val bind = if (network) InetAddress.getByName("0.0.0.0") else InetAddress.getByName("127.0.0.1")
         val s = HttpServer(router, bind, PORT)
         try { s.start() } catch (e: Exception) { stopSession(); return START_NOT_STICKY }
@@ -100,4 +100,4 @@ class ShareService : Service() {
     }
 }
 
-object BuildConfigVersion { const val NAME = "0.2.0" }
+object BuildConfigVersion { const val NAME = BuildConfig.VERSION_NAME }

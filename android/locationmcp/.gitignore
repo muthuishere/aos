@@ -7,3 +7,5 @@ local.properties
 *.p12
 .idea/
 *.iml
+app/src/debug/assets/
+app/src/main/assets/
