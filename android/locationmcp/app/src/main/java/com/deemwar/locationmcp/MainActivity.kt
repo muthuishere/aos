@@ -1,0 +1,106 @@
+package com.deemwar.locationmcp
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import java.net.NetworkInterface
+import java.text.DateFormat
+import java.util.Date
+
+/** One screen: permission, start/stop sharing, pairing code, paired clients. No tracking, no history. */
+class MainActivity : Activity() {
+    private lateinit var info: TextView
+    private lateinit var clientsBox: LinearLayout
+    private lateinit var net: Switch
+    private var code: String? = null
+    private var codeUntil = 0L
+    private val ui = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable { override fun run() { render(); ui.postDelayed(this, 2000) } }
+    private var lastInfo = ""
+    private var lastClients = ""
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 60, 40, 40) }
+        setContentView(ScrollView(this).apply { addView(col) })
+        fun text(s: String, size: Float = 16f) = TextView(this).apply { text = s; textSize = size; setPadding(0, 12, 0, 12); col.addView(this) }
+        fun button(s: String, f: () -> Unit) = Button(this).apply { text = s; setOnClickListener { f() }; col.addView(this) }
+
+        text("Deemwar Location", 24f)
+        text("Lets an agent you paired ask this phone for one GPS fix. Nothing is tracked or stored.")
+        info = text("")
+        button("Allow location") { askPermissions() }
+        net = Switch(this).apply { text = "Allow other devices (WireGuard / Wi-Fi), not just this phone / USB"; col.addView(this) }
+        button("Share for 1 hour") { start(60) }
+        button("Share for 4 hours") { start(240) }
+        button("Share until I stop it") { start(0) }
+        button("Stop sharing") { ShareService.stop(this) }
+        text("Pairing", 20f)
+        button("New pairing code") { code = Store.pairs(this).newCode(); codeUntil = System.currentTimeMillis() + 15 * 60_000L; render() }
+        clientsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; col.addView(this) }
+    }
+
+    override fun onResume() { super.onResume(); ui.post(tick) }
+    override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
+
+    private fun askPermissions() {
+        val want = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (Build.VERSION.SDK_INT >= 33) want += Manifest.permission.POST_NOTIFICATIONS
+        requestPermissions(want.toTypedArray(), 1)
+    }
+
+    private fun start(minutes: Int) {
+        if (!has(Manifest.permission.ACCESS_FINE_LOCATION) && !has(Manifest.permission.ACCESS_COARSE_LOCATION)) { askPermissions(); return }
+        ShareService.start(this, minutes, net.isChecked)
+    }
+
+    private fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    private fun render() {
+        val perm = when {
+            has(Manifest.permission.ACCESS_FINE_LOCATION) -> "precise"
+            has(Manifest.permission.ACCESS_COARSE_LOCATION) -> "approximate only (turn on Precise in app settings)"
+            else -> "not allowed"
+        }
+        val share = if (ShareService.running) {
+            val left = if (ShareService.endsAtMs == 0L) "until you stop it" else "${(ShareService.endsAtMs - System.currentTimeMillis()) / 60000} min left"
+            "ON, ${if (ShareService.networkMode) "network" else "this phone only"}, $left"
+        } else "off"
+        val addr = if (ShareService.running && ShareService.networkMode) "\nAddress: ${addresses()}:${ShareService.PORT}" else
+            if (ShareService.running) "\nAddress: 127.0.0.1:${ShareService.PORT} (adb forward)" else ""
+        val c = code?.takeIf { System.currentTimeMillis() < codeUntil }
+        val shown = "Location permission: $perm\nSharing: $share$addr" +
+            (if (c != null) "\n\nPairing code: $c  (one use, 15 min)" else "")
+        if (shown != lastInfo) { lastInfo = shown; info.text = shown }   // redraw only on change
+        net.isEnabled = !ShareService.running
+        val clients = Store.pairs(this).clients()
+        val sig = clients.joinToString("|") { "${it.id}:${it.uses}:${it.lastUsedMs}" }
+        if (sig == lastClients) return
+        lastClients = sig
+        clientsBox.removeAllViews()
+        for (cl in clients) {
+            clientsBox.addView(TextView(this).apply {
+                val last = if (cl.lastUsedMs == 0L) "never used" else "last used " + DateFormat.getDateTimeInstance().format(Date(cl.lastUsedMs))
+                text = "${cl.name}: ${cl.uses} requests, $last"
+            })
+            clientsBox.addView(Button(this).apply { text = "Revoke ${cl.name}"; setOnClickListener { Store.pairs(this@MainActivity).revoke(cl.id); render() } })
+        }
+    }
+
+    private fun addresses(): String = try {
+        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }.filter { it.address.size == 4 }.joinToString(" / ") { it.hostAddress ?: "" }
+    } catch (e: Exception) { "?" }
+
+    override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { render() }
+}
