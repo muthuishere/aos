@@ -19,7 +19,7 @@ Text output: `centerX centerY  WxH+X+Y  source role "label"`.
 
 1. **Accessibility tree** (macOS AX incl. the app's menu bar, Windows UI
    Automation): exact bounds from the app, even when partly covered.
-2. **OCR** (macOS Vision, Windows.Media.Ocr, on-device) when the tree has no
+2. **OCR** (macOS Vision, Windows.Media.Ocr, on-device; Linux tesseract: `aos ocr install`) when the tree has no
    match: canvas apps, games, remote desktops, images, poor Electron apps. The
    window must be visible: nothing is raised unless `--raise` (polite; focus and pointer are handed back).
 3. A partial hit in a big element (text area, web view) is narrowed with OCR of

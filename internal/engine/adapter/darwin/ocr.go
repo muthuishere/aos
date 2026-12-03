@@ -142,6 +142,9 @@ import (
 // RecognizeText OCRs a global rect with Apple's Vision framework (on
 // device, no network). Needs the Screen Recording grant.
 func (a *Adapter) RecognizeText(b core.Rect) ([]core.TextItem, error) {
+	if items, handled, err := core.RecognizeExternal(b, "darwin", a.CaptureRect); handled {
+		return items, err
+	}
 	if !a.CheckScreenCapture() {
 		return nil, core.ErrScreenCaptureDenied
 	}

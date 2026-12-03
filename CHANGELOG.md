@@ -2,6 +2,12 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## Unreleased
+
+- `aos ocr` now reads on Linux: without WSL, where the OS engine says unsupported, it falls back to tesseract (WSL still uses Windows OCR first). `aos ocr install` installs the engine with apt, dnf, pacman or yay (sudo when not root, `--dry-run`; macOS and Windows have OCR built in). `aos ocr status` shows the engine and the next command; `aos doctor` points at it.
+- Global config `~/.config/aos/ocr.json`: the default engine per OS, the engines and their install recipes, the language. `aos ocr config` shows it; `set engine=`, `lang=` and `bin=<path>` change it; `init` writes it for hand edits. An engine is a command that prints tesseract TSV. Screen text (`capture text`, `find`, `window text`) follows the same config.
+- `test/ocr/`: ten generated images, a scorer and a docker compose rig (Ubuntu: clean machine, sudo user, tesseract already installed, Xvfb screen text).
+
 ## v0.21.0 - 2026-11-28
 
 - `aos draw character`: cartoon people for explainer videos and stories, drawn by aos in one original flat style. 25 presets (`--list`) and 21 role templates: casual, customer, developer (programmer), founder, office, lawyer, doctor, nurse, scientist, chef, shopkeeper, teacher, student, police, firefighter, pilot, mechanic, builder, farmer, artist, singer. Looks: `--gender`, `--skin`, `--hair`, `--hair-style`, `--beard`, `--moustache`, `--glasses`, `--outfit`. `--frame=blink|talk`, `--save` for the rigged SVG, and every `draw image` placement flag.

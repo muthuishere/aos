@@ -12,7 +12,7 @@ description: >
   run something as a service,
   show a caption on screen, share my screen on the LAN, what can this machine do,
   snap a window to a half / quarter / third, N-way split, put an app on monitor 2,
-  apply / save a window layout, which monitor is active, read all the text of a window, find a button / menu /
+  apply / save a window layout, which monitor is active, read all the text of a window, OCR an image / scan / receipt, set up or install OCR / tesseract, find a button / menu /
   text on screen, where is the Allow button, point at it, draw an arrow, show me
   where to click, highlight / circle / box this, hide / black out / cover something
   private on screen, open a terminal and run a command,
@@ -123,6 +123,7 @@ there is no logged-in session and the desktop commands cannot work at all.
 |---|---|
 | tell a story with characters | `draw character priya`, `draw character --role=lawyer --gender=woman`, `--frame=talk`; see references/storytelling.md |
 | read text in an image file | `ocr shot.png` (`--json` for boxes) |
+| set up OCR / which engine | `ocr status` first (engine, installed or not, the next command) · `ocr install` (one line; Linux installs tesseract) · `ocr config set engine=tesseract` / `lang=deu` / `bin=/path` · `references/ocr.md` |
 | see the machine | `system info`, `doctor`, `display list`, `network status`, `battery status` |
 | find a window | `window list`, `window list --app=Chrome`, `window list --json` |
 | place a window | `window move Chrome --zone=1B` · `--at=x,y,w,h` · `--monitor=2` · `window resize Chrome --w=900 --h=500` |
@@ -168,6 +169,7 @@ command with usage and examples. Load the guide that matches the intent:
 | windows, monitors, zones, layouts | `references/windows-and-layout.md` |
 | visual loop, terminals, screen sharing rules | `references/automation.md` |
 | find a control by its text; read all text of a window | `references/find.md` |
+| OCR: the engine per OS, install it, change it, Linux tesseract | `references/ocr.md` |
 | browser and terminal tabs: list, switch, open, type into, close; read, type into and click a page, wait for text | `references/tabs.md` |
 | point at / label things on screen, hide private things | `references/draw.md` |
 | speak, with a subtitle in step | `references/speech.md` |

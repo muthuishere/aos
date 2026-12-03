@@ -325,6 +325,9 @@ func factory(class string, iid *windows.GUID) (uintptr, error) {
 type winrtRect struct{ X, Y, W, H float32 }
 
 func (a *Adapter) RecognizeText(b core.Rect) ([]core.TextItem, error) {
+	if items, handled, err := core.RecognizeExternal(b, "windows", a.CaptureRect); handled {
+		return items, err
+	}
 	if b.W <= 0 || b.H <= 0 {
 		return nil, errors.New("windowctl windows: empty OCR region")
 	}
