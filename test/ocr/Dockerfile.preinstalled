@@ -1,0 +1,5 @@
+# A machine that already has tesseract: `aos ocr install` must leave it alone
+# and the one-line config must work.
+FROM ubuntu:24.04
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr \
+ && rm -rf /var/lib/apt/lists/*

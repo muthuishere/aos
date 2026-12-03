@@ -1,14 +1,18 @@
 ---
 title: aos ocr
-description: Read the text in an image file with the OS's own OCR
+description: Read the text in an image file; choose, configure and install the OCR engine
 sidebar:
   label: ocr
   order: 1
 ---
 
-<p class="cmd-lead">Read the text in an image file with the OS's own OCR</p>
+<p class="cmd-lead">Read the text in an image file; choose, configure and install the OCR engine</p>
 
-1 command. Run `aos ocr --help` for the same list from the binary, or [see every group](../commands/).
+4 commands. Run `aos ocr --help` for the same list from the binary, or [see every group](../commands/).
+
+Read the text in an image file, and set up the OCR engine that does it. `aos ocr <image>` reads a PNG, JPEG or GIF. macOS (Vision) and Windows (Windows.Media.Ocr) have OCR built in; on Linux `aos ocr install` installs tesseract with the machine's package manager. The engine per OS and its install recipes live in `~/.config/aos/ocr.json`, which `ocr config` shows and changes. Start with `aos ocr status`.
+
+## Commands
 
 ### aos ocr
 
@@ -31,4 +35,72 @@ aos ocr <image|-> [--lang=en-US,de-DE] [--fast] [--json]
 aos ocr receipt.png
 aos ocr shot.png --json
 aos capture screenshot --out=- | aos ocr -
+# Linux without WSL reads with tesseract: aos ocr install
+```
+
+### aos ocr config
+
+<p class="cmd-lead">Show or change the global OCR config (~/.config/aos/ocr.json)</p>
+
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+
+```sh
+aos ocr config [path | init [--force] | set engine=<name> | set lang=<code> | set bin=<path>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<name>` | | Optional positional argument |
+| `<code>` | | Optional positional argument |
+| `<path>` | | Optional positional argument |
+| `--force` |  | Optional |
+
+```sh
+aos ocr config                       # path and the effective settings
+aos ocr config set engine=tesseract  # default engine on this OS
+aos ocr config set lang=deu          # tesseract language
+aos ocr config set bin=/opt/tesseract/bin/tesseract   # tesseract is installed somewhere off PATH
+aos ocr config init                  # write the full config to edit: add engines and install recipes
+```
+
+### aos ocr install
+
+<p class="cmd-lead">Install the OCR engine with the machine's package manager (one line, no arguments)</p>
+
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+
+```sh
+aos ocr install [<engine>] [--use] [--dry-run]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<engine>` | | Optional positional argument |
+| `--use` |  | Optional |
+| `--dry-run` |  | Optional |
+
+```sh
+aos ocr install              # the default engine for this OS (tesseract on Linux)
+aos ocr install tesseract --use   # also make it the default here
+aos ocr install --dry-run    # print the commands, change nothing
+# macOS and Windows have OCR built in: nothing to install
+```
+
+### aos ocr status
+
+<p class="cmd-lead">Show the OCR engine this machine uses, whether it is installed, and what to do next</p>
+
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+
+```sh
+aos ocr status [--json]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--json` |  | Optional |
+
+```sh
+aos ocr status
+aos ocr status --json
 ```

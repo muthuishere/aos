@@ -1,0 +1,56 @@
+# OCR on the Linux a CI runner has (Ubuntu): install the engine with one
+# command, read the fixture images, grade the result. Run it with
+# ./run-all.sh (it builds the Linux binaries into ./dist first), or one
+# service at a time:  ./run-all.sh ubuntu
+#
+# Needs docker. Not part of `task check`.
+name: aos-ocr
+
+x-ubuntu: &ubuntu
+  volumes:
+    - ./dist:/dist:ro
+    - ./fixtures:/fixtures:ro
+    - ./in-container.sh:/in-container.sh:ro
+  environment:
+    AOS_NO_SKILL_AUTOINSTALL: "1"
+  command: ["sh", "/in-container.sh"]
+
+services:
+  # Regenerate the fixture images: docker compose --profile fixtures run --rm fixtures
+  fixtures:
+    profiles: ["fixtures"]
+    image: python:3.12-slim
+    volumes:
+      - ./fixtures:/fixtures
+    command: ["sh", "-c", "pip install -q pillow && python /fixtures/make_fixtures.py /fixtures"]
+
+  # Clean machine, as root.
+  ubuntu:
+    <<: *ubuntu
+    image: ubuntu:24.04
+
+  # A normal user with sudo: the path most desktops are on.
+  ubuntu-sudo:
+    <<: *ubuntu
+    build:
+      context: .
+      dockerfile: Dockerfile.sudo
+
+  # A machine that already has tesseract.
+  ubuntu-preinstalled:
+    <<: *ubuntu
+    build:
+      context: .
+      dockerfile: Dockerfile.preinstalled
+    environment:
+      AOS_NO_SKILL_AUTOINSTALL: "1"
+      PREINSTALLED: "1"
+
+  # Screen text: an X server (Xvfb) shows a fixture on its root window and
+  # `aos capture text` reads it back.
+  ubuntu-screen:
+    <<: *ubuntu
+    image: ubuntu:24.04
+    environment:
+      AOS_NO_SKILL_AUTOINSTALL: "1"
+      OCR_SCREEN: "1"
