@@ -1,0 +1,127 @@
+---
+title: aos ocr
+description: Read text from images and the screen; choose, configure and install the OCR engine
+sidebar:
+  label: ocr
+  order: 1
+---
+
+<p class="cmd-lead">Read text from images and the screen; choose, configure and install the OCR engine</p>
+
+5 commands. Run `aos ocr --help` for the same list from the binary, or [see every group](../commands/).
+
+Read text out of an image file or part of the screen, and set up the OCR engine that does it. `ocr file` takes a PNG, JPEG or GIF; `ocr screen` takes a region or a monitor. macOS (Vision) and Windows (Windows.Media.Ocr) have OCR built in; on Linux `aos ocr install` installs tesseract with the machine's package manager. The engine per OS, the engines themselves and their install recipes live in `~/.config/aos/ocr.json`, which `ocr config` shows and changes. Start with `aos ocr status`: it says what is set up and what to run next.
+
+## Commands
+
+### aos ocr config
+
+<p class="cmd-lead">Show or change the global OCR config (~/.config/aos/ocr.json)</p>
+
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+
+```sh
+aos ocr config [path | init [--force] | set engine=<name> | set lang=<code> | set bin=<path>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<name>` | | Optional positional argument |
+| `<code>` | | Optional positional argument |
+| `<path>` | | Optional positional argument |
+| `--force` |  | Optional |
+
+```sh
+aos ocr config                       # path and the effective settings
+aos ocr config set engine=tesseract  # default engine on this OS
+aos ocr config set lang=deu          # tesseract language
+aos ocr config set bin=/opt/tesseract/bin/tesseract   # tesseract is installed somewhere off PATH
+aos ocr config init                  # write the full config to edit: add engines and install recipes
+```
+
+### aos ocr file
+
+<p class="cmd-lead">OCR an image file (PNG, JPEG, GIF) and print its text in reading order</p>
+
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+
+```sh
+aos ocr file <image> [--max-chars=<n>] [--json]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<image>` | | Required positional argument |
+| `--max-chars` | `<n>` | Optional |
+| `--json` |  | Optional |
+
+```sh
+aos ocr file receipt.png
+aos ocr file scan.jpg --json   # lines with boxes, in the image's own pixels
+# first time on Linux: aos ocr install
+```
+
+### aos ocr install
+
+<p class="cmd-lead">Install the OCR engine with the machine's package manager (one line, no arguments)</p>
+
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+
+```sh
+aos ocr install [<engine>] [--use] [--dry-run]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<engine>` | | Optional positional argument |
+| `--use` |  | Optional |
+| `--dry-run` |  | Optional |
+
+```sh
+aos ocr install              # the default engine for this OS (tesseract on Linux)
+aos ocr install tesseract --use   # also make it the default here
+aos ocr install --dry-run    # print the commands, change nothing
+# macOS and Windows have OCR built in: nothing to install
+```
+
+### aos ocr screen
+
+<p class="cmd-lead">OCR a screen region or a whole monitor and print its text in reading order</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos ocr screen [--region=<x,y,w,h>] [--monitor=<n>] [--max-chars=<n>] [--json]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--region` | `<x,y,w,h>` | Optional. comma-separated |
+| `--monitor` | `<n>` | Optional |
+| `--max-chars` | `<n>` | Optional |
+| `--json` |  | Optional |
+
+```sh
+aos ocr screen --region=100,100,800,400
+aos ocr screen --monitor=2 --json
+# same as aos capture text; a window: aos window text --app=Preview --source=ocr
+```
+
+### aos ocr status
+
+<p class="cmd-lead">Show the OCR engine this machine uses, whether it is installed, and what to do next</p>
+
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+
+```sh
+aos ocr status [--json]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--json` |  | Optional |
+
+```sh
+aos ocr status
+aos ocr status --json
+```

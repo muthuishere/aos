@@ -2,7 +2,8 @@
 
 Returns global coordinates (the same space as `capture`, `mouse` and `draw`), so
 the result can be clicked or pointed at directly. macOS and Windows; on Linux
-through AT-SPI and tesseract (see `window text` below).
+through AT-SPI and tesseract (see `window text` below; `aos ocr status` checks the
+OCR engine and `aos ocr install` installs it).
 
 ```bash
 aos find --app=TextEdit --text=Format                       # best match, one line

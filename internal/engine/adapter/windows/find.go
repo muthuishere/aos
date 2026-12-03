@@ -16,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"
+	_ "image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -325,6 +327,9 @@ func factory(class string, iid *windows.GUID) (uintptr, error) {
 type winrtRect struct{ X, Y, W, H float32 }
 
 func (a *Adapter) RecognizeText(b core.Rect) ([]core.TextItem, error) {
+	if items, handled, err := core.RecognizeExternal(b, "windows", a.CaptureRect); handled {
+		return items, err
+	}
 	if b.W <= 0 || b.H <= 0 {
 		return nil, errors.New("windowctl windows: empty OCR region")
 	}
@@ -343,7 +348,27 @@ func (a *Adapter) RecognizeText(b core.Rect) ([]core.TextItem, error) {
 	if err != nil {
 		return nil, err
 	}
+	return recognizeDecoded(src, b)
+}
 
+// RecognizeImage OCRs an image file (PNG, JPEG or GIF) with
+// Windows.Media.Ocr. Boxes are in the image's own pixels.
+func (a *Adapter) RecognizeImage(path string) ([]core.TextItem, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	src, _, err := image.Decode(f)
+	f.Close()
+	if err != nil {
+		return nil, fmt.Errorf("ocr: %s is not a PNG, JPEG or GIF image: %w", path, err)
+	}
+	return recognizeDecoded(src, core.Rect{W: src.Bounds().Dx(), H: src.Bounds().Dy()})
+}
+
+// recognizeDecoded runs the OCR engine over src, whose top-left pixel sits
+// at b's origin in the coordinates the boxes are returned in.
+func recognizeDecoded(src image.Image, b core.Rect) ([]core.TextItem, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	procRoInitialize.Call(1) // RO_INIT_MULTITHREADED; S_FALSE / changed-mode are fine

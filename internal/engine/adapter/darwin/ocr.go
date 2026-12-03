@@ -4,10 +4,11 @@ package darwin
 
 /*
 #cgo CFLAGS: -mmacosx-version-min=12.0
-#cgo LDFLAGS: -framework CoreGraphics -framework CoreFoundation -framework Foundation -framework Vision
+#cgo LDFLAGS: -framework CoreGraphics -framework CoreFoundation -framework Foundation -framework Vision -framework ImageIO
 
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <ImageIO/ImageIO.h>
 #include <objc/runtime.h>
 #include <objc/message.h>
 #include <stdlib.h>
@@ -57,11 +58,8 @@ static void ocr_place(CGRect b, double rx, double ry, double rw, double rh, wctl
 // followed by its words, each word boxed via boundingBoxForRange:.
 // Returns the item count, or -1 when the capture fails (no Screen
 // Recording grant), -2 when Vision fails.
-static int wctl_ocr(double rx, double ry, double rw, double rh, wctl_ocr_t** out) {
+static int wctl_ocr_image(CGImageRef img, double rx, double ry, double rw, double rh, wctl_ocr_t** out) {
     *out = NULL;
-    CGImageRef img = CGWindowListCreateImage(CGRectMake(rx, ry, rw, rh),
-        kCGWindowListOptionOnScreenOnly, kCGNullWindowID, kCGWindowImageBestResolution);
-    if (!img) return -1;
     void* pool = objc_autoreleasePoolPush();
     ocrid handler = OMSG(ocrid)(OC("VNImageRequestHandler"), OS("alloc"));
     handler = OMSG(ocrid, CGImageRef, ocrid)(handler, OS("initWithCGImage:options:"), img,
@@ -125,6 +123,32 @@ static int wctl_ocr(double rx, double ry, double rw, double rh, wctl_ocr_t** out
     return n;
 }
 
+static int wctl_ocr(double rx, double ry, double rw, double rh, wctl_ocr_t** out) {
+    *out = NULL;
+    CGImageRef img = CGWindowListCreateImage(CGRectMake(rx, ry, rw, rh),
+        kCGWindowListOptionOnScreenOnly, kCGNullWindowID, kCGWindowImageBestResolution);
+    if (!img) return -1;
+    return wctl_ocr_image(img, rx, ry, rw, rh, out);
+}
+
+// wctl_ocr_file runs Vision over an image file (PNG, JPEG, GIF, TIFF, HEIC,
+// whatever ImageIO reads). Boxes are in the image's own pixels, top-left
+// origin. Returns -3 when the file cannot be read as an image.
+static int wctl_ocr_file(const char* path, double* w, double* h, wctl_ocr_t** out) {
+    *out = NULL;
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8*)path, strlen(path), false);
+    if (!url) return -3;
+    CGImageSourceRef src = CGImageSourceCreateWithURL(url, NULL);
+    CFRelease(url);
+    if (!src) return -3;
+    CGImageRef img = CGImageSourceCreateImageAtIndex(src, 0, NULL);
+    CFRelease(src);
+    if (!img) return -3;
+    *w = (double)CGImageGetWidth(img);
+    *h = (double)CGImageGetHeight(img);
+    return wctl_ocr_image(img, 0, 0, *w, *h, out);
+}
+
 static void wctl_free_ocr(wctl_ocr_t* t, int n) {
     for (int i = 0; i < n; i++) free(t[i].text);
     free(t);
@@ -142,6 +166,9 @@ import (
 // RecognizeText OCRs a global rect with Apple's Vision framework (on
 // device, no network). Needs the Screen Recording grant.
 func (a *Adapter) RecognizeText(b core.Rect) ([]core.TextItem, error) {
+	if items, handled, err := core.RecognizeExternal(b, "darwin", a.CaptureRect); handled {
+		return items, err
+	}
 	if !a.CheckScreenCapture() {
 		return nil, core.ErrScreenCaptureDenied
 	}
@@ -156,6 +183,30 @@ func (a *Adapter) RecognizeText(b core.Rect) ([]core.TextItem, error) {
 		return nil, nil
 	}
 	defer C.wctl_free_ocr(items, C.int(n))
+	return ocrItems(items, n), nil
+}
+
+// RecognizeImage OCRs an image file with Vision. No Screen Recording grant
+// is needed: nothing is captured.
+func (a *Adapter) RecognizeImage(path string) ([]core.TextItem, error) {
+	cpath := C.CString(path)
+	defer C.free(unsafe.Pointer(cpath))
+	var items *C.wctl_ocr_t
+	var w, h C.double
+	n := int(C.wctl_ocr_file(cpath, &w, &h, &items))
+	switch {
+	case n == -3:
+		return nil, errors.New("ocr: " + path + " is not an image macOS can read")
+	case n < 0:
+		return nil, errors.New("windowctl darwin: Vision text recognition failed")
+	case items == nil:
+		return nil, nil
+	}
+	defer C.wctl_free_ocr(items, C.int(n))
+	return ocrItems(items, n), nil
+}
+
+func ocrItems(items *C.wctl_ocr_t, n int) []core.TextItem {
 	var out []core.TextItem
 	for _, t := range unsafe.Slice(items, n) {
 		it := core.TextItem{
@@ -169,5 +220,5 @@ func (a *Adapter) RecognizeText(b core.Rect) ([]core.TextItem, error) {
 			out[len(out)-1].Words = append(out[len(out)-1].Words, it)
 		}
 	}
-	return out, nil
+	return out
 }

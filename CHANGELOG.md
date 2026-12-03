@@ -2,6 +2,27 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## Unreleased
+
+New: OCR for image files, a global OCR config, and a one-line engine install.
+
+- `aos ocr file <image>` reads text from a PNG, JPEG or GIF (macOS also reads
+  whatever ImageIO does, such as HEIC). `--json` gives lines with boxes in the
+  image's own pixels. `aos ocr screen` is `capture text` under the new group.
+- `aos ocr install` installs the OCR engine with the machine's package manager
+  (apt, dnf, pacman, yay; sudo when not root; `--dry-run`). macOS and Windows
+  have OCR built in and say so. `aos ocr status` shows the engine and what to
+  run next; `aos doctor` now points at it.
+- Global config `~/.config/aos/ocr.json`: the default engine per OS (Vision,
+  Windows.Media.Ocr, tesseract on Linux), the engines and their install recipes,
+  the tesseract language. `aos ocr config` shows it, `config set engine=`,
+  `lang=` and `bin=<path to an existing tesseract>` change it, `config init` writes it for hand edits. Engines are
+  commands that print tesseract TSV, so another one is a config entry.
+- `test/ocr/`: ten generated test images, a scorer, and a docker compose rig
+  that installs the engine on Debian, Ubuntu, Fedora and Arch (and as a normal
+  user with sudo, and with Xvfb for screen OCR) and grades the result.
+- Not run: Windows `ocr file` (builds, not run on a Windows machine).
+
 ## v0.14.0 - 2026-11-14
 
 New: hide private things on screen before an agent screenshots, records or shares it.

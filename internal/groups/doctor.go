@@ -255,7 +255,7 @@ func checkWindowText(c *cli.Ctx) checkResult {
 	if len(missingTools("tesseract")) > 0 {
 		status = statusWarn
 		notes = append(notes, "no tesseract (no OCR fallback)")
-		fixes = append(fixes, "`aos pkg install tesseract-ocr`")
+		fixes = append(fixes, "`aos ocr install`")
 	} else {
 		notes = append(notes, "tesseract ok")
 	}

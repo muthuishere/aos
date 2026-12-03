@@ -1549,6 +1549,68 @@ aos obs path
 ```
 
 
+## ocr
+
+Read text from images and the screen; choose, configure and install the OCR engine
+
+### `aos ocr file`
+
+OCR an image file (PNG, JPEG, GIF) and print its text in reading order
+
+```bash
+aos ocr file <image> [--max-chars=<n>] [--json]
+aos ocr file receipt.png
+aos ocr file scan.jpg --json   # lines with boxes, in the image's own pixels
+# first time on Linux: aos ocr install
+```
+
+### `aos ocr screen`
+
+OCR a screen region or a whole monitor and print its text in reading order
+
+```bash
+aos ocr screen [--region=<x,y,w,h>] [--monitor=<n>] [--max-chars=<n>] [--json]
+aos ocr screen --region=100,100,800,400
+aos ocr screen --monitor=2 --json
+# same as aos capture text; a window: aos window text --app=Preview --source=ocr
+```
+
+### `aos ocr status`
+
+Show the OCR engine this machine uses, whether it is installed, and what to do next
+
+```bash
+aos ocr status [--json]
+aos ocr status
+aos ocr status --json
+```
+
+### `aos ocr install`
+
+Install the OCR engine with the machine's package manager (one line, no arguments)
+
+```bash
+aos ocr install [<engine>] [--use] [--dry-run]
+aos ocr install              # the default engine for this OS (tesseract on Linux)
+aos ocr install tesseract --use   # also make it the default here
+aos ocr install --dry-run    # print the commands, change nothing
+# macOS and Windows have OCR built in: nothing to install
+```
+
+### `aos ocr config`
+
+Show or change the global OCR config (~/.config/aos/ocr.json)
+
+```bash
+aos ocr config [path | init [--force] | set engine=<name> | set lang=<code> | set bin=<path>]
+aos ocr config                       # path and the effective settings
+aos ocr config set engine=tesseract  # default engine on this OS
+aos ocr config set lang=deu          # tesseract language
+aos ocr config set bin=/opt/tesseract/bin/tesseract   # tesseract is installed somewhere off PATH
+aos ocr config init                  # write the full config to edit: add engines and install recipes
+```
+
+
 ## open
 
 Hand a file, folder, or URL to its default application

@@ -1,0 +1,33 @@
+{
+  "engine": {
+    "darwin": "vision",
+    "windows": "windows",
+    "linux": "tesseract"
+  },
+  "lang": "eng",
+  "engines": {
+    "vision": {
+      "builtin": true,
+      "os": ["darwin"],
+      "note": "Apple Vision, built into macOS"
+    },
+    "windows": {
+      "builtin": true,
+      "os": ["windows"],
+      "note": "Windows.Media.Ocr, built into Windows 10 and later"
+    },
+    "tesseract": {
+      "bin": "tesseract",
+      "args": ["{image}", "stdout", "-l", "{lang}", "--psm", "3", "tsv"],
+      "output": "tsv",
+      "install": {
+        "apt": ["tesseract-ocr"],
+        "dnf": ["tesseract"],
+        "pacman": ["tesseract", "tesseract-data-eng"],
+        "yay": ["tesseract", "tesseract-data-eng"],
+        "homebrew": ["tesseract"]
+      },
+      "note": "Tesseract OCR: the default on Linux, optional elsewhere"
+    }
+  }
+}

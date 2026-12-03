@@ -45,6 +45,10 @@ var hostTable = map[string]bool{
 	// Online, offline and Wi-Fi changes of the machine the person sits at.
 	"watch network": true,
 
+	// OCR of the person's screen follows the host; the rest of `ocr` (a file's
+	// path, the engine installed, the config) belongs to the machine aos runs on.
+	"ocr": false, "ocr screen": true,
+
 	// The agent's own machine.
 	"exec": false, "batch": false, "process": false, "file": false, "pkg": false, "service": false,
 	"watch file": false, "watch process": false, "watch url": false, "network": false, "trash": false, "battery": true, "power": true, "disk": true,

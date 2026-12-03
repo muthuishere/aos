@@ -12,7 +12,9 @@ description: >
   run something as a service,
   show a caption on screen, share my screen on the LAN, what can this machine do,
   snap a window to a half / quarter / third, N-way split, put an app on monitor 2,
-  apply / save a window layout, which monitor is active, read all the text of a window, find a button / menu /
+  apply / save a window layout, which monitor is active, read all the text of a window,
+  OCR an image / picture / scan / receipt, extract text from an image or a screenshot,
+  read the text in part of the screen, set up or install OCR / tesseract, find a button / menu /
   text on screen, where is the Allow button, point at it, draw an arrow, show me
   where to click, highlight / circle / box this, hide / black out / cover something
   private on screen, open a terminal and run a command,
@@ -127,6 +129,9 @@ there is no logged-in session and the desktop commands cannot work at all.
 | focus / wait | `window focus Chrome` · `launch Chrome --wait` · `window wait Chrome --timeout=5000` |
 | capture | `capture screenshot` · `--monitor=2` · `--app=Chrome` · `--region=x,y,w,h` · `--out=path` · redact in the file: `--cover=x,y,w,h` · `--cover-app=Preview` · `--cover-find=ghp_` (fail closed: exit 3 / 1 and no file if a cover cannot be placed) |
 | read all text of a window | `window text Chrome` · `window text --focused --max-chars=4000` · `--json` (role, value, bounds) · `--source=ocr` (AX/UIA/AT-SPI first, OCR fallback) |
+| text from an image file | `ocr file img.png` (PNG, JPEG, GIF) · `--json` for lines with boxes · `--max-chars=N` |
+| text from part of the screen | `ocr screen --region=x,y,w,h` · `--monitor=N` · `--json` (same as `capture text`) |
+| set up OCR / which engine | `ocr status` first (engine, installed or not, what to run next) · `ocr install` (one line; Linux installs tesseract) · `ocr config set engine=tesseract` / `lang=deu` · `references/ocr.md` |
 | find a control by name | `find --app=X --text=Allow --role=button --json` → Bounds + Center (exit 3 = not there) |
 | point the human at it | `draw --app=X --find=Allow --text="Click Allow"` · `draw --at=x,y` · `--rect` · `--mouse` · `--detach` + `draw stop` · `--preview=out.png` |
 | hide something on screen | `draw cover --app=Preview --detach --id=scan` (whole window, follows it) · `--rect=0,0,40%,100%` inside it · `--find=ghp_` · `--color=#1e40af --text="Hidden"` · `--preset=private` · `--block-input` · `draw cover list` / `update --id` / `stop --id` |
@@ -161,6 +166,7 @@ command with usage and examples. Load the guide that matches the intent:
 | windows, monitors, zones, layouts | `references/windows-and-layout.md` |
 | visual loop, terminals, screen sharing rules | `references/automation.md` |
 | find a control by its text; read all text of a window | `references/find.md` |
+| OCR: text from an image, from part of the screen; choose, configure, install the engine | `references/ocr.md` |
 | browser and terminal tabs: list, switch, open, type into, close; read, type into and click a page, wait for text | `references/tabs.md` |
 | point at / label things on screen, hide private things | `references/draw.md` |
 | speak, with a subtitle in step | `references/speech.md` |
