@@ -11,11 +11,11 @@ android {
         applicationId = "com.deemwar.locationmcp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.4.0"
 
         // The stable host's bridge API. A bundle or module that needs a newer one is refused with "APK update needed".
-        buildConfigField("int", "HOST_API", "1")
+        buildConfigField("int", "HOST_API", "2")
         // What is built into the APK: the updater only ever moves forward from these.
         buildConfigField("int", "BASELINE_UI_CODE", "1")
         buildConfigField("int", "BASELINE_LOGIC_CODE", "1")
@@ -62,9 +62,10 @@ android {
 }
 
 dependencies {
-    // Only AndroidX core (LocationManagerCompat). No Google Play Services, no Firebase: F-Droid rule.
+    // Only AndroidX core + WebKit + FOSS ZXing QR scanner. No Google Play Services, no Firebase: F-Droid rule.
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.webkit:webkit:1.11.0")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     testImplementation("junit:junit:4.13.2")
     // org.json is provided by Android at runtime; pull a real copy for JVM tests

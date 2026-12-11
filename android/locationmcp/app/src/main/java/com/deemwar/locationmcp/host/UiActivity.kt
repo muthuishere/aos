@@ -14,11 +14,17 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.deemwar.locationmcp.MainActivity
+import com.google.zxing.integration.android.IntentIntegrator
 import java.io.ByteArrayInputStream
 import java.io.File
 
@@ -33,12 +39,21 @@ class UiActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     @Volatile private var ready = false
     private var readyCheck: Runnable? = null
+    private var qrCallback: ((String?) -> Unit)? = null
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) { openSafeMode(); return }
-        web = WebView(this).apply { setBackgroundColor(Color.WHITE) }
-        setContentView(web)
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0F172A")) }
+        web = WebView(this).apply { setBackgroundColor(Color.parseColor("#F1F5F9")) }
+        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setContentView(root)
         web.settings.apply {
             javaScriptEnabled = true; domStorageEnabled = false; allowFileAccess = false; allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; cacheMode = WebSettings.LOAD_NO_CACHE
@@ -61,6 +76,43 @@ class UiActivity : Activity() {
             if (isMain && origin.toString() == "https://$HOST") msg.data?.let { bridge.handle(it) { out -> reply.postMessage(out) } }
         }
         load()
+        handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(i: Intent?) {
+        val data = i?.dataString ?: return
+        if (data.startsWith("deemwar-mcp://", ignoreCase = true) && ::bridge.isInitialized) {
+            bridge.handleDeepLink(data)
+        }
+    }
+
+    fun launchQrScanner(onResult: (String?) -> Unit) = runOnUiThread {
+        qrCallback = onResult
+        IntentIntegrator(this).apply {
+            setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+            setPrompt("Scan QR from MCP Store Console or 'dmcp aos connect'")
+            setBeepEnabled(false)
+            setOrientationLocked(false)
+            initiateScan()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val res = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (res != null) {
+            val cb = qrCallback
+            qrCallback = null
+            cb?.invoke(res.contents)
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     fun load() {

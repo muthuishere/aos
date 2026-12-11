@@ -3,7 +3,12 @@ package com.deemwar.locationmcp.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** MCP over JSON-RPC 2.0, two tools. Returns null for notifications (no reply body). */
+/**
+ * MCP over JSON-RPC 2.0.
+ * - Backward compatible: a location.read-only pairing with no PhoneAutomation sees only [get_location, location_status].
+ * - With PhoneAutomation + CapabilityStore: enforces Emergency Pause, voice read-only guard, 3-state capability
+ *   modes (OFF / ASK / AUTO), AuditLog, compact ref-based UI automation, and mobile_* progressive discovery.
+ */
 class McpHandler(
     private val loc: LocationService,
     private val version: String,
@@ -11,9 +16,19 @@ class McpHandler(
     private val upstream: Upstream? = null,
     private val logic: LogicBridge? = null,
     private val info: HostInfo? = null,
+    private val phone: PhoneAutomation? = null,
+    private val caps: CapabilityStore? = null,
+    private val audit: AuditLog? = null,
+    private val approval: ApprovalGate? = null,
 ) {
 
-    fun handle(body: String, scopes: Set<String> = setOf(PairStore.SCOPE)): JSONObject? {
+    fun handle(
+        body: String,
+        scopes: Set<String> = setOf(PairStore.SCOPE),
+        caller: String = "",
+        channel: String = "local",
+        voice: Boolean = false,
+    ): JSONObject? {
         val req = try { JSONObject(body) } catch (e: Exception) {
             return error(JSONObject.NULL, -32700, "parse error")
         }
@@ -26,66 +41,199 @@ class McpHandler(
                 val v = if (asked in SUPPORTED) asked else SUPPORTED.first()
                 ok(id, JSONObject()
                     .put("protocolVersion", v)
-                    .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", false)))
-                    .put("serverInfo", JSONObject().put("name", "deemwar-location").put("version", version))
-                    .put("instructions", "Phone location on demand. Call get_location for a fresh precise fix; read status, accuracy_m and age_s before trusting it."))
+                    .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", true)))
+                    .put("serverInfo", JSONObject().put("name", "agentic-mobile-os").put("version", version))
+                    .put("instructions", "Android Mobile Automation & Location MCP. Start with mobile_status or mobile_capabilities to see what is enabled on the phone, mobile_tool_detail for a tool's schema and how-to, and mobile_invoke (or direct tools/call) to execute."))
             }
             "ping" -> ok(id, JSONObject())
             "tools/list" -> ok(id, JSONObject().put("tools", allTools(scopes)))
-            "tools/call" -> call(id, req.optJSONObject("params"), scopes)
+            "tools/get" -> ok(id, toolGetResult(req.optJSONObject("params") ?: JSONObject(), scopes))
+            "tools/call" -> call(id, req.optJSONObject("params"), scopes, caller, channel, voice)
             else -> error(id, -32601, "method not found: $method")
         }
     }
 
+    private fun hasExtendedScopes(scopes: Set<String>): Boolean =
+        phone != null && scopes.any { it != PairStore.SCOPE }
+
+    private fun capEnabled(capId: String): Boolean = caps?.isEnabled(capId) ?: true
+
     private fun allTools(scopes: Set<String>): JSONArray {
         val out = JSONArray()
-        val native = tools()
+        val native = nativeTools()
         for (i in 0 until native.length()) {
             val t = native.getJSONObject(i)
-            if (scopeFor(t.getString("name")) in scopes) out.put(t)
+            val name = t.getString("name")
+            if (isToolVisible(name, scopes)) out.put(t)
         }
-        val taken = HashSet<String>(nativeNames)
-        if (PairStore.AOS in scopes) upstream?.tools()?.let { for (i in 0 until it.length()) { out.put(it.get(i)); it.optJSONObject(i)?.optString("name")?.let { n -> taken.add(n) } } }
-        if (PairStore.LOGIC in scopes) {
+        val taken = HashSet<String>(allNativeNames)
+        if (PairStore.AOS in scopes && capEnabled(CapabilityStore.AOS)) {
+            upstream?.tools()?.let {
+                for (i in 0 until it.length()) {
+                    out.put(it.get(i))
+                    it.optJSONObject(i)?.optString("name")?.let { n -> taken.add(n) }
+                }
+            }
+        }
+        if (PairStore.LOGIC in scopes && capEnabled(CapabilityStore.LOGIC)) {
             out.put(hostStatusTool())
             LogicTools.sanitize(logic?.tools(), taken).forEach { out.put(it) }
         }
         return out
     }
 
-    private fun hostStatusTool() = JSONObject().put("name", "host_status")
-        .put("description", "Versions of the app (APK), the UI bundle and the logic module that are running, and the update state. No coordinates.")
-        .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
-
-    private fun scopeFor(tool: String) = when (tool) {
-        "host_status" -> PairStore.LOGIC
-        "location_stream_configure", "location_stream_status", "location_stream_stop" -> PairStore.STREAM
-        else -> PairStore.SCOPE
+    private fun isToolVisible(name: String, scopes: Set<String>): Boolean {
+        if (name in META_TOOLS) return hasExtendedScopes(scopes)
+        val sc = scopeFor(name) ?: return false
+        if (sc !in scopes) return false
+        val cap = capFor(name)
+        if (cap != null && !capEnabled(cap)) return false
+        if (name in PHONE_ONLY_TOOLS && phone == null) return false
+        return true
     }
 
-    private val nativeNames = setOf("get_location", "location_status", "location_stream_configure", "location_stream_status", "location_stream_stop", "host_status")
+    private fun scopeFor(tool: String): String? = when (tool) {
+        "get_location", "location_status" -> PairStore.SCOPE
+        "location_stream_configure", "location_stream_status", "location_stream_stop" -> PairStore.STREAM
+        "host_status" -> PairStore.LOGIC
+        "screen_tree", "screen_capture", "ui_tap", "ui_click_text", "ui_click_ref", "ui_type", "ui_swipe", "ui_action",
+        "apps_list", "app_launch", "open_url",
+        "device_status", "clipboard_get", "clipboard_set" -> PairStore.AUTOMATION
+        "notifications_list", "notifications_recent", "notifications_dismiss" -> PairStore.NOTIFICATIONS
+        "sms_list", "sms_send" -> PairStore.SMS
+        "contacts_search", "contacts_list" -> PairStore.CONTACTS
+        in META_TOOLS -> PairStore.SCOPE
+        else -> null
+    }
 
-    private fun call(id: Any, params: JSONObject?, scopes: Set<String>): JSONObject {
+    private fun capFor(tool: String): String? = when (tool) {
+        "get_location", "location_status" -> CapabilityStore.LOCATION
+        "location_stream_configure", "location_stream_status", "location_stream_stop" -> CapabilityStore.STREAM
+        "host_status" -> CapabilityStore.LOGIC
+        "screen_tree", "screen_capture", "ui_tap", "ui_click_text", "ui_click_ref", "ui_type", "ui_swipe", "ui_action" -> CapabilityStore.SCREEN
+        "apps_list", "app_launch", "open_url" -> CapabilityStore.APPS
+        "device_status", "clipboard_get", "clipboard_set" -> CapabilityStore.DEVICE
+        "notifications_list", "notifications_recent", "notifications_dismiss" -> CapabilityStore.NOTIFICATIONS
+        "sms_list", "sms_send" -> CapabilityStore.SMS
+        "contacts_search", "contacts_list" -> CapabilityStore.CONTACTS
+        else -> null
+    }
+
+    private fun isWriteTool(name: String): Boolean {
+        if (name in WRITE_TOOLS) return true
+        // Treat AOS mutating/exec tools as write tools over voice
+        if (name !in allNativeNames && !name.startsWith("logic_")) {
+            val lower = name.lowercase()
+            return lower.startsWith("exec") || lower.contains("write") || lower.contains("delete") ||
+                lower.contains("remove") || lower.contains("kill") || lower.contains("move") ||
+                lower.contains("append") || lower.contains("mkdir") || lower.contains("restart") ||
+                lower.contains("shutdown") || lower.contains("install")
+        }
+        return false
+    }
+
+    private fun call(
+        id: Any,
+        params: JSONObject?,
+        scopes: Set<String>,
+        caller: String,
+        channel: String,
+        voice: Boolean,
+    ): JSONObject {
+        val started = System.currentTimeMillis()
         val name = params?.optString("name", "") ?: ""
         val args = params?.optJSONObject("arguments") ?: JSONObject()
-        if (name.startsWith("logic_")) { // a tool from the updatable logic module, only with the logic scope
+
+        fun log(cap: String, outcome: String, detail: String = "") {
+            audit?.record(name, cap, caller, channel, outcome, System.currentTimeMillis() - started, detail)
+        }
+
+        // Progressive discovery & control meta-tools
+        if (name in META_TOOLS) {
+            if (phone == null) return error(id, -32602, "unknown tool: $name")
+            if (name == "mobile_invoke") {
+                val target = args.optString("name", "")
+                if (target.isBlank() || target == "mobile_invoke") return error(id, -32602, "mobile_invoke requires a valid tool name")
+                val targetArgs = args.optJSONObject("arguments") ?: JSONObject()
+                return call(id, JSONObject().put("name", target).put("arguments", targetArgs), scopes, caller, channel, voice)
+            }
+            val res = when (name) {
+                "mobile_status" -> phoneStatusResult(scopes)
+                "mobile_capabilities" -> aosToolsResult(args, scopes)
+                "mobile_tool_detail" -> toolGetResult(args, scopes)
+                else -> return error(id, -32602, "unknown tool: $name")
+            }
+            log("meta", "ok")
+            return wrap(id, res)
+        }
+
+        val resolvedCap = capFor(name) ?: if (name.startsWith("logic_")) CapabilityStore.LOGIC else CapabilityStore.AOS
+
+        // Emergency Pause All
+        if (caps?.isPausedAll() == true) {
+            log(resolvedCap, "paused")
+            return error(id, -32003, "all capabilities are paused on the phone (tap Resume on the phone)")
+        }
+
+        // Voice read-only guard
+        if (voice && isWriteTool(name)) {
+            log(resolvedCap, "voice_blocked")
+            return error(id, -32004, "read-only over voice: '$name' is not allowed during a voice call")
+        }
+
+        // Updatable WASM logic tools
+        if (name.startsWith("logic_")) {
             if (PairStore.LOGIC !in scopes) return error(id, -32602, "unknown tool: $name")
+            if (!capEnabled(CapabilityStore.LOGIC)) { log(CapabilityStore.LOGIC, "blocked"); return error(id, -32003, "capability 'logic' is turned off on the phone") }
             val lg = logic ?: return error(id, -32002, "logic module is not available")
-            if (name !in LogicTools.sanitize(lg.tools(), nativeNames).map { it.getString("name") }) return error(id, -32602, "unknown tool: $name")
-            val r = lg.call(name, args) ?: return error(id, -32002, "logic module did not answer")
+            if (name !in LogicTools.sanitize(lg.tools(), allNativeNames).map { it.getString("name") }) return error(id, -32602, "unknown tool: $name")
+            caps?.recordUse(CapabilityStore.LOGIC)
+            val r = lg.call(name, args) ?: run { log(CapabilityStore.LOGIC, "error", "no answer"); return error(id, -32002, "logic module did not answer") }
             val isErr = r.has("error")
             val text = if (isErr) r.optString("error") else r.optString("text")
             val res = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text))).put("isError", isErr)
             if (!isErr) r.optJSONObject("data")?.let { res.put("structuredContent", it) }
+            log(CapabilityStore.LOGIC, if (isErr) "error" else "ok")
             return ok(id, res)
         }
-        if (name !in nativeNames) { // an AOS tool: forwarded untouched, only with the aos scope
-            if (PairStore.AOS !in scopes) return error(id, -32602, "unknown tool: $name") // do not reveal AOS tools to a pairing without the scope
+
+        // Forwarded AOS CLI tools
+        if (name !in allNativeNames) {
+            if (PairStore.AOS !in scopes) return error(id, -32602, "unknown tool: $name")
+            val aosMode = caps?.mode(CapabilityStore.AOS) ?: CapabilityMode.AUTO
+            if (aosMode == CapabilityMode.OFF) { log(CapabilityStore.AOS, "blocked"); return error(id, -32003, "capability 'aos' is turned off on the phone") }
+            if (aosMode == CapabilityMode.ASK && isWriteTool(name)) {
+                val approved = approval?.requestApproval(name, CapabilityStore.AOS, caller, args.toString().take(80)) ?: false
+                if (!approved) { log(CapabilityStore.AOS, "denied"); return error(id, -32003, "action '$name' was denied or timed out on the phone") }
+            }
             val up = upstream ?: return error(id, -32002, "AOS is not available on this phone")
-            val r = up.call(params ?: JSONObject()) ?: return error(id, -32002, "AOS did not answer")
+            caps?.recordUse(CapabilityStore.AOS)
+            val r = up.call(params ?: JSONObject()) ?: run { log(CapabilityStore.AOS, "error", "no answer"); return error(id, -32002, "AOS did not answer") }
+            log(CapabilityStore.AOS, "ok")
             return JSONObject(r.toString()).put("id", id)
         }
-        if (scopeFor(name) !in scopes) return error(id, -32001, "this pairing does not include $name; pair again with it allowed")
+
+        // Native tools
+        val reqScope = scopeFor(name) ?: return error(id, -32602, "unknown tool: $name")
+        if (reqScope !in scopes) return error(id, -32001, "this pairing does not include $name; pair again with it allowed")
+        val capId = capFor(name)
+        if (capId != null) {
+            val mode = caps?.mode(capId) ?: CapabilityMode.AUTO
+            if (mode == CapabilityMode.OFF) {
+                log(capId, "blocked")
+                return error(id, -32003, "capability '$capId' is turned off on the phone (enable it in the Capabilities screen)")
+            }
+            if (mode == CapabilityMode.ASK && isWriteTool(name)) {
+                val summary = summarizeArgs(name, args)
+                val approved = approval?.requestApproval(name, capId, caller, summary) ?: false
+                if (!approved) {
+                    log(capId, "denied", summary)
+                    return error(id, -32003, "action '$name' was denied or timed out on the phone")
+                }
+            }
+            caps?.recordUse(capId)
+        }
+
         val result: JSONObject = when (name) {
             "location_stream_configure" -> {
                 val s = stream ?: return error(id, -32002, "location updates are not available")
@@ -106,37 +254,235 @@ class McpHandler(
                 loc.get(maxAge, timeout)
             }
             "location_status" -> loc.status()
-            else -> return error(id, -32602, "unknown tool: $name")
+            else -> {
+                val p = phone ?: return error(id, -32002, "phone automation is not available")
+                dispatchPhone(p, name, args) ?: return error(id, -32602, "unknown tool: $name")
+            }
         }
-        return ok(id, JSONObject()
-            .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", result.toString())))
-            .put("structuredContent", result)
-            .put("isError", false))
+        val isErr = result.has("ok") && !result.optBoolean("ok", true)
+        log(resolvedCap, if (isErr) "error" else "ok", if (isErr) result.optString("error", "") else "")
+        return wrap(id, result, isErr)
     }
 
-    private fun tools() = JSONArray()
-        .put(JSONObject().put("name", "get_location")
-            .put("description", "Get the phone's current precise GPS position (latitude, longitude, accuracy in metres, timestamp, permission status). " +
-                "Asks the phone for one fix now; the phone does not track continuously. status is ok, approximate, stale, permission_denied, location_disabled or no_fix.")
-            .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()
+    private fun summarizeArgs(name: String, args: JSONObject): String = when (name) {
+        "sms_send" -> "to ${args.optString("to")}: ${args.optString("body").take(40)}"
+        "open_url" -> args.optString("url").take(60)
+        "app_launch" -> args.optString("package")
+        "ui_click_ref" -> "ref ${args.optString("ref")}"
+        "ui_click_text" -> "'${args.optString("text").take(30)}'"
+        "ui_type" -> "${args.optString("text").length} chars"
+        "ui_action" -> args.optString("action")
+        else -> ""
+    }
+
+    private fun dispatchPhone(p: PhoneAutomation, name: String, args: JSONObject): JSONObject? = when (name) {
+        "device_status" -> p.deviceStatus()
+        "clipboard_get" -> p.clipboardGet()
+        "clipboard_set" -> p.clipboardSet(args.optString("text", ""))
+        "apps_list" -> p.appsList(args.optString("query", "").ifBlank { null }, args.optBoolean("include_system", false))
+        "app_launch" -> p.appLaunch(args.optString("package", ""))
+        "open_url" -> p.openUrl(args.optString("url", ""))
+        "notifications_list" -> p.notificationsList(args.optInt("limit", 25))
+        "notifications_recent" -> p.notificationsRecent(args.optInt("limit", 25))
+        "notifications_dismiss" -> p.notificationsDismiss(args.optString("key", ""))
+        "sms_list" -> p.smsList(args.optInt("limit", 20), args.optString("query", "").ifBlank { null })
+        "sms_send" -> p.smsSend(args.optString("to", ""), args.optString("body", ""))
+        "contacts_search" -> p.contactsSearch(args.optString("query", ""), args.optInt("limit", 25))
+        "contacts_list" -> p.contactsList(args.optInt("limit", 50))
+        "screen_tree" -> p.screenTree(args.optInt("max_depth", 10), args.optBoolean("compact", true))
+        "screen_capture" -> p.screenCapture()
+        "ui_tap" -> p.uiTap(args.optDouble("x", 0.0).toFloat(), args.optDouble("y", 0.0).toFloat())
+        "ui_click_text" -> p.uiClickText(args.optString("text", ""), args.optBoolean("exact", false))
+        "ui_click_ref" -> p.uiClickRef(args.optString("ref", ""))
+        "ui_type" -> p.uiType(args.optString("text", ""), args.optBoolean("submit", false))
+        "ui_swipe" -> p.uiSwipe(
+            args.optDouble("x1", 0.0).toFloat(), args.optDouble("y1", 0.0).toFloat(),
+            args.optDouble("x2", 0.0).toFloat(), args.optDouble("y2", 0.0).toFloat(),
+            args.optLong("duration_ms", 300L),
+        )
+        "ui_action" -> p.uiAction(args.optString("action", ""))
+        else -> null
+    }
+
+    private fun phoneStatusResult(scopes: Set<String>): JSONObject {
+        val osPerms = phone?.osPermissions() ?: JSONObject()
+        val out = JSONObject()
+            .put("online", true)
+            .put("paused_all", caps?.isPausedAll() ?: false)
+            .put("version", version)
+            .put("granted_scopes", JSONArray(scopes.sorted()))
+            .put("capabilities", caps?.snapshot(osPerms) ?: JSONArray())
+        phone?.deviceStatus()?.let { out.put("device", it) }
+        info?.status()?.let { out.put("host", it) }
+        return out
+    }
+
+    private fun aosToolsResult(args: JSONObject, scopes: Set<String>): JSONObject {
+        val groupFilter = args.optString("group", "").trim().lowercase()
+        val query = args.optString("query", "").trim().lowercase()
+        val all = allTools(scopes)
+        val groups = LinkedHashMap<String, JSONArray>()
+        var total = 0
+        for (i in 0 until all.length()) {
+            val t = all.getJSONObject(i)
+            val name = t.getString("name")
+            val desc = t.optString("description", "")
+            val grp = groupFor(name)
+            if (groupFilter.isNotEmpty() && grp != groupFilter) continue
+            if (query.isNotEmpty() && !name.lowercase().contains(query) && !desc.lowercase().contains(query)) continue
+            val arr = groups.getOrPut(grp) { JSONArray() }
+            arr.put(JSONObject().put("name", name).put("summary", desc.take(120)))
+            total++
+        }
+        val groupObj = JSONObject()
+        for ((k, v) in groups) groupObj.put(k, v)
+        return JSONObject()
+            .put("total", total)
+            .put("paused_all", caps?.isPausedAll() ?: false)
+            .put("groups", groupObj)
+            .put("hint", "Call mobile_tool_detail with {name} for full inputSchema and usage, then mobile_invoke with {name, arguments}.")
+    }
+
+    private fun toolGetResult(args: JSONObject, scopes: Set<String>): JSONObject {
+        val wanted = args.optString("name", "").trim()
+        if (wanted.isEmpty()) return JSONObject().put("ok", false).put("error", "name is required")
+        val all = allTools(scopes)
+        for (i in 0 until all.length()) {
+            val t = all.getJSONObject(i)
+            if (t.getString("name") == wanted) {
+                val cap = capFor(wanted)
+                return JSONObject()
+                    .put("ok", true)
+                    .put("name", wanted)
+                    .put("group", groupFor(wanted))
+                    .put("capability", cap ?: if (wanted.startsWith("logic_")) "logic" else "aos")
+                    .put("callable", caps?.isPausedAll() != true)
+                    .put("write_tool", isWriteTool(wanted))
+                    .put("description", t.optString("description", ""))
+                    .put("inputSchema", t.optJSONObject("inputSchema") ?: JSONObject())
+                    .put("how_to", "Call tools/call with name='$wanted' (or mobile_invoke with {name:'$wanted', arguments:{...}}).")
+            }
+        }
+        return JSONObject().put("ok", false).put("error", "tool '$wanted' is not available (unknown, not in pairing scope, or capability turned off on the phone)")
+    }
+
+    private fun groupFor(name: String): String = when {
+        name in META_TOOLS -> "meta"
+        name.startsWith("logic_") || name == "host_status" -> "logic"
+        name in setOf("get_location", "location_status") -> "location"
+        name.startsWith("location_stream_") -> "stream"
+        name.startsWith("screen_") || name.startsWith("ui_") -> "screen"
+        name in setOf("apps_list", "app_launch", "open_url") -> "apps"
+        name.startsWith("notifications_") -> "notifications"
+        name.startsWith("sms_") -> "sms"
+        name.startsWith("contacts_") -> "contacts"
+        name in setOf("device_status", "clipboard_get", "clipboard_set") -> "device"
+        else -> "aos"
+    }
+
+    private fun wrap(id: Any, result: JSONObject, isErr: Boolean = false) = ok(id, JSONObject()
+        .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", result.toString())))
+        .put("structuredContent", result)
+        .put("isError", isErr))
+
+    private fun hostStatusTool() = tool("host_status",
+        "Versions of the app (APK), the UI bundle and the logic module that are running, and the update state. No coordinates.")
+
+    private fun nativeTools() = JSONArray()
+        .put(tool("get_location",
+            "Get the phone's current precise GPS position (latitude, longitude, accuracy in metres, timestamp, permission status). " +
+                "Asks the phone for one fix now; the phone does not track continuously. status is ok, approximate, stale, permission_denied, location_disabled or no_fix.",
+            JSONObject()
                 .put("max_age_seconds", JSONObject().put("type", "integer").put("description", "Accept a cached fix this fresh. Default 30, 0 forces a new fix.").put("minimum", 0).put("maximum", 600))
-                .put("timeout_seconds", JSONObject().put("type", "integer").put("description", "How long to wait for a new fix. Default 15.").put("minimum", 1).put("maximum", 60)))))
-        .put(JSONObject().put("name", "location_stream_configure")
-            .put("description", "Set where the phone should deliver location events (webhook) and how often. This does NOT start anything: delivery starts only when the person taps Start on the phone and confirms. url must be https, or http on a private/VPN address. bearer_token is sent as Authorization: Bearer.")
-            .put("inputSchema", JSONObject().put("type", "object").put("required", JSONArray().put("url")).put("properties", JSONObject()
+                .put("timeout_seconds", JSONObject().put("type", "integer").put("description", "How long to wait for a new fix. Default 15.").put("minimum", 1).put("maximum", 60))))
+        .put(tool("location_stream_configure",
+            "Set where the phone should deliver location events (webhook) and how often. This does NOT start anything: delivery starts only when the person taps Start on the phone and confirms. url must be https, or http on a private/VPN address. bearer_token is sent as Authorization: Bearer.",
+            JSONObject()
                 .put("url", JSONObject().put("type", "string"))
                 .put("bearer_token", JSONObject().put("type", "string"))
                 .put("interval_seconds", JSONObject().put("type", "integer").put("minimum", 5).put("maximum", 3600).put("description", "Minimum seconds between events. Default 30."))
-                .put("min_distance_m", JSONObject().put("type", "number").put("minimum", 0).put("description", "Minimum metres moved between events. Default 0 (time only).")))))
-        .put(JSONObject().put("name", "location_stream_status")
-            .put("description", "State of location delivery: off, running or auth_failed, destination host, interval, counts delivered, failed and dropped, queue length, last error. Never returns the token or coordinates.")
-            .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject())))
-        .put(JSONObject().put("name", "location_stream_stop")
-            .put("description", "Stop location delivery now and clear anything queued.")
-            .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject())))
-        .put(JSONObject().put("name", "location_status")
-            .put("description", "Permission and location-services state, network state and age of the last cached fix. Does not return coordinates and does not wake the GPS.")
-            .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject())))
+                .put("min_distance_m", JSONObject().put("type", "number").put("minimum", 0).put("description", "Minimum metres moved between events. Default 0 (time only).")),
+            listOf("url")))
+        .put(tool("location_stream_status", "State of location delivery: off, running or auth_failed, destination host, interval, counts delivered, failed and dropped, queue length, last error. Never returns the token or coordinates."))
+        .put(tool("location_stream_stop", "Stop location delivery now and clear anything queued."))
+        .put(tool("location_status", "Permission and location-services state, network state and age of the last cached fix. Does not return coordinates and does not wake the GPS."))
+        .put(tool("mobile_status", "Mobile device online status, pause state, battery, network, permissions, versions, and all capabilities (OS granted + OFF/Ask/Auto mode)."))
+        .put(tool("mobile_capabilities", "List enabled mobile capability groups and short tool summaries. Filter by group (location, screen, apps, notifications, sms, contacts, device, aos, logic) or keyword query.",
+            JSONObject()
+                .put("group", JSONObject().put("type", "string").put("description", "Optional capability group filter."))
+                .put("query", JSONObject().put("type", "string").put("description", "Optional keyword filter."))))
+        .put(tool("mobile_tool_detail", "Get full description, inputSchema, and usage instructions for a specific mobile tool by name.",
+            JSONObject().put("name", JSONObject().put("type", "string")), listOf("name")))
+        .put(tool("mobile_invoke", "Invoke any enabled mobile tool on the phone by name and arguments (subject to pairing scopes and Capabilities screen toggles).",
+            JSONObject()
+                .put("name", JSONObject().put("type", "string"))
+                .put("arguments", JSONObject().put("type", "object")), listOf("name")))
+        .put(tool("device_status", "Battery percentage, charging state, network type, screen on/off, ringer mode, Android version, model, uptime, and service health."))
+        .put(tool("clipboard_get", "Read the current plain-text clipboard contents (Android restricts background clipboard reads on Android 10+)."))
+        .put(tool("clipboard_set", "Copy plain text to the phone clipboard.",
+            JSONObject().put("text", JSONObject().put("type", "string")), listOf("text")))
+        .put(tool("apps_list", "List installed launchable apps on the phone (package name and label). Optional search query and include_system flag.",
+            JSONObject()
+                .put("query", JSONObject().put("type", "string"))
+                .put("include_system", JSONObject().put("type", "boolean"))))
+        .put(tool("app_launch", "Launch an installed app by its Android package name (e.g. com.android.chrome).",
+            JSONObject().put("package", JSONObject().put("type", "string")), listOf("package")))
+        .put(tool("open_url", "Open an http://, https://, tel:, or mailto: URL on the phone (opens the browser or matching app).",
+            JSONObject().put("url", JSONObject().put("type", "string")), listOf("url")))
+        .put(tool("notifications_list", "List currently active status-bar notifications (package, title, text, timestamp, key).",
+            JSONObject().put("limit", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 100))))
+        .put(tool("notifications_recent", "Read the ring buffer of recent notifications (including dismissed ones — useful for OTPs and alerts).",
+            JSONObject().put("limit", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 100))))
+        .put(tool("notifications_dismiss", "Dismiss an active notification by its key (from notifications_list).",
+            JSONObject().put("key", JSONObject().put("type", "string")), listOf("key")))
+        .put(tool("sms_list", "Read recent incoming SMS messages from the phone inbox. Optional query filters by sender or body.",
+            JSONObject()
+                .put("limit", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 100))
+                .put("query", JSONObject().put("type", "string"))))
+        .put(tool("sms_send", "Send an SMS message to a phone number (rate-limited to 10 per 5 minutes).",
+            JSONObject()
+                .put("to", JSONObject().put("type", "string").put("description", "Recipient phone number."))
+                .put("body", JSONObject().put("type", "string").put("description", "SMS message text.")), listOf("to", "body")))
+        .put(tool("contacts_search", "Search phone contacts by name or phone number.",
+            JSONObject()
+                .put("query", JSONObject().put("type", "string"))
+                .put("limit", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 200)), listOf("query")))
+        .put(tool("contacts_list", "List phone contacts (name and number).",
+            JSONObject().put("limit", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 200))))
+        .put(tool("screen_tree", "Dump the current screen UI elements. Default compact=true prunes empty layout wrappers and assigns short refs (e1, e2, ...) for ui_click_ref.",
+            JSONObject()
+                .put("max_depth", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 20))
+                .put("compact", JSONObject().put("type", "boolean").put("description", "Default true: flat interactive/text list with refs e1, e2..."))))
+        .put(tool("screen_capture", "Take a JPEG screenshot of the current screen via AccessibilityService (Android 11+, scaled to max 720px wide, returned as base64)."))
+        .put(tool("ui_tap", "Tap on the screen at pixel coordinates (x, y).",
+            JSONObject()
+                .put("x", JSONObject().put("type", "number"))
+                .put("y", JSONObject().put("type", "number")), listOf("x", "y")))
+        .put(tool("ui_click_text", "Find a UI element matching text/content-description and click it (or tap its center).",
+            JSONObject()
+                .put("text", JSONObject().put("type", "string"))
+                .put("exact", JSONObject().put("type", "boolean")), listOf("text")))
+        .put(tool("ui_click_ref", "Click an element by its short ref (e.g. 'e4') returned by screen_tree(compact=true).",
+            JSONObject().put("ref", JSONObject().put("type", "string")), listOf("ref")))
+        .put(tool("ui_type", "Type text into the currently focused (or first editable) input field on screen.",
+            JSONObject()
+                .put("text", JSONObject().put("type", "string"))
+                .put("submit", JSONObject().put("type", "boolean")), listOf("text")))
+        .put(tool("ui_swipe", "Swipe from (x1, y1) to (x2, y2) over duration_ms milliseconds.",
+            JSONObject()
+                .put("x1", JSONObject().put("type", "number"))
+                .put("y1", JSONObject().put("type", "number"))
+                .put("x2", JSONObject().put("type", "number"))
+                .put("y2", JSONObject().put("type", "number"))
+                .put("duration_ms", JSONObject().put("type", "integer")), listOf("x1", "y1", "x2", "y2")))
+        .put(tool("ui_action", "Perform a global Android navigation action: back, home, recents, notifications, quick_settings, lock_screen, take_screenshot.",
+            JSONObject().put("action", JSONObject().put("type", "string")), listOf("action")))
+
+    private fun tool(name: String, desc: String, props: JSONObject = JSONObject(), required: List<String> = emptyList()): JSONObject {
+        val schema = JSONObject().put("type", "object").put("properties", props)
+        if (required.isNotEmpty()) schema.put("required", JSONArray(required))
+        return JSONObject().put("name", name).put("description", desc).put("inputSchema", schema)
+    }
 
     private fun ok(id: Any, r: JSONObject) = JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", r)
     private fun error(id: Any?, code: Int, msg: String) = JSONObject().put("jsonrpc", "2.0")
@@ -144,5 +490,28 @@ class McpHandler(
 
     companion object {
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
+        val META_TOOLS = setOf("mobile_status", "mobile_capabilities", "mobile_tool_detail", "mobile_invoke")
+        val WRITE_TOOLS = setOf(
+            "sms_send",
+            "ui_tap", "ui_click_text", "ui_click_ref", "ui_type", "ui_swipe", "ui_action",
+            "app_launch", "open_url",
+            "notifications_dismiss",
+            "clipboard_set",
+            "location_stream_configure", "location_stream_stop",
+        )
+        val PHONE_ONLY_TOOLS = setOf(
+            "device_status", "clipboard_get", "clipboard_set",
+            "apps_list", "app_launch", "open_url",
+            "notifications_list", "notifications_recent", "notifications_dismiss",
+            "sms_list", "sms_send",
+            "contacts_search", "contacts_list",
+            "screen_tree", "screen_capture", "ui_tap", "ui_click_text", "ui_click_ref", "ui_type", "ui_swipe", "ui_action",
+        )
+        private val CORE_NATIVE_NAMES = setOf(
+            "get_location", "location_status",
+            "location_stream_configure", "location_stream_status", "location_stream_stop",
+            "host_status",
+        )
+        val allNativeNames = CORE_NATIVE_NAMES + META_TOOLS + PHONE_ONLY_TOOLS
     }
 }
