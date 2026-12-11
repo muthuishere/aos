@@ -21,6 +21,7 @@ const SCOPE_ROWS = [
   ["automation", "Phone automation", "Screen/UI control, apps, browser, clipboard"],
   ["notifications", "Notifications", "Read active & recent notifications, dismiss"],
   ["sms", "SMS messages", "Read inbox & send SMS"],
+  ["calls", "Call log & dialer", "Read recent calls & dial (Ask-gated)"],
   ["contacts", "Contacts", "Search & list contacts"],
   ["stream", "Location updates", "Configure outbound location webhook"],
   ["logic", "Updatable logic", "Signed WASM logic tools"],
@@ -43,7 +44,7 @@ export default function App() {
   const [msg, setMsg] = useState("");
   const [fix, setFix] = useState(null);
   const [code, setCode] = useState(null);
-  const [scopes, setScopes] = useState({ aos: false, stream: false, logic: false, automation: false, notifications: false, sms: false, contacts: false });
+  const [scopes, setScopes] = useState({ aos: false, stream: false, logic: false, automation: false, notifications: false, sms: false, calls: false, contacts: false });
   const [upd, setUpd] = useState(null);
 
   const refresh = useCallback(() => call("status").then(setSt).catch((e) => setErr(e.message)), []);

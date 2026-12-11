@@ -11,8 +11,8 @@ android {
         applicationId = "com.deemwar.locationmcp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.4.1"
 
         // The stable host's bridge API. A bundle or module that needs a newer one is refused with "APK update needed".
         buildConfigField("int", "HOST_API", "2")

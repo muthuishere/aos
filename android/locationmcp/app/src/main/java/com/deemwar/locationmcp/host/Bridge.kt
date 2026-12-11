@@ -145,15 +145,17 @@ class Bridge(private val a: UiActivity) {
                     if (args.optBoolean("notifications")) extra.add(PairStore.NOTIFICATIONS)
                     if (args.optBoolean("sms")) extra.add(PairStore.SMS)
                     if (args.optBoolean("contacts")) extra.add(PairStore.CONTACTS)
+                    if (args.optBoolean("calls")) extra.add(PairStore.CALLS)
                     val what = listOf("Location on request") + extra.sorted().map {
                         when (it) {
                             PairStore.AOS -> "AOS tools (124 CLI tools: files, exec, system, network)"
                             PairStore.STREAM -> "Set up location updates to a web address"
                             PairStore.LOGIC -> "Updatable WASM logic tools"
-                            PairStore.AUTOMATION -> "Phone automation (screen/UI, apps/browser, device, clipboard)"
+                            PairStore.AUTOMATION -> "Phone automation (screen/UI, apps/browser, brightness, Bluetooth, clipboard)"
                             PairStore.NOTIFICATIONS -> "Read and dismiss notifications"
                             PairStore.SMS -> "Read and send SMS messages"
                             PairStore.CONTACTS -> "Search and list contacts"
+                            PairStore.CALLS -> "Read call log & dial calls"
                             else -> it
                         }
                     }
@@ -257,6 +259,15 @@ class Bridge(private val a: UiActivity) {
                 CapabilityStore.CONTACTS -> {
                     permissionReply = { s -> send(s) }; permissionId = id
                     a.requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 4)
+                }
+                CapabilityStore.CALLS -> {
+                    permissionReply = { s -> send(s) }; permissionId = id
+                    a.requestPermissions(arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE), 6)
+                }
+                CapabilityStore.SETTINGS -> {
+                    val i = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${a.packageName}"))
+                    a.startActivity(i)
+                    ok(JSONObject().put("opened", "write_settings"))
                 }
                 CapabilityStore.STORAGE -> {
                     if (Build.VERSION.SDK_INT >= 30) {

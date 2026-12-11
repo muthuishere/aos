@@ -1,6 +1,7 @@
 package com.deemwar.locationmcp
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -19,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.telephony.SmsManager
@@ -69,6 +71,19 @@ class AndroidPhoneAutomation(private val ctx: Context) : PhoneAutomation {
 
         val contacts = has(Manifest.permission.READ_CONTACTS)
         out.put(CapabilityStore.CONTACTS, permObj(contacts, if (contacts) "granted" else "Contacts permission not granted", false))
+
+        val canWriteSettings = Settings.System.canWrite(app)
+        out.put(CapabilityStore.SETTINGS, permObj(canWriteSettings, if (canWriteSettings) "Modify system settings granted" else "Enable Modify system settings", true))
+
+        val callLog = has(Manifest.permission.READ_CALL_LOG)
+        val callPhone = has(Manifest.permission.CALL_PHONE)
+        out.put(CapabilityStore.CALLS, permObj(callLog || callPhone,
+            when {
+                callLog && callPhone -> "call log & dial granted"
+                callLog -> "call log only"
+                callPhone -> "dial only"
+                else -> "Call log / phone permissions not granted"
+            }, false))
 
         val storage = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else has(Manifest.permission.READ_EXTERNAL_STORAGE)
         out.put(CapabilityStore.STORAGE, permObj(storage, if (storage) "All files access granted" else "Enable All files access in Settings", Build.VERSION.SDK_INT >= 30))
@@ -341,6 +356,187 @@ class AndroidPhoneAutomation(private val ctx: Context) : PhoneAutomation {
         val svc = AutomationAccessibilityService.instance
             ?: return JSONObject().put("ok", false).put("error", "Accessibility service is not enabled")
         return svc.globalAction(action)
+    }
+
+    override fun brightnessGet(): JSONObject {
+        val raw = try { Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS) } catch (_: Exception) { -1 }
+        val mode = try { Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE) } catch (_: Exception) { 0 }
+        val maxVal = if (raw > 255) 4095 else 255
+        val pct = if (raw >= 0) ((raw * 100.0) / maxVal).toInt().coerceIn(0, 100) else -1
+        return JSONObject()
+            .put("ok", raw >= 0)
+            .put("level_pct", pct)
+            .put("raw", raw)
+            .put("auto", mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
+            .put("can_write", Settings.System.canWrite(app))
+    }
+
+    override fun brightnessSet(levelPct: Int, auto: Boolean?): JSONObject {
+        if (!Settings.System.canWrite(app)) {
+            return JSONObject().put("ok", false).put("needs_permission", "WRITE_SETTINGS")
+                .put("error", "Modify system settings is not granted (grant System settings in Capabilities)")
+        }
+        val pct = levelPct.coerceIn(0, 100)
+        return try {
+            val wantAuto = auto ?: false
+            Settings.System.putInt(
+                app.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                if (wantAuto) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+            )
+            val curRaw = try { Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS) } catch (_: Exception) { 128 }
+            val maxVal = if (curRaw > 255) 4095 else 255
+            val raw = ((pct / 100.0) * maxVal).toInt().coerceIn(1, maxVal)
+            if (!wantAuto) {
+                Settings.System.putInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS, raw)
+            }
+            JSONObject().put("ok", true).put("level_pct", pct).put("raw", raw).put("auto", wantAuto)
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", e.message ?: "failed to set brightness")
+        }
+    }
+
+    override fun bluetoothStatus(): JSONObject {
+        val on = try { Settings.Global.getInt(app.contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0 } catch (_: Exception) { false }
+        return JSONObject().put("ok", true).put("enabled", on)
+    }
+
+    override fun bluetoothSet(enabled: Boolean): JSONObject {
+        val before = try { Settings.Global.getInt(app.contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0 } catch (_: Exception) { false }
+        if (before == enabled) return JSONObject().put("ok", true).put("enabled", enabled).put("changed", false)
+        if (isKeyguardLocked()) {
+            return JSONObject().put("ok", false).put("reason", "device_locked")
+                .put("error", "Bluetooth toggle on Android 13+ requires an unlocked screen (Android blocks silent toggling by normal apps)")
+        }
+        val svc = AutomationAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("reason", "accessibility_off")
+                .put("error", "Accessibility service is not enabled (required to toggle Bluetooth without ADB)")
+        return try {
+            app.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Thread.sleep(900)
+            // Try clicking Bluetooth switch text in Settings
+            val clicked = svc.clickText("Bluetooth", exact = false)
+            Thread.sleep(700)
+            val after = try { Settings.Global.getInt(app.contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0 } catch (_: Exception) { before }
+            svc.globalAction("back")
+            JSONObject().put("ok", after == enabled).put("enabled", after).put("changed", after != before)
+                .put("ui_click", clicked.optBoolean("ok", false))
+                .apply { if (after != enabled) put("error", "Bluetooth UI toggle did not change state (OEM Settings layout may differ)") }
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", e.message ?: "bluetooth toggle failed")
+        }
+    }
+
+    override fun appClose(packageName: String): JSONObject {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) return JSONObject().put("ok", false).put("error", "package is required")
+        if (pkg == app.packageName) return JSONObject().put("ok", false).put("error", "refusing to force-stop Agentic Mobile OS itself")
+        if (isKeyguardLocked()) {
+            return JSONObject().put("ok", false).put("reason", "device_locked")
+                .put("error", "Force-stopping another app without ADB requires an unlocked screen")
+        }
+        val svc = AutomationAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("reason", "accessibility_off")
+                .put("error", "Accessibility service is not enabled (required to force-stop apps without ADB)")
+        return try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            app.startActivity(intent)
+            Thread.sleep(900)
+            var hit = svc.clickText("Force stop", exact = false)
+            if (!hit.optBoolean("ok", false)) hit = svc.clickText("Force close", exact = false)
+            if (!hit.optBoolean("ok", false)) {
+                svc.globalAction("back")
+                return JSONObject().put("ok", false).put("package", pkg).put("error", "Force stop button not found or app already stopped")
+            }
+            Thread.sleep(500)
+            var confirm = svc.clickText("OK", exact = true)
+            if (!confirm.optBoolean("ok", false)) confirm = svc.clickText("Force stop", exact = false)
+            Thread.sleep(400)
+            svc.globalAction("back")
+            JSONObject().put("ok", confirm.optBoolean("ok", false)).put("package", pkg).put("method", "accessibility_app_info")
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", e.message ?: "app_close failed")
+        }
+    }
+
+    override fun appRestart(packageName: String): JSONObject {
+        val closed = appClose(packageName)
+        if (!closed.optBoolean("ok", false) && closed.optString("reason") in setOf("device_locked", "accessibility_off")) {
+            return closed
+        }
+        Thread.sleep(400)
+        val launched = appLaunch(packageName)
+        return JSONObject()
+            .put("ok", launched.optBoolean("ok", false))
+            .put("package", packageName)
+            .put("closed", closed.optBoolean("ok", false))
+            .put("launched", launched.optBoolean("ok", false))
+            .apply { if (!launched.optBoolean("ok", false)) put("error", launched.optString("error", "relaunch failed")) }
+    }
+
+    override fun callsList(limit: Int, query: String?): JSONObject {
+        if (!has(Manifest.permission.READ_CALL_LOG)) {
+            return JSONObject().put("ok", false).put("error", "READ_CALL_LOG permission not granted")
+        }
+        val cap = limit.coerceIn(1, 100)
+        val q = query?.trim()?.lowercase() ?: ""
+        val arr = JSONArray()
+        return try {
+            app.contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION),
+                null, null, CallLog.Calls.DATE + " DESC",
+            )?.use { c ->
+                val iNum = c.getColumnIndex(CallLog.Calls.NUMBER)
+                val iName = c.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                val iType = c.getColumnIndex(CallLog.Calls.TYPE)
+                val iDate = c.getColumnIndex(CallLog.Calls.DATE)
+                val iDur = c.getColumnIndex(CallLog.Calls.DURATION)
+                while (c.moveToNext() && arr.length() < cap) {
+                    val num = if (iNum >= 0) c.getString(iNum) ?: "" else ""
+                    val name = if (iName >= 0) c.getString(iName) ?: "" else ""
+                    if (q.isNotEmpty() && !num.lowercase().contains(q) && !name.lowercase().contains(q)) continue
+                    val type = when (if (iType >= 0) c.getInt(iType) else 0) {
+                        CallLog.Calls.INCOMING_TYPE -> "incoming"
+                        CallLog.Calls.OUTGOING_TYPE -> "outgoing"
+                        CallLog.Calls.MISSED_TYPE -> "missed"
+                        CallLog.Calls.REJECTED_TYPE -> "rejected"
+                        else -> "other"
+                    }
+                    arr.put(JSONObject()
+                        .put("number", num)
+                        .put("name", name)
+                        .put("type", type)
+                        .put("date_ms", if (iDate >= 0) c.getLong(iDate) else 0L)
+                        .put("duration_s", if (iDur >= 0) c.getLong(iDur) else 0L))
+                }
+            }
+            JSONObject().put("ok", true).put("count", arr.length()).put("calls", arr)
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", e.message ?: "failed to read call log")
+        }
+    }
+
+    override fun callDial(number: String, placeCall: Boolean): JSONObject {
+        val num = number.trim()
+        if (num.isEmpty()) return JSONObject().put("ok", false).put("error", "number is required")
+        if (placeCall && !has(Manifest.permission.CALL_PHONE)) {
+            return JSONObject().put("ok", false).put("error", "CALL_PHONE permission not granted")
+        }
+        return try {
+            val action = if (placeCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
+            val intent = Intent(action, Uri.parse("tel:${Uri.encode(num)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            app.startActivity(intent)
+            JSONObject().put("ok", true).put("number", num).put("placed", placeCall)
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", e.message ?: "dial failed")
+        }
+    }
+
+    private fun isKeyguardLocked(): Boolean {
+        val km = app.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        return km?.isKeyguardLocked ?: false
     }
 
     private fun has(perm: String) = ContextCompat.checkSelfPermission(app, perm) == PackageManager.PERMISSION_GRANTED

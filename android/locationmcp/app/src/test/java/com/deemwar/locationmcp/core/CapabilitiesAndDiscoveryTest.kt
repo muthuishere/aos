@@ -37,6 +37,24 @@ class CapabilitiesAndDiscoveryTest {
         override fun uiType(text: String, submit: Boolean) = JSONObject().put("ok", true).put("length", text.length)
         override fun uiSwipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long) = JSONObject().put("ok", true)
         override fun uiAction(action: String) = JSONObject().put("ok", true).put("action", action)
+        var locked = false
+        override fun brightnessGet() = JSONObject().put("ok", true).put("level_pct", 63).put("raw", 162).put("auto", true).put("can_write", true)
+        override fun brightnessSet(levelPct: Int, auto: Boolean?): JSONObject { calls.add("brightness:$levelPct:$auto"); return JSONObject().put("ok", true).put("level_pct", levelPct).put("auto", auto ?: false) }
+        override fun bluetoothStatus() = JSONObject().put("ok", true).put("enabled", false)
+        override fun bluetoothSet(enabled: Boolean): JSONObject {
+            if (locked) return JSONObject().put("ok", false).put("reason", "device_locked")
+            calls.add("bt:$enabled"); return JSONObject().put("ok", true).put("enabled", enabled)
+        }
+        override fun appClose(packageName: String): JSONObject {
+            if (locked) return JSONObject().put("ok", false).put("reason", "device_locked")
+            calls.add("close:$packageName"); return JSONObject().put("ok", true).put("package", packageName)
+        }
+        override fun appRestart(packageName: String): JSONObject {
+            if (locked) return JSONObject().put("ok", false).put("reason", "device_locked")
+            calls.add("restart:$packageName"); return JSONObject().put("ok", true).put("package", packageName)
+        }
+        override fun callsList(limit: Int, query: String?) = JSONObject().put("ok", true).put("count", 2)
+        override fun callDial(number: String, placeCall: Boolean): JSONObject { calls.add("dial:$number:$placeCall"); return JSONObject().put("ok", true).put("number", number).put("placed", placeCall) }
     }
 
     private class FakeAos : Upstream {
@@ -46,7 +64,7 @@ class CapabilitiesAndDiscoveryTest {
     }
 
     private fun rpc(m: String, p: String = "{}", id: Int = 1) = """{"jsonrpc":"2.0","id":$id,"method":"$m","params":$p}"""
-    private fun allScopes() = setOf(PairStore.SCOPE, PairStore.STREAM, PairStore.AOS, PairStore.LOGIC, PairStore.AUTOMATION, PairStore.NOTIFICATIONS, PairStore.SMS, PairStore.CONTACTS)
+    private fun allScopes() = setOf(PairStore.SCOPE, PairStore.STREAM, PairStore.AOS, PairStore.LOGIC, PairStore.AUTOMATION, PairStore.NOTIFICATIONS, PairStore.SMS, PairStore.CONTACTS, PairStore.CALLS)
 
     @Test fun sensitive_capabilities_default_off_and_kill_switch_blocks_calls() {
         val kv = MemoryKV()
@@ -157,5 +175,56 @@ class CapabilitiesAndDiscoveryTest {
         val status = h.handle(rpc("tools/call", """{"name":"mobile_status"}"""), allScopes())!!
             .getJSONObject("result").getJSONObject("structuredContent")
         assertTrue(status.getBoolean("paused_all"))
+    }
+
+    @Test fun brightness_bluetooth_app_restart_and_calls_enforce_scopes_ask_voice_and_lock() {
+        val caps = CapabilityStore(MemoryKV())
+        caps.setMode(CapabilityStore.SCREEN, CapabilityMode.AUTO)
+        caps.setMode(CapabilityStore.CALLS, CapabilityMode.ASK)
+        var approved = false
+        val gate = object : ApprovalGate {
+            override fun requestApproval(tool: String, capability: String, caller: String, summary: String) = approved
+        }
+        val phone = FakePhone()
+        val h = McpHandler(loc, "0.4.1", phone = phone, caps = caps, approval = gate)
+
+        // Brightness get/set work in background (settings defaults AUTO)
+        val bg = h.handle(rpc("tools/call", """{"name":"brightness_get"}"""), allScopes())!!
+            .getJSONObject("result").getJSONObject("structuredContent")
+        assertEquals(63, bg.getInt("level_pct"))
+        val bs = h.handle(rpc("tools/call", """{"name":"brightness_set","arguments":{"level":20,"auto":false}}"""), allScopes())!!
+            .getJSONObject("result").getJSONObject("structuredContent")
+        assertTrue(bs.getBoolean("ok"))
+
+        // Bluetooth status works; bluetooth_set & app_restart honestly report device_locked when locked
+        assertFalse(h.handle(rpc("tools/call", """{"name":"bluetooth_status"}"""), allScopes())!!
+            .getJSONObject("result").getJSONObject("structuredContent").getBoolean("enabled"))
+        phone.locked = true
+        val btLocked = h.handle(rpc("tools/call", """{"name":"bluetooth_set","arguments":{"enabled":true}}"""), allScopes())!!
+            .getJSONObject("result")
+        assertTrue(btLocked.getBoolean("isError"))
+        assertEquals("device_locked", btLocked.getJSONObject("structuredContent").getString("reason"))
+        val appLocked = h.handle(rpc("tools/call", """{"name":"app_restart","arguments":{"package":"com.android.chrome"}}"""), allScopes())!!
+            .getJSONObject("result")
+        assertEquals("device_locked", appLocked.getJSONObject("structuredContent").getString("reason"))
+
+        // Unlocked: app_restart succeeds
+        phone.locked = false
+        val appOk = h.handle(rpc("tools/call", """{"name":"app_restart","arguments":{"package":"com.android.chrome"}}"""), allScopes())!!
+            .getJSONObject("result").getJSONObject("structuredContent")
+        assertTrue(appOk.getBoolean("ok"))
+
+        // Calls: calls_list works even in ASK mode & over voice; call_dial requires explicit approval and is voice-blocked
+        val callsOk = h.handle(rpc("tools/call", """{"name":"calls_list"}"""), allScopes(), voice = true)!!
+            .getJSONObject("result").getJSONObject("structuredContent")
+        assertEquals(2, callsOk.getInt("count"))
+        val dialVoice = h.handle(rpc("tools/call", """{"name":"call_dial","arguments":{"number":"+911234","place_call":true}}"""), allScopes(), voice = true)!!
+        assertEquals(-32004, dialVoice.getJSONObject("error").getInt("code"))
+        val dialDenied = h.handle(rpc("tools/call", """{"name":"call_dial","arguments":{"number":"+911234","place_call":true}}"""), allScopes())!!
+        assertEquals(-32003, dialDenied.getJSONObject("error").getInt("code"))
+        approved = true
+        val dialApproved = h.handle(rpc("tools/call", """{"name":"call_dial","arguments":{"number":"+911234","place_call":true}}"""), allScopes())!!
+            .getJSONObject("result").getJSONObject("structuredContent")
+        assertTrue(dialApproved.getBoolean("placed"))
     }
 }

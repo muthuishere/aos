@@ -174,19 +174,23 @@ class CapabilityStore(
         const val CONTACTS = "contacts"
         const val STORAGE = "storage"
         const val DEVICE = "device"
+        const val SETTINGS = "settings"
+        const val CALLS = "calls"
         const val AOS = "aos"
         const val LOGIC = "logic"
 
         val ALL = listOf(
             CapabilityDef(LOCATION, "Location (GPS)", "On-demand GPS fix and location status.", PairStore.SCOPE, CapabilityMode.AUTO),
             CapabilityDef(STREAM, "Location updates", "Opt-in outbound webhook delivery of location fixes.", PairStore.STREAM, CapabilityMode.AUTO),
-            CapabilityDef(SCREEN, "Screen & UI automation", "Compact ref-based screen tree, screenshot, tap, click ref, type, swipe, and global actions.", PairStore.AUTOMATION, CapabilityMode.OFF, sensitive = true, supportsAsk = true),
+            CapabilityDef(SCREEN, "Screen & UI automation", "Compact ref-based screen tree, screenshot, tap, click ref, type, swipe, Bluetooth & app close/restart via Accessibility.", PairStore.AUTOMATION, CapabilityMode.OFF, sensitive = true, supportsAsk = true),
             CapabilityDef(APPS, "Apps & browser", "List installed apps, launch any app, and open URLs in the browser.", PairStore.AUTOMATION, CapabilityMode.AUTO, supportsAsk = true),
+            CapabilityDef(SETTINGS, "System settings (Brightness)", "Read and set screen brightness in the background via Modify System Settings.", PairStore.AUTOMATION, CapabilityMode.AUTO, supportsAsk = true),
             CapabilityDef(NOTIFICATIONS, "Notifications", "Read active and recent notifications and dismiss notifications.", PairStore.NOTIFICATIONS, CapabilityMode.OFF, sensitive = true),
             CapabilityDef(SMS, "SMS messages", "Read inbox SMS messages and send SMS messages.", PairStore.SMS, CapabilityMode.OFF, sensitive = true, supportsAsk = true),
+            CapabilityDef(CALLS, "Call log & dialer", "Read recent call history and dial/place calls (explicit approval in Ask mode).", PairStore.CALLS, CapabilityMode.OFF, sensitive = true, supportsAsk = true),
             CapabilityDef(CONTACTS, "Contacts", "Search and list phone contacts.", PairStore.CONTACTS, CapabilityMode.OFF, sensitive = true),
             CapabilityDef(STORAGE, "Shared storage (/sdcard)", "All-files access so AOS file tools can read/write Downloads, Documents, DCIM.", PairStore.AOS, CapabilityMode.AUTO, sensitive = true),
-            CapabilityDef(DEVICE, "Device status & clipboard", "Battery, network, ringer, screen state, and clipboard.", PairStore.AUTOMATION, CapabilityMode.AUTO),
+            CapabilityDef(DEVICE, "Device status, Bluetooth & clipboard", "Battery, network, Bluetooth status, ringer, screen state, and clipboard.", PairStore.AUTOMATION, CapabilityMode.AUTO),
             CapabilityDef(AOS, "AOS CLI tools", "124 bundled AOS tools (files, exec, system, disk, network, process, code, ocr).", PairStore.AOS, CapabilityMode.AUTO, sensitive = true, supportsAsk = true),
             CapabilityDef(LOGIC, "Updatable logic (WASM)", "Signed WebAssembly logic tools that update without reinstalling the APK.", PairStore.LOGIC, CapabilityMode.AUTO),
         )
@@ -219,4 +223,12 @@ interface PhoneAutomation {
     fun uiType(text: String, submit: Boolean): JSONObject
     fun uiSwipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): JSONObject
     fun uiAction(action: String): JSONObject
+    fun brightnessGet(): JSONObject
+    fun brightnessSet(levelPct: Int, auto: Boolean?): JSONObject
+    fun bluetoothStatus(): JSONObject
+    fun bluetoothSet(enabled: Boolean): JSONObject
+    fun appClose(packageName: String): JSONObject
+    fun appRestart(packageName: String): JSONObject
+    fun callsList(limit: Int, query: String?): JSONObject
+    fun callDial(number: String, placeCall: Boolean): JSONObject
 }

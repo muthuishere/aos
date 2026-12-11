@@ -97,11 +97,13 @@ class McpHandler(
         "location_stream_configure", "location_stream_status", "location_stream_stop" -> PairStore.STREAM
         "host_status" -> PairStore.LOGIC
         "screen_tree", "screen_capture", "ui_tap", "ui_click_text", "ui_click_ref", "ui_type", "ui_swipe", "ui_action",
-        "apps_list", "app_launch", "open_url",
-        "device_status", "clipboard_get", "clipboard_set" -> PairStore.AUTOMATION
+        "apps_list", "app_launch", "app_close", "app_restart", "open_url",
+        "device_status", "clipboard_get", "clipboard_set", "bluetooth_status", "bluetooth_set",
+        "brightness_get", "brightness_set" -> PairStore.AUTOMATION
         "notifications_list", "notifications_recent", "notifications_dismiss" -> PairStore.NOTIFICATIONS
         "sms_list", "sms_send" -> PairStore.SMS
         "contacts_search", "contacts_list" -> PairStore.CONTACTS
+        "calls_list", "call_dial" -> PairStore.CALLS
         in META_TOOLS -> PairStore.SCOPE
         else -> null
     }
@@ -110,12 +112,15 @@ class McpHandler(
         "get_location", "location_status" -> CapabilityStore.LOCATION
         "location_stream_configure", "location_stream_status", "location_stream_stop" -> CapabilityStore.STREAM
         "host_status" -> CapabilityStore.LOGIC
-        "screen_tree", "screen_capture", "ui_tap", "ui_click_text", "ui_click_ref", "ui_type", "ui_swipe", "ui_action" -> CapabilityStore.SCREEN
+        "screen_tree", "screen_capture", "ui_tap", "ui_click_text", "ui_click_ref", "ui_type", "ui_swipe", "ui_action",
+        "bluetooth_set", "app_close", "app_restart" -> CapabilityStore.SCREEN
         "apps_list", "app_launch", "open_url" -> CapabilityStore.APPS
-        "device_status", "clipboard_get", "clipboard_set" -> CapabilityStore.DEVICE
+        "brightness_get", "brightness_set" -> CapabilityStore.SETTINGS
+        "device_status", "clipboard_get", "clipboard_set", "bluetooth_status" -> CapabilityStore.DEVICE
         "notifications_list", "notifications_recent", "notifications_dismiss" -> CapabilityStore.NOTIFICATIONS
         "sms_list", "sms_send" -> CapabilityStore.SMS
         "contacts_search", "contacts_list" -> CapabilityStore.CONTACTS
+        "calls_list", "call_dial" -> CapabilityStore.CALLS
         else -> null
     }
 
@@ -266,8 +271,11 @@ class McpHandler(
 
     private fun summarizeArgs(name: String, args: JSONObject): String = when (name) {
         "sms_send" -> "to ${args.optString("to")}: ${args.optString("body").take(40)}"
+        "call_dial" -> "${if (args.optBoolean("place_call", false)) "CALL" else "dial"} ${args.optString("number")}"
+        "brightness_set" -> "level ${args.optInt("level", -1)}%"
+        "bluetooth_set" -> if (args.optBoolean("enabled", false)) "turn ON" else "turn OFF"
+        "app_close", "app_restart", "app_launch" -> args.optString("package")
         "open_url" -> args.optString("url").take(60)
-        "app_launch" -> args.optString("package")
         "ui_click_ref" -> "ref ${args.optString("ref")}"
         "ui_click_text" -> "'${args.optString("text").take(30)}'"
         "ui_type" -> "${args.optString("text").length} chars"
@@ -301,6 +309,17 @@ class McpHandler(
             args.optLong("duration_ms", 300L),
         )
         "ui_action" -> p.uiAction(args.optString("action", ""))
+        "brightness_get" -> p.brightnessGet()
+        "brightness_set" -> p.brightnessSet(
+            args.optInt("level", 50).coerceIn(0, 100),
+            if (args.has("auto")) args.optBoolean("auto") else null,
+        )
+        "bluetooth_status" -> p.bluetoothStatus()
+        "bluetooth_set" -> p.bluetoothSet(args.optBoolean("enabled", false))
+        "app_close" -> p.appClose(args.optString("package", ""))
+        "app_restart" -> p.appRestart(args.optString("package", ""))
+        "calls_list" -> p.callsList(args.optInt("limit", 25), args.optString("query", "").ifBlank { null })
+        "call_dial" -> p.callDial(args.optString("number", ""), args.optBoolean("place_call", false))
         else -> null
     }
 
@@ -372,11 +391,13 @@ class McpHandler(
         name in setOf("get_location", "location_status") -> "location"
         name.startsWith("location_stream_") -> "stream"
         name.startsWith("screen_") || name.startsWith("ui_") -> "screen"
-        name in setOf("apps_list", "app_launch", "open_url") -> "apps"
+        name in setOf("apps_list", "app_launch", "app_close", "app_restart", "open_url") -> "apps"
+        name.startsWith("brightness_") -> "settings"
+        name.startsWith("calls_") || name == "call_dial" -> "calls"
         name.startsWith("notifications_") -> "notifications"
         name.startsWith("sms_") -> "sms"
         name.startsWith("contacts_") -> "contacts"
-        name in setOf("device_status", "clipboard_get", "clipboard_set") -> "device"
+        name in setOf("device_status", "clipboard_get", "clipboard_set", "bluetooth_status", "bluetooth_set") -> "device"
         else -> "aos"
     }
 
@@ -477,6 +498,26 @@ class McpHandler(
                 .put("duration_ms", JSONObject().put("type", "integer")), listOf("x1", "y1", "x2", "y2")))
         .put(tool("ui_action", "Perform a global Android navigation action: back, home, recents, notifications, quick_settings, lock_screen, take_screenshot.",
             JSONObject().put("action", JSONObject().put("type", "string")), listOf("action")))
+        .put(tool("brightness_get", "Read current screen brightness (0..100 percent and raw setting), auto-brightness mode, and whether Modify System Settings is granted. Works with screen off/locked."))
+        .put(tool("brightness_set", "Set screen brightness (0..100 percent) and optional auto-brightness mode in the background using Modify System Settings (no ADB, works with screen off/locked).",
+            JSONObject()
+                .put("level", JSONObject().put("type", "integer").put("minimum", 0).put("maximum", 100).put("description", "Brightness percentage 0..100."))
+                .put("auto", JSONObject().put("type", "boolean").put("description", "Optional: true for adaptive brightness, false for manual."))))
+        .put(tool("bluetooth_status", "Read whether Bluetooth is currently enabled on the phone. Works in the background with screen off/locked."))
+        .put(tool("bluetooth_set", "Toggle Bluetooth ON or OFF using Android Settings via Accessibility (no ADB). Requires an unlocked screen on Android 13+; returns device_locked honestly if locked.",
+            JSONObject().put("enabled", JSONObject().put("type", "boolean")), listOf("enabled")))
+        .put(tool("app_close", "Force-stop an installed app by opening its Android App Info screen and tapping Force Stop via Accessibility (no ADB). Requires an unlocked screen.",
+            JSONObject().put("package", JSONObject().put("type", "string")), listOf("package")))
+        .put(tool("app_restart", "Force-stop an app via App Info + Accessibility and then relaunch it (no ADB). Requires an unlocked screen.",
+            JSONObject().put("package", JSONObject().put("type", "string")), listOf("package")))
+        .put(tool("calls_list", "Read recent call log history (number, name, type incoming/outgoing/missed, timestamp, duration). Works in the background with screen off/locked (requires READ_CALL_LOG).",
+            JSONObject()
+                .put("limit", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 100))
+                .put("query", JSONObject().put("type", "string"))))
+        .put(tool("call_dial", "Open the phone dialer with a number (place_call=false, default) or place an actual call (place_call=true, requires CALL_PHONE and explicit phone approval in Ask mode; blocked over voice).",
+            JSONObject()
+                .put("number", JSONObject().put("type", "string"))
+                .put("place_call", JSONObject().put("type", "boolean").put("description", "Default false (opens dialer safely). Set true only when explicitly placing a call.")), listOf("number")))
 
     private fun tool(name: String, desc: String, props: JSONObject = JSONObject(), required: List<String> = emptyList()): JSONObject {
         val schema = JSONObject().put("type", "object").put("properties", props)
@@ -492,19 +533,23 @@ class McpHandler(
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         val META_TOOLS = setOf("mobile_status", "mobile_capabilities", "mobile_tool_detail", "mobile_invoke")
         val WRITE_TOOLS = setOf(
-            "sms_send",
+            "sms_send", "call_dial",
+            "brightness_set", "bluetooth_set",
             "ui_tap", "ui_click_text", "ui_click_ref", "ui_type", "ui_swipe", "ui_action",
-            "app_launch", "open_url",
+            "app_launch", "app_close", "app_restart", "open_url",
             "notifications_dismiss",
             "clipboard_set",
             "location_stream_configure", "location_stream_stop",
         )
         val PHONE_ONLY_TOOLS = setOf(
             "device_status", "clipboard_get", "clipboard_set",
-            "apps_list", "app_launch", "open_url",
+            "brightness_get", "brightness_set",
+            "bluetooth_status", "bluetooth_set",
+            "apps_list", "app_launch", "app_close", "app_restart", "open_url",
             "notifications_list", "notifications_recent", "notifications_dismiss",
             "sms_list", "sms_send",
             "contacts_search", "contacts_list",
+            "calls_list", "call_dial",
             "screen_tree", "screen_capture", "ui_tap", "ui_click_text", "ui_click_ref", "ui_type", "ui_swipe", "ui_action",
         )
         private val CORE_NATIVE_NAMES = setOf(
