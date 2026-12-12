@@ -61,7 +61,7 @@ export default function Relay({ relay, onRefresh, onMsg, onErr }) {
           <span className={pillClass}>{st.toUpperCase()}</span>
         </h2>
         <div className="muted">
-          Expose this phone at a dedicated OAuth-protected URL (<code>https://&lt;tenant&gt;-aos.deemwar.com/mcp</code>) over mobile data — no USB or VPN required.
+          Expose this phone at a dedicated OAuth-protected URL (<code>https://&lt;tenant&gt;--aos.deemwar.com/mcp</code>) over mobile data — no USB or VPN required.
         </div>
 
         {relay?.paired ? (

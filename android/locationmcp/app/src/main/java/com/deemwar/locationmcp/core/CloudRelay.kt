@@ -8,7 +8,10 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -134,6 +137,7 @@ class RelayClient(
     private val running = AtomicBoolean(false)
     private val pushSeq = AtomicLong(0)
     private val workers = Executors.newCachedThreadPool()
+    private val inflight = ConcurrentHashMap<String, Future<*>>()
     @Volatile private var loopThread: Thread? = null
     @Volatile private var activeConn: HttpURLConnection? = null
     @Volatile private var activeSessionId: String? = null
@@ -181,6 +185,8 @@ class RelayClient(
     fun stop() {
         running.set(false)
         activeSessionId = null
+        for ((_, f) in inflight) f.cancel(true)
+        inflight.clear()
         try { activeConn?.disconnect() } catch (_: Exception) {}
         loopThread?.interrupt()
         loopThread = null
@@ -270,8 +276,9 @@ class RelayClient(
                                 val ev = try { JSONObject(line) } catch (_: Exception) { continue }
                                 val seq = ev.optLong("seq", 0L)
                                 if (seq > afterSeq) afterSeq = seq
-                                if (ev.optString("type") == "call" && ev.optString("method") == "mcp") {
-                                    handleCallAsync(cfg, sessionId, ev)
+                                when (ev.optString("type")) {
+                                    "call" -> if (ev.optString("method") == "mcp") handleCallAsync(cfg, sessionId, ev)
+                                    "cancel" -> cancelCall(ev.optString("id", ""))
                                 }
                             }
                         }
@@ -340,6 +347,7 @@ class RelayClient(
             token = j.optString("token", cfg.token),
             refreshToken = j.optString("refresh_token", cfg.refreshToken).ifBlank { cfg.refreshToken },
             expiresAt = j.optString("expires_at", cfg.expiresAt),
+            url = j.optString("url", cfg.url).ifBlank { cfg.url },
         )
         store.save(next)
         return next
@@ -366,32 +374,71 @@ class RelayClient(
         }
     }
 
-    private fun handleCallAsync(cfg: RelayConfig, sessionId: String, ev: JSONObject) {
-        workers.execute {
-            val callId = ev.optString("id", "")
-            val params = ev.optJSONObject("params") ?: JSONObject()
-            val who = params.optString("who", "")
-            val voice = params.optBoolean("voice", false)
-            val channel = if (voice) "voice" else "relay"
-            if (who.isNotBlank()) lastCaller = who
-            val bodyObj = params.opt("body")
-            val bodyStr = when (bodyObj) {
-                is JSONObject -> bodyObj.toString()
-                is String -> bodyObj
-                else -> "{}"
-            }
-            val reply = try {
-                val res = mcpInvoker(bodyStr, scopesProvider().toSet(), who, channel, voice)
-                callsHandled++
-                JSONObject().put("type", "result").put("id", callId).put("result", res ?: JSONObject())
-            } catch (e: Exception) {
-                JSONObject().put("type", "result").put("id", callId).put("error", e.message ?: "call failed")
-            }
-            val seq = pushSeq.incrementAndGet()
-            try {
-                httpPost("${cfg.relayUrl}/push?session=$sessionId&seq=$seq", cfg.token, reply.toString() + "\n", timeoutMs = 15_000, contentType = "application/x-ndjson")
-            } catch (_: Exception) {}
+    private fun cancelCall(callId: String) {
+        if (callId.isBlank()) return
+        inflight.remove(callId)?.cancel(true)
+    }
+
+    private fun isPastDeadline(deadlineStr: String): Boolean {
+        if (deadlineStr.isBlank()) return false
+        return try {
+            Instant.now().isAfter(Instant.parse(deadlineStr))
+        } catch (_: Exception) {
+            false
         }
+    }
+
+    private fun handleCallAsync(cfg: RelayConfig, sessionId: String, ev: JSONObject) {
+        val callId = ev.optString("id", "")
+        val task = workers.submit {
+            try {
+                val params = ev.optJSONObject("params") ?: JSONObject()
+                val who = params.optString("who", "")
+                val voice = params.optBoolean("voice", false)
+                val channel = if (voice) "voice" else "relay"
+                if (who.isNotBlank()) lastCaller = who
+                val bodyObj = params.opt("body")
+                val bodyStr = when (bodyObj) {
+                    is JSONObject -> bodyObj.toString()
+                    is String -> bodyObj
+                    else -> "{}"
+                }
+
+                val deadline = params.optString("deadline", "")
+                val reply = if (isPastDeadline(deadline)) {
+                    val reqId = try {
+                        val parsed = JSONObject(bodyStr)
+                        if (parsed.has("id")) parsed.get("id") else JSONObject.NULL
+                    } catch (_: Exception) { JSONObject.NULL }
+                    val rpcErr = JSONObject()
+                        .put("jsonrpc", "2.0")
+                        .put("id", reqId)
+                        .put("error", JSONObject()
+                            .put("code", -32005)
+                            .put("message", "call deadline expired")
+                            .put("data", JSONObject().put("notRun", true)))
+                    JSONObject().put("type", "result").put("id", callId).put("result", rpcErr)
+                } else {
+                    try {
+                        val res = mcpInvoker(bodyStr, scopesProvider().toSet(), who, channel, voice)
+                        callsHandled++
+                        JSONObject().put("type", "result").put("id", callId).put("result", res ?: JSONObject())
+                    } catch (e: InterruptedException) {
+                        return@submit
+                    } catch (e: Exception) {
+                        JSONObject().put("type", "result").put("id", callId).put("error", e.message ?: "call failed")
+                    }
+                }
+                if (Thread.currentThread().isInterrupted) return@submit
+                val seq = pushSeq.incrementAndGet()
+                try {
+                    httpPost("${cfg.relayUrl}/push?session=$sessionId&seq=$seq", cfg.token, reply.toString() + "\n", timeoutMs = 15_000, contentType = "application/x-ndjson")
+                } catch (_: Exception) {}
+            } finally {
+                if (callId.isNotBlank()) inflight.remove(callId)
+            }
+        }
+        if (callId.isNotBlank()) inflight[callId] = task
     }
 
     private fun httpPost(url: String, bearer: String?, body: String, timeoutMs: Int, contentType: String = "application/json"): Pair<Int, String> {

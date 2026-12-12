@@ -66,7 +66,7 @@ class CloudRelayTest {
                                     .put("expires_at", "2026-12-11T16:00:00Z")
                                     .put("tenant", "muthu")
                                     .put("name", "aos")
-                                    .put("url", "https://muthu-aos.deemwar.com/mcp")
+                                    .put("url", "https://muthu--aos.deemwar.com/mcp")
                                     .put("relay", "$base/v1/relayed-mcp/device")
                                     .put("refresh", "$base/v1/relayed-mcp/device/token/refresh")
                                     .toString()
@@ -123,7 +123,7 @@ class CloudRelayTest {
             )
             val pair = RelayPairUri.parse("deemwar-mcp://pair?api=$base&code=PAIR99&name=aos")!!
             val cfg = client.exchange(pair)
-            assertEquals("https://muthu-aos.deemwar.com/mcp", cfg.url)
+            assertEquals("https://muthu--aos.deemwar.com/mcp", cfg.url)
             assertEquals("dmrr_long1", cfg.refreshToken)
             assertNotNull(store.get())
 
@@ -137,6 +137,118 @@ class CloudRelayTest {
             assertTrue(gotPush.get().getJSONObject("result").getJSONObject("result").getBoolean("pong"))
             assertEquals(1, client.callsHandled)
             assertEquals("muthu@deemwar.com", client.lastCaller)
+        } finally {
+            stop.set(true)
+            ss.close()
+            srv.join(1000)
+        }
+    }
+
+    @Test fun expired_deadline_returns_notRun_without_invoking_and_cancel_interrupts_inflight() {
+        val ss = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+        val base = "http://127.0.0.1:${ss.localPort}"
+        val pushedMsgs = ArrayList<JSONObject>()
+        val expiredPushed = CountDownLatch(1)
+        val slowStarted = CountDownLatch(1)
+        val slowCancelled = CountDownLatch(1)
+        val stop = AtomicBoolean(false)
+        val pollCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+        val srv = Thread {
+            while (!stop.get()) {
+                val sock = try { ss.accept() } catch (_: Exception) { break }
+                Thread {
+                    sock.use { s ->
+                        val inp = s.getInputStream()
+                        val head = StringBuilder()
+                        while (!head.endsWith("\r\n\r\n")) {
+                            val b = inp.read()
+                            if (b < 0) return@use
+                            head.append(b.toChar())
+                        }
+                        val path = (head.lineSequence().firstOrNull() ?: return@use).split(' ').getOrElse(1) { "" }
+                        val len = Regex("(?i)content-length:\\s*(\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
+                        val reqBody = if (len > 0) String(inp.readNBytes(len), Charsets.UTF_8) else ""
+
+                        val (code, respBody) = when {
+                            path.startsWith("/v1/relayed-mcp/device/session") ->
+                                200 to JSONObject().put("session_id", "sess-2").put("heartbeat_seconds", 15).toString()
+                            path.startsWith("/v1/relayed-mcp/device/events") -> {
+                                when (pollCount.incrementAndGet()) {
+                                    1 -> {
+                                        val expiredEv = JSONObject()
+                                            .put("seq", 1).put("type", "call").put("id", "c-expired").put("method", "mcp")
+                                            .put("params", JSONObject()
+                                                .put("deadline", "2020-01-01T00:00:00.123Z")
+                                                .put("body", JSONObject().put("jsonrpc", "2.0").put("id", 77).put("method", "tools/call")))
+                                        val slowEv = JSONObject()
+                                            .put("seq", 2).put("type", "call").put("id", "c-slow").put("method", "mcp")
+                                            .put("params", JSONObject()
+                                                .put("deadline", "2099-01-01T00:00:00.000Z")
+                                                .put("body", JSONObject().put("jsonrpc", "2.0").put("id", 88).put("method", "tools/call")))
+                                        200 to (expiredEv.toString() + "\n" + slowEv.toString() + "\n")
+                                    }
+                                    2 -> {
+                                        slowStarted.await(3, TimeUnit.SECONDS)
+                                        val cancelSlow = JSONObject().put("seq", 3).put("type", "cancel").put("id", "c-slow")
+                                        val cancelUnknown = JSONObject().put("seq", 4).put("type", "cancel").put("id", "c-unknown")
+                                        200 to (cancelSlow.toString() + "\n" + cancelUnknown.toString() + "\n")
+                                    }
+                                    else -> {
+                                        Thread.sleep(200)
+                                        200 to "{\"type\":\"ping\"}\n"
+                                    }
+                                }
+                            }
+                            path.startsWith("/v1/relayed-mcp/device/push") -> {
+                                synchronized(pushedMsgs) { pushedMsgs.add(JSONObject(reqBody.trim())) }
+                                expiredPushed.countDown()
+                                204 to ""
+                            }
+                            else -> 404 to ""
+                        }
+                        val bytes = respBody.toByteArray(Charsets.UTF_8)
+                        s.getOutputStream().write(("HTTP/1.1 $code OK\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n").toByteArray() + bytes)
+                    }
+                }.apply { isDaemon = true; start() }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val store = RelayStore(MemoryKV())
+            store.save(RelayConfig(base, "dmrm_t", "dmrr_r", "2099-01-01T00:00:00Z", "muthu", "aos", "https://muthu--aos.deemwar.com/mcp", "$base/v1/relayed-mcp/device", "$base/v1/relayed-mcp/device/token/refresh"))
+            val invokedIds = ArrayList<Int>()
+            val client = RelayClient(
+                store = store,
+                deviceName = "redmi-15",
+                appVersion = "0.4.1",
+                capabilitiesProvider = { JSONObject() },
+                scopesProvider = { listOf(PairStore.SCOPE) },
+                mcpInvoker = { body, _, _, _, _ ->
+                    val id = JSONObject(body).getInt("id")
+                    synchronized(invokedIds) { invokedIds.add(id) }
+                    if (id == 88) {
+                        slowStarted.countDown()
+                        try { Thread.sleep(10_000) } catch (e: InterruptedException) {
+                            slowCancelled.countDown()
+                            throw e
+                        }
+                    }
+                    JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", JSONObject())
+                },
+            )
+            client.start()
+            assertTrue("expired call should push notRun error", expiredPushed.await(5, TimeUnit.SECONDS))
+            assertTrue("slow call should be interrupted by cancel event", slowCancelled.await(5, TimeUnit.SECONDS))
+            client.stop()
+
+            synchronized(invokedIds) {
+                assertTrue("expired call 77 must NEVER be invoked", 77 !in invokedIds)
+                assertTrue("slow call 88 should have started", 88 in invokedIds)
+            }
+            val errPush = synchronized(pushedMsgs) { pushedMsgs.first { it.getString("id") == "c-expired" } }
+            val errObj = errPush.getJSONObject("result").getJSONObject("error")
+            assertTrue(errObj.getJSONObject("data").getBoolean("notRun"))
         } finally {
             stop.set(true)
             ss.close()
