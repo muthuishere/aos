@@ -234,5 +234,7 @@ func (a *Adapter) PressElementAt(w core.Window, x, y int) error {
 	if err != nil {
 		return err
 	}
+	wakePage(top) // a covered browser window refuses presses
+	defer sleepPage(top)
 	return pressInTree(top, x, y)
 }

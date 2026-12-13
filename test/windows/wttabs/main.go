@@ -50,6 +50,10 @@ func mk(x, y int) uintptr { return uintptr(y<<16 | x) }
 
 func main() {
 	h.Setup("wt-tabs")
+	if !h.AwaitIdle(20*time.Second, 3*time.Minute) {
+		fmt.Println("someone is using this desktop; try again later")
+		os.Exit(2)
+	}
 	s := &h.Suite{Settle: 1500 * time.Millisecond}
 	for _, old := range os.Args[1:] {
 		for _, p := range []string{"A1", "B1", "B2"} {

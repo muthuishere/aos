@@ -59,13 +59,18 @@ command runs once and the tab stays open with a normal shell after it.
 
 Every app is read through UI Automation (TabItem): Edge, Chrome, Windows
 Terminal, Notepad. Titles only, no URLs (Edge's "- Memory usage - NN MB" suffix
-is stripped). Focus selects the tab, close sends ctrl+w after verifying the
-window is in front. `open` uses the app's own command line (`msedge`/`chrome`
-`--new-window URL`, `wt -w 0 new-tab -d DIR`). `send` is refused.
+is stripped). Focus selects the tab. In Edge and Chrome, `open` and `close`
+bring nothing to the front. `open` puts the tab in the topmost window of that
+browser (or `--window=ID`) and leaves it selected there, so `tab read` works on
+it at once. With `--new-window`, or when the browser is not running or has only
+minimised windows, it opens a window below all others. While the browser itself
+is in front, `open` is refused: wait, or pass `--focus`. `close` works then too
+and leaves the shown tab as it is. Windows Terminal tabs need `--focus`
+(`wt -w 0 new-tab -d DIR`). `send` is refused.
 No URL or folder passes through `cmd.exe`: the browser exe is found in App
 Paths and gets the URL as one argument after `--`; `wt.exe` gets argv with
 `;` escaped. `--command` for Windows Terminal is a shell command by design
-(`cmd /k <command>`). Close uses ctrl+w in browsers and Notepad,
+(`cmd /k <command>`). Close uses ctrl+w in Notepad (window in front),
 ctrl+shift+w in Windows Terminal, and refuses apps it does not know.
 
 ## The page inside a browser tab: read, type, click, watch
@@ -107,9 +112,17 @@ aos watch tab --url=x --near="Price" --match="Sold out"                # only th
   `--allow-focus`.
 - A newline in `--text` is Return (it can send a chat message early). It is
   refused unless you pass `--allow-newline`. Use `--enter` at the end.
-- Windows click with no Invoke pattern needs `--allow-focus` (it raises the
-  window and clicks with the mouse).
-- Page commands never switch tabs or raise windows; `tab open` is background by default; only `tab focus` brings a tab forward. A page command aimed at a tab its window is not showing is refused (exit 3): run `aos tab focus` on it first, or pass `--focus` to let that command switch to it. On Windows `tab open` needs `--focus`. `tab list` is read-only.
+- Windows: the page is driven while the browser stays behind, also when other
+  windows cover it completely; the person can keep typing in their own window.
+  Plain fields and textareas get `--text` as their new value. Rich editors
+  (chat boxes) get it as key presses at the caret; what is already there stays.
+  `--enter` and rich editors are refused while another window of the same browser
+  is in front. Page commands refuse a minimised window: restore it first, it can
+  stay behind. `tab list` and `tab close` work on a minimised Chrome window; for
+  Edge, `tab list` names the window whose tabs it cannot see.
+- Windows: an element accessibility cannot press needs `--allow-focus` (it
+  raises the window and clicks with the mouse).
+- Page commands never switch tabs or raise windows; `tab open` is background by default; only `tab focus` brings a tab forward. A page command aimed at a tab its window is not showing is refused (exit 3): run `aos tab focus` on it first, or pass `--focus` to let that command switch to it. `tab list` is read-only.
 - `watch tab` prints `{"event":"tab","tab":ID,"added":[...]}` for new lines
   only. Text present at start is the baseline. Reordering, live clocks and
   field contents are not news. Blocks: use `--match` + `--timeout` or `--max`.
@@ -135,8 +148,7 @@ aos watch tab --url=x --near="Price" --match="Sold out"                # only th
   Wait for the button's text instead, or for a "disabled" hint to be `--gone`.
 - Chromium: aos turns on `AXEnhancedUserInterface` only when the page is
   missing, and turns it off again when the command ends.
-- macOS: Chrome family and Safari. Windows: Edge/Chrome through UI Automation
-  (type is not live-tested yet). Linux: not supported yet (exit 2).
+- macOS: Chrome family and Safari. Windows: Edge/Chrome through UI Automation. Linux: not supported yet (exit 2).
 
 ## Accessibility close is best-effort
 

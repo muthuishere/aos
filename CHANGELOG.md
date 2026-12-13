@@ -2,6 +2,20 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## v0.22.0 - 2026-12-13
+
+Windows: driving Edge or Chrome no longer takes focus. Still accessibility only: no browser flags, extension or debugging port.
+
+- `tab click`, `tab type`, `--enter`, `watch tab --reload` and `key type --app=<browser>` leave the window in front alone. Before, the browser came forward for a moment and keys the person typed went into the web page. aos turns off UI Automation's "focus the element before acting" (`IUIAutomation2::put_AutoSetFocus`), so pressing a button in a classic Windows app no longer brings it forward either.
+- `tab open` opens in a window that is already behind others. If there is none (browser not running, all windows minimised), and with `--new-window`, it opens a window below all others. It needs `--focus` only when the browser itself is in front.
+- `tab close` presses the tab's own close button: the window is not raised and keeps showing the tab it showed.
+- `tab read`, `tab click`, `tab type` and `watch tab` work when other windows cover the browser completely, and use the page of the tab the window shows (Chromium can keep the previous tab's page in the accessibility tree).
+- Text typed into a rich editor (chat boxes) arrives as real key presses. Before, the text appeared but the page was not told about it.
+- `tab list` and `tab close` no longer read the whole web page to find the browser's tabs. On a long page (a Wikipedia article) they ran out of time, and tabs drawn by the page itself were listed as browser tabs.
+- `tab` commands ask again when a browser was too busy to list its tabs, instead of saying the tab does not exist. `tab list` names an app it had to leave out.
+- Refused, with the reason: Enter or a rich editor while another window of the same browser is in front, page commands on a minimised window, and opening or closing a tab while a dialog blocks the browser ("Set Google Chrome as your default browser"). `tab list` and `tab close` work on a minimised Chrome window; Edge hides its tabs then, and `tab list` says so.
+- `test/windows/edge.cmd [chrome]` checks this live: a step fails if the foreground changes for a moment or a key press is lost.
+
 ## v0.21.0 - 2026-11-28
 
 - `aos draw character`: cartoon people for explainer videos and stories, drawn by aos in one original flat style. 25 presets (`--list`) and 21 role templates: casual, customer, developer (programmer), founder, office, lawyer, doctor, nurse, scientist, chef, shopkeeper, teacher, student, police, firefighter, pilot, mechanic, builder, farmer, artist, singer. Looks: `--gender`, `--skin`, `--hair`, `--hair-style`, `--beard`, `--moustache`, `--glasses`, `--outfit`. `--frame=blink|talk`, `--save` for the rigged SVG, and every `draw image` placement flag.

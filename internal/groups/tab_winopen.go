@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/muthuishere/aos/internal/engine"
 )
 
 // Building the Windows `tab open` command lines. Kept free of build tags so
@@ -52,6 +54,41 @@ func isWindowsTerminal(app string) bool {
 // wtEscape escapes ';', which wt.exe treats as "next subcommand" even inside
 // one argv entry, so a folder or command cannot add wt subcommands.
 func wtEscape(s string) string { return strings.ReplaceAll(s, ";", `\;`) }
+
+// windowsBackgroundWindows are the browser windows a background tab can go
+// into, topmost first: those of req.App, or only req.Window. None means it needs
+// a new window. A browser in front is refused: whatever it opens takes over.
+func windowsBackgroundWindows(req tabOpenRequest, ws []engine.Window) ([]engine.Window, error) {
+	var none []engine.Window
+	if err := checkTabURL(req.URL); err != nil {
+		return none, err
+	}
+	exe, ok := windowsBrowserExe(req.App)
+	if !ok {
+		return none, errTabUnsupported{req.App + " cannot open a tab in the background on Windows: it comes forward when it opens one. Pass --focus to open it and bring it forward"}
+	}
+	if req.CWD != "" || req.Command != "" {
+		return none, fmt.Errorf("--cwd and --command are for terminals, not %s", req.App)
+	}
+	var behind []engine.Window
+	for _, w := range ws {
+		// A window's App is its exe name. Not windowsBrowserExe, which takes
+		// any name with "edge" in it.
+		if !strings.EqualFold(strings.TrimSuffix(w.App, ".exe")+".exe", exe) {
+			continue
+		}
+		if w.Focused {
+			return none, errTabUnsupported{w.App + " is in front: a new tab or window would replace what the person is looking at. Retry when it is not in front, or pass --focus"}
+		}
+		if !req.NewWindow && (req.Window == "" || req.Window == w.ID) {
+			behind = append(behind, w)
+		}
+	}
+	if req.Window != "" && len(behind) == 0 {
+		return none, fmt.Errorf("%s has no window %s (see `aos window list`)", req.App, req.Window)
+	}
+	return behind, nil
+}
 
 // windowsOpenCommand returns the program and argv that open the tab.
 // browserPath resolves a browser exe name to its full path.

@@ -29,6 +29,10 @@ func textOf(sel ...string) string {
 
 func main() {
 	h.Setup("focusfree")
+	if !h.AwaitIdle(20*time.Second, 3*time.Minute) {
+		fmt.Println("someone is using this desktop; try again later")
+		os.Exit(2)
+	}
 	s := &h.Suite{Settle: 1200 * time.Millisecond, CheckPointer: true}
 	tag := h.Tag("aoswt")
 	dir := filepath.Join(os.TempDir(), tag)
@@ -64,8 +68,12 @@ func main() {
 	} else {
 		fmt.Println("SKIP settings: a Settings window is open")
 	}
-	h.Start("cmd", "/c", "start", "", "msedge.exe", "--inprivate", "--new-window", "about:blank")
-	opened["edge"] = true
+	if len(h.Find("*InPrivate*", "")) == 0 {
+		h.Start("cmd", "/c", "start", "", "msedge.exe", "--inprivate", "--new-window", "about:blank")
+		opened["edge"] = true
+	} else {
+		fmt.Println("SKIP edge: an InPrivate window is open")
+	}
 	time.Sleep(6 * time.Second)
 	if ws := h.Find("*"+tag+"*", "explorer"); len(ws) > 0 {
 		front = ws[0].H()

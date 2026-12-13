@@ -2,9 +2,12 @@ package groups
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,10 +30,18 @@ type axTabs struct {
 	annotate func([]Tab) []Tab
 	texts    func(string) ([]engine.TextItem, error)
 	windows  func() ([]engine.Window, error)
+	// closeQuiet closes the selected tab of a browser window behind other
+	// windows, with no key and no focus (Windows); nil where there is no way.
+	closeQuiet func(engine.Window) error
+	// pressClose presses the close button of the nth tab whose name matches,
+	// without selecting it; false when the tab shows none. nil: no such way.
+	pressClose func(w engine.Window, matches func(name string) bool, nth int) (bool, error)
 	// Seams for tests: the real ones press keys and raise windows.
 	pressKey  func(combo string) error
 	sleep     func(time.Duration)
 	selectTab func(context.Context, Tab) error
+	// selectBehind is selectTab without raising the window.
+	selectBehind func(context.Context, Tab) error
 }
 
 func newAXTabs(source string, closeChord func(string) string, skip func(string) bool) *axTabs {
@@ -42,6 +53,7 @@ func newAXTabs(source string, closeChord func(string) string, skip func(string) 
 		windows:  func() ([]engine.Window, error) { return engine.ListWindows(engine.Filter{}) },
 	}
 	a.selectTab = a.focus
+	a.selectBehind = a.selectQuiet
 	return a
 }
 
@@ -69,9 +81,11 @@ func (a *axTabs) list(ctx context.Context, _ tabFilter, apps []string) ([]Tab, e
 		return nil, err
 	}
 	var (
-		mu   sync.Mutex
-		wg   sync.WaitGroup
-		tabs []Tab
+		mu     sync.Mutex
+		wg     sync.WaitGroup
+		tabs   []Tab
+		late   []string
+		hidden errTabsHidden
 	)
 	// Windows of one process are read one after another: Windows Terminal
 	// serves all its windows from one process, and its UI Automation
@@ -89,7 +103,12 @@ func (a *axTabs) list(ctx context.Context, _ tabFilter, apps []string) ([]Tab, e
 		byPID[w.PID] = append(byPID[w.PID], w)
 	}
 	read := func(w engine.Window) []engine.TextItem {
-		for try := 0; try < 2; try++ {
+		// UI Automation can deny a window it answered for a moment ago
+		// ("not in the tree"), so wait a little between tries.
+		for try := 0; try < 4; try++ {
+			if try > 0 {
+				a.sleep(time.Duration(try) * 60 * time.Millisecond)
+			}
 			items, err := a.texts(w.ID)
 			if err == nil {
 				return items
@@ -112,9 +131,17 @@ func (a *axTabs) list(ctx context.Context, _ tabFilter, apps []string) ([]Tab, e
 					got := axTabsOf(a.source, w, items)
 					mu.Lock()
 					tabs = append(tabs, got...)
+					if len(got) == 0 && windowKind(w.App) == "browser" && slices.ContainsFunc(items, offDesktop) {
+						hidden = append(hidden, w)
+					}
 					mu.Unlock()
 				case <-ctx.Done():
-					return // an app with a huge tree is left out rather than stalling the list
+					// An app with a huge tree, or one busy for a moment, is
+					// left out rather than stalling the list.
+					mu.Lock()
+					late = append(late, w.App)
+					mu.Unlock()
+					return
 				}
 			}
 		}(byPID[pid])
@@ -123,7 +150,36 @@ func (a *axTabs) list(ctx context.Context, _ tabFilter, apps []string) ([]Tab, e
 	if a.annotate != nil {
 		tabs = a.annotate(tabs)
 	}
-	return tabs, nil
+	var errs []error
+	if len(late) > 0 {
+		sort.Strings(late)
+		errs = append(errs, errTabsLate{strings.Join(late, ", ")})
+	}
+	if len(hidden) > 0 {
+		errs = append(errs, hidden)
+	}
+	return tabs, errors.Join(errs...)
+}
+
+// errTabsHidden: these minimised browser windows do not say which tabs they
+// have (Edge on Windows; Chrome does).
+type errTabsHidden []engine.Window
+
+func (e errTabsHidden) Error() string {
+	var ids []string
+	for _, w := range e {
+		ids = append(ids, w.App+" "+w.ID)
+	}
+	return "minimised, so its tabs are missing from this list: " + strings.Join(ids, ", ") +
+		". Restore the window first (it can stay behind others)"
+}
+
+// errTabsLate: these apps did not answer in time, so their tabs are missing
+// from the list. The rest of the list stands.
+type errTabsLate struct{ apps string }
+
+func (e errTabsLate) Error() string {
+	return e.apps + " did not answer in time; its tabs are missing from this list"
 }
 
 // axTabsOf picks the tab strip out of a window's accessibility elements:
@@ -135,7 +191,8 @@ func axTabsOf(source string, w engine.Window, items []engine.TextItem) []Tab {
 	kind := windowKind(w.App)
 	var tabs []Tab
 	for _, it := range items {
-		if it.Role != "tab" || !insideRect(it.Bounds, w.Bounds) {
+		minimised := offDesktop(it)
+		if it.Role != "tab" || !minimised && !insideRect(it.Bounds, w.Bounds) {
 			continue
 		}
 		title := cleanTabTitle(it.Text)
@@ -154,6 +211,7 @@ func axTabsOf(source string, w engine.Window, items []engine.TextItem) []Tab {
 			Title:        title,
 			Source:       source,
 			center:       &center,
+			minimized:    minimised,
 		})
 	}
 	// The selected tab is the one the window is titled after
@@ -169,6 +227,10 @@ func axTabsOf(source string, w engine.Window, items []engine.TextItem) []Tab {
 	}
 	return tabs
 }
+
+// offDesktop: Windows keeps a minimised window, and so its tabs, at
+// (-32000,-32000), while the window list gives the place it returns to.
+func offDesktop(it engine.TextItem) bool { return it.Bounds.X < -20000 && it.Bounds.Y < -20000 }
 
 func insideRect(r, outer engine.Rect) bool {
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
@@ -210,12 +272,34 @@ func (a *axTabs) focus(ctx context.Context, t Tab) error {
 	if err := engine.FocusWindowID(w.ID); err != nil {
 		return err
 	}
+	if t.minimized { // the window is back on screen, and its tabs with it
+		if t, err = a.again(t, w); err != nil {
+			return err
+		}
+	}
 	if err := engine.PressElement(w, t.center.X, t.center.Y); err == nil {
 		return nil
 	}
 	// No accessibility action on the tab: click it, the window is in front.
 	time.Sleep(150 * time.Millisecond)
 	return engine.ClickAt(t.center.X, t.center.Y)
+}
+
+// again finds tab t after its window moved.
+func (a *axTabs) again(t Tab, w engine.Window) (Tab, error) {
+	for i := 0; i < 10; i++ {
+		a.sleep(100 * time.Millisecond)
+		items, err := a.texts(w.ID)
+		if err != nil {
+			continue
+		}
+		for _, now := range axTabsOf(a.source, w, items) {
+			if now.Index == t.Index && now.Title == t.Title && !now.minimized {
+				return now, nil
+			}
+		}
+	}
+	return t, fmt.Errorf("%s: the window was restored, but tab %q did not show up in it", t.App, t.Title)
 }
 
 // selectQuiet selects the tab with an accessibility press (UIA
@@ -232,7 +316,8 @@ func (a *axTabs) selectQuiet(_ context.Context, t Tab) error {
 }
 
 // close selects the tab, then sends the app's close-tab shortcut. It is
-// best-effort, because a key press goes to whatever is frontmost:
+// best-effort, because a key press goes to whatever is frontmost (a browser on
+// Windows needs no key: see closeBehind):
 //   - apps whose shortcut aos does not know are refused, not guessed (in a
 //     terminal ctrl+w reaches the shell);
 //   - the frontmost window is re-checked immediately before the key, and the
@@ -254,7 +339,11 @@ func (a *axTabs) close(ctx context.Context, t Tab) error {
 	if err != nil {
 		return err
 	}
-	count := len(axTabsOf(a.source, w, before))
+	tabs := axTabsOf(a.source, w, before)
+	count := len(tabs)
+	if a.closeQuiet != nil && windowKind(t.App) == "browser" {
+		return a.closeBehind(ctx, t, w, tabs)
+	}
 	if err := a.selectTab(ctx, t); err != nil {
 		return err
 	}
@@ -269,6 +358,70 @@ func (a *axTabs) close(ctx context.Context, t Tab) error {
 	if err := a.pressKey(chord); err != nil {
 		return err
 	}
+	return a.waitClosed(t, w, count, "sent "+chord)
+}
+
+// closeBehind presses the tab's own close button, which leaves the window where
+// it is and showing what it shows. A tab without one (narrow, pinned, alone) is
+// selected, checked to be the one shown, and closed with the browser's command.
+func (a *axTabs) closeBehind(ctx context.Context, t Tab, w engine.Window, tabs []Tab) error {
+	count := len(tabs)
+	if a.pressClose != nil {
+		nth := 0 // among the tabs with this title
+		for _, x := range tabs {
+			if x.Title == t.Title && x.Index <= t.Index {
+				nth++
+			}
+		}
+		if t.Index > count || t.Index > 0 && tabs[t.Index-1].Title != t.Title {
+			return fmt.Errorf("%s: the tabs changed since %q was listed; nothing closed", t.App, t.Title)
+		}
+		pressed, err := a.pressClose(w, func(name string) bool { return cleanTabTitle(name) == t.Title }, nth)
+		if err != nil {
+			return fmt.Errorf("%s: %w", t.App, err)
+		}
+		if pressed {
+			return a.waitClosed(t, w, count, "pressed the tab's close button")
+		}
+	}
+	if t.minimized {
+		return fmt.Errorf("%s: tab %q has no close button of its own, and %w", t.App, t.Title, engine.ErrBrowserMinimised)
+	}
+	// Always select, by position: Active is read off the window title, so of two
+	// tabs with the same title it can name the one that is not showing.
+	if err := a.selectBehind(ctx, t); err != nil {
+		return err
+	}
+	shown := ""
+	for i := 0; i < 10; i++ {
+		if i > 0 {
+			a.sleep(100 * time.Millisecond)
+		}
+		now, err := a.windowOf(t) // its title follows the selected tab
+		if err != nil {
+			return err
+		}
+		items, err := a.texts(t.Window)
+		if err != nil {
+			continue
+		}
+		for _, tab := range axTabsOf(a.source, now, items) {
+			if tab.Active {
+				shown = tab.Title
+			}
+		}
+		if shown == t.Title {
+			if err := a.closeQuiet(now); err != nil {
+				return err
+			}
+			return a.waitClosed(t, w, count, "asked the browser to close the tab")
+		}
+	}
+	return fmt.Errorf("%s: the window shows %q, not %q; nothing closed", t.App, shown, t.Title)
+}
+
+// waitClosed reports success only when the window's tab count dropped.
+func (a *axTabs) waitClosed(t Tab, w engine.Window, count int, did string) error {
 	for i := 0; i < 10; i++ {
 		a.sleep(100 * time.Millisecond)
 		items, err := a.texts(t.Window)
@@ -282,7 +435,7 @@ func (a *axTabs) close(ctx context.Context, t Tab) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%s: sent %s but the tab count did not drop; the tab may still be open", t.App, chord)
+	return fmt.Errorf("%s: %s but the tab count did not drop; the tab may still be open", t.App, did)
 }
 
 // frontmost is the focused window's aos id.

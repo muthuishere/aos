@@ -67,8 +67,11 @@ func Setup(caller string) {
 }
 
 // Aos runs aos.exe and returns stdout+stderr and the exit code.
-func Aos(args ...string) (string, int) {
-	cmd := exec.Command(AOS, args...)
+func Aos(args ...string) (string, int) { return Run(AOS, args...) }
+
+// Run runs a program and returns stdout+stderr and the exit code.
+func Run(program string, args ...string) (string, int) {
+	cmd := exec.Command(program, args...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if err != nil {

@@ -15,7 +15,7 @@ run a `.cmd` there:
 | runner | checks |
 |---|---|
 | `focusfree.cmd` | focus-free input into terminals, a Win32 form, Notepad, Calculator, Settings, Explorer, Edge; foreground and pointer never move |
-| `edge.cmd` | `tab list/read/type/click` on a local page in an InPrivate Edge window behind another window |
+| `edge.cmd [chrome]` | `tab read/type/click/open/close` and `watch tab` on a local page in Edge (or Chrome) with a throwaway profile, partly and completely covered, in front and minimised; also starting the browser and opening windows behind. Runs while real key presses stream into the window in front, and once with nobody typing. A step fails if the foreground changes even for a moment or one key press is lost. Takes over the keyboard and mouse for about four minutes |
 | `wt-tabs.cmd [old-tag ...]` | Windows Terminal tabs in the background, Calculator's first press, a Paint drag spike |
 | `hidden-desktop-spike.cmd` | running apps and aos on a hidden secondary desktop |
 

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/muthuishere/aos/internal/engine/core"
 )
@@ -15,6 +16,17 @@ import (
 // (AX on macOS, UI Automation on Windows), with normalized roles.
 func WindowTexts(windowID string) ([]TextItem, error) {
 	return defaultAdapter.AccessibleTexts(windowID)
+}
+
+// BrowserUITexts is WindowTexts without the web page, where the platform can
+// tell them apart (Windows).
+func BrowserUITexts(windowID string) ([]TextItem, error) {
+	if b, ok := defaultAdapter.(interface {
+		BrowserUITexts(id string) ([]core.TextItem, error)
+	}); ok {
+		return b.BrowserUITexts(windowID)
+	}
+	return WindowTexts(windowID)
 }
 
 // AccessibilityBusOK reports whether the platform's accessibility bus
@@ -50,6 +62,9 @@ var ErrWebStale = core.ErrWebStale
 
 // ErrWebFocus: focusing a field did not make it the focused element.
 var ErrWebFocus = core.ErrWebFocus
+
+// ErrWebValueIgnored: a rich editor took no value; it needs keys.
+var ErrWebValueIgnored = core.ErrWebValueIgnored
 
 // WebPrepare makes window w's page visible to accessibility; call restore
 // when done (it undoes AXEnhancedUserInterface when this turned it on).
@@ -156,6 +171,86 @@ func PostKeyTo(w Window, combo string) error {
 	return t.PressChordTo(w, chord)
 }
 
+// webTyper is an adapter with its own way to send keys to a web field that
+// FocusWebElement focused (Windows).
+type webTyper interface {
+	WebTypeText(w core.Window, text string) error
+	WebPressEnter(w core.Window) error
+}
+
+// TypeWebText types text into the web field FocusWebElement focused, without
+// focusing or raising the browser.
+func TypeWebText(w Window, text string) error {
+	if t, ok := defaultAdapter.(webTyper); ok {
+		return t.WebTypeText(w, text)
+	}
+	return PostTextTo(w, text)
+}
+
+// PressWebKey presses combo in the web field FocusWebElement focused.
+func PressWebKey(w Window, combo string) error {
+	if t, ok := defaultAdapter.(webTyper); ok {
+		if combo != "enter" {
+			return fmt.Errorf("only enter can be pressed in a background browser page, not %q", combo)
+		}
+		return t.WebPressEnter(w)
+	}
+	return PostKeyTo(w, combo)
+}
+
+// browserTabber opens and closes tabs of a background browser window
+// without focusing it (Windows).
+type browserTabber interface {
+	BrowserOpenTab(w core.Window, url string) error
+	BrowserCloseTab(w core.Window) error
+	BrowserPressClose(w core.Window, matches func(name string) bool, nth int) (bool, error)
+	BrowserStartBehind(path string, args []string) ([]string, error)
+}
+
+// ErrBrowserMinimised and ErrCameForward re-export the core errors.
+var (
+	ErrBrowserMinimised = core.ErrBrowserMinimised
+	ErrCameForward      = core.ErrCameForward
+)
+
+// StartBrowserBehind runs a browser with args that open a window and keeps that
+// window behind all others. It returns the new windows' ids.
+func StartBrowserBehind(path string, args []string) ([]string, error) {
+	b, ok := defaultAdapter.(browserTabber)
+	if !ok {
+		return nil, ErrNotImplemented
+	}
+	return b.BrowserStartBehind(path, args)
+}
+
+// PressBrowserTabClose presses the close button of the nth tab (from 1) whose
+// name matches, whichever tab window w shows. False: it has no such button.
+func PressBrowserTabClose(w Window, matches func(name string) bool, nth int) (bool, error) {
+	b, ok := defaultAdapter.(browserTabber)
+	if !ok {
+		return false, ErrNotImplemented
+	}
+	return b.BrowserPressClose(w, matches, nth)
+}
+
+// OpenBrowserTab opens url in a new tab of background browser window w.
+func OpenBrowserTab(w Window, url string) error {
+	b, ok := defaultAdapter.(browserTabber)
+	if !ok {
+		return ErrNotImplemented
+	}
+	return b.BrowserOpenTab(w, url)
+}
+
+// CloseBrowserTab closes the selected tab of browser window w.
+func CloseBrowserTab(w Window) error {
+	b, ok := defaultAdapter.(browserTabber)
+	if !ok {
+		return ErrNotImplemented
+	}
+	return b.BrowserCloseTab(w)
+}
+
 // ShellInfo re-exports core.ShellInfo.
 type ShellInfo = core.ShellInfo
 
@@ -226,8 +321,9 @@ func FocusWindowNoInput(id string) error {
 	return defaultAdapter.Focus(id)
 }
 
-// WebSetValue sets a web field's value without focus or keys (Windows UIA
-// ValuePattern). ErrNotImplemented where the platform has no such route.
+// WebSetValue sets a web field's value without focus or keys (Windows
+// LegacyIAccessible). ErrNotImplemented where the platform has no such route,
+// ErrWebValueIgnored when the field only takes keys.
 func WebSetValue(w Window, maxNodes, maxDepth, index int, role, label, value string) error {
 	s, ok := defaultAdapter.(interface {
 		WebSetValue(core.Window, int, int, int, string, string, string) error

@@ -21,6 +21,18 @@ var ErrWebStale = errors.New("the page changed since it was read")
 // element is not the target after focusing it.
 var ErrWebFocus = errors.New("focus did not land on the field")
 
+// ErrWebValueIgnored is returned by WebSetValue when the field accepted the
+// value and did not change: a rich editor (contenteditable), which only
+// takes keys.
+var ErrWebValueIgnored = errors.New("the field ignores values set through accessibility")
+
+// ErrBrowserMinimised: the browser window takes no keys and no new tab while it
+// is minimised (Windows).
+var ErrBrowserMinimised = errors.New("the browser window is minimised; restore it first (it can stay behind other windows)")
+
+// ErrCameForward: a browser window was opened, but it was in front for a moment.
+var ErrCameForward = errors.New("the browser came to the front for a moment")
+
 // ErrAccessibilityDenied is returned by the macOS adapter when a Move
 // or Focus call is attempted while the running process is not trusted
 // by the Accessibility (AX) subsystem. The message instructs the user

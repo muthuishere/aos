@@ -8,6 +8,9 @@ package windows
 // accessibility tree on demand when a UIA client asks, so the first walk can
 // find an empty document and is retried briefly.
 //
+// Every action goes through LegacyIAccessible, which leaves the foreground
+// window alone; Invoke and SetValue do not (see webquiet.go).
+//
 // Roles are mapped onto the macOS AX names so the tab group renders both
 // platforms the same way.
 
@@ -24,12 +27,9 @@ import (
 )
 
 const (
-	uiaCompareElements    = 3
-	uiaGetFocusedElement  = 8
 	uiaControlViewWalker  = 14
 	walkerFirstChild      = 4
 	walkerNextSibling     = 6
-	elSetFocus            = 3
 	elGetCurPropValue     = 10
 	elHasKeyboardFocus    = 26
 	elCurrentHelpText     = 31
@@ -135,25 +135,51 @@ func (u *uiaWeb) children(el uintptr, each func(uintptr) bool) {
 	}
 }
 
-// findDocument returns the first Document element under el (AddRef'd).
-func (u *uiaWeb) findDocument(el uintptr, depth int, budget *int) uintptr {
-	if depth > 40 || *budget <= 0 {
+// shownDocument returns the Document element of the tab hwnd is showing
+// (AddRef'd), or 0.
+func (u *uiaWeb) shownDocument(root, hwnd uintptr) uintptr {
+	budget := 4000
+	docs := u.documents(root, 0, &budget, nil)
+	if len(docs) == 0 {
 		return 0
 	}
+	shown := 0
+	if len(docs) > 1 {
+		pages := make([]core.WebPage, len(docs))
+		for i, d := range docs {
+			var r rect
+			vcall(d, elCurrentBoundingRect, uintptr(unsafe.Pointer(&r)))
+			pages[i] = core.WebPage{Title: getBSTR(d, elCurrentName), Top: int(r.Top)}
+		}
+		shown = core.ShownPage(windowTitle(hwnd), frameBounds(hwnd).Y, pages)
+	}
+	for i, d := range docs {
+		if i != shown {
+			release(d)
+		}
+	}
+	return docs[shown]
+}
+
+// documents collects the Document elements under el (AddRef'd), not looking
+// inside them: those are frames of the page.
+func (u *uiaWeb) documents(el uintptr, depth int, budget *int, docs []uintptr) []uintptr {
+	if depth > 40 || *budget <= 0 {
+		return docs
+	}
 	*budget--
-	var hit uintptr
 	u.children(el, func(c uintptr) bool {
 		var ct int32
 		vcall(c, elCurrentControlType, uintptr(unsafe.Pointer(&ct)))
 		if ct == ctDocument {
 			vcall(c, 1) // AddRef: children() releases c
-			hit = c
-			return false
+			docs = append(docs, c)
+		} else {
+			docs = u.documents(c, depth+1, budget, docs)
 		}
-		hit = u.findDocument(c, depth+1, budget)
-		return hit == 0
+		return true
 	})
-	return hit
+	return docs
 }
 
 type webWalk struct {
@@ -162,6 +188,7 @@ type webWalk struct {
 	act, action        int
 	role, label        string
 	rc                 int     // 1 not reached, 0 done, -1 failed, 2 stale, 3 focus did not land
+	err                error   // why, when rc is -1
 	held               uintptr // the focused target (AddRef'd), for WebFocus
 	value              string  // for WebSetValue
 }
@@ -188,51 +215,33 @@ func (u *uiaWeb) perform(el uintptr, n core.WebNode, w *webWalk) int {
 	if n.Role != w.role || n.WebLabel() != w.label {
 		return 2
 	}
-	if w.action == core.WebFocus {
-		// Focus, then prove it; never an Invoke instead (a press is not focus).
-		if failed(vcall(el, elSetFocus)) {
+	switch w.action {
+	case core.WebFocus:
+		// Focus, then prove it; never a press instead.
+		if w.err = legacyFocus(el); w.err != nil {
 			return 3
 		}
-		for k := 0; k < 10; k++ {
-			var f uintptr
-			if hr := vcall(u.uia, uiaGetFocusedElement, uintptr(unsafe.Pointer(&f))); !failed(hr) && f != 0 {
-				var same int32
-				vcall(u.uia, uiaCompareElements, el, f, uintptr(unsafe.Pointer(&same)))
-				release(f)
-				if same != 0 {
-					vcall(el, 1) // AddRef: held past the walk
-					w.held = el
-					return 0
-				}
+		for end := time.Now().Add(focusLandsWithin); time.Now().Before(end); time.Sleep(30 * time.Millisecond) {
+			if hasKeyboardFocus(el) {
+				vcall(el, 1) // AddRef: held past the walk
+				w.held = el
+				return 0
 			}
-			time.Sleep(30 * time.Millisecond)
 		}
 		return 3
-	}
-	if w.action == webSetValue {
-		// The field's value through UIA ValuePattern: no focus, no keys.
-		vp := pattern(el, valuePatternID)
-		if vp == 0 {
-			return -1
+	case webSetValue:
+		if u.takesOnlyKeys(el) {
+			w.err = core.ErrWebValueIgnored
+		} else {
+			w.err = legacySet(el, w.value)
 		}
-		b := bstr(w.value)
-		hr := vcall(vp, valueSetValue, b)
-		freeBSTR(b)
-		release(vp)
-		if failed(hr) {
-			return -1
-		}
-		return 0
+	default:
+		w.err = legacyPress(el)
 	}
-	var pat uintptr
-	if hr := vcall(el, elGetCurPattern, invokePatternID, uintptr(unsafe.Pointer(&pat))); !failed(hr) && pat != 0 {
-		hr := vcall(pat, invokeInvoke)
-		release(pat)
-		if !failed(hr) {
-			return 0
-		}
+	if w.err != nil {
+		return -1
 	}
-	return -1
+	return 0
 }
 
 func (a *Adapter) webWalk(win core.Window, w *webWalk) error {
@@ -257,9 +266,8 @@ func (a *Adapter) webWalkThen(win core.Window, w *webWalk, then func(u *uiaWeb))
 		defer procCoUninitialize.Call()
 	}
 	u := &uiaWeb{}
-	if hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidCUIAutomation)), 0, 1|4,
-		uintptr(unsafe.Pointer(&iidIUIAutomation)), uintptr(unsafe.Pointer(&u.uia))); failed(hr) || u.uia == 0 {
-		return hrErr("CoCreateInstance(CUIAutomation)", hr)
+	if u.uia, err = newQuietUIA(); err != nil {
+		return err
 	}
 	defer release(u.uia)
 	var root uintptr
@@ -271,11 +279,11 @@ func (a *Adapter) webWalkThen(win core.Window, w *webWalk, then func(u *uiaWeb))
 		return hrErr("ControlViewWalker", hr)
 	}
 	defer release(u.walker)
+	wakePage(hwnd)
 	// Chromium fills its tree in after the first UIA query: poll up to ~1.5s
 	// for a document with content.
 	for i := 0; ; i++ {
-		budget := 4000
-		doc := u.findDocument(root, 0, &budget)
+		doc := u.shownDocument(root, hwnd)
 		if doc != 0 {
 			w.nodes = w.nodes[:0]
 			u.walk(doc, 0, w)
@@ -300,8 +308,8 @@ func (a *Adapter) WebTree(w core.Window, maxNodes, maxDepth int) ([]core.WebNode
 	return ww.nodes, w.ID, err
 }
 
-// WebAct focuses (SetFocus) or presses (Invoke) the node at preorder index,
-// only when it still has role and label.
+// WebAct focuses or presses the node at preorder index, only when it still
+// has role and label.
 func (a *Adapter) WebAct(w core.Window, maxNodes, maxDepth, index, action int, role, label string) error {
 	ww := &webWalk{maxNodes: maxNodes, maxDepth: maxDepth, act: index, action: action, role: role, label: label, rc: 1}
 	if err := a.webWalk(w, ww); err != nil {
@@ -315,16 +323,17 @@ func (a *Adapter) WebAct(w core.Window, maxNodes, maxDepth, index, action int, r
 	case 3:
 		return core.ErrWebFocus
 	}
-	return errors.New("the element has no Invoke pattern")
+	return ww.err
 }
 
 // webSetValue is a Windows-only web action: set a field's value.
 const webSetValue = 100
 
 // WebSetValue sets the value of the field at preorder index (if it still
-// has role and label) through UIA ValuePattern.SetValue. The browser's
-// window is not activated and no key is sent; Chromium updates the DOM
-// value and fires the input event.
+// has role and label) through LegacyIAccessible.SetValue. The
+// browser's window is not activated and no key is sent; Chromium updates the
+// DOM value and fires the input event. core.ErrWebValueIgnored: the field is
+// a rich editor, which takes keys only.
 func (a *Adapter) WebSetValue(w core.Window, maxNodes, maxDepth, index int, role, label, value string) error {
 	ww := &webWalk{maxNodes: maxNodes, maxDepth: maxDepth, act: index, action: webSetValue, role: role, label: label, value: value, rc: 1}
 	if err := a.webWalk(w, ww); err != nil {
@@ -336,7 +345,7 @@ func (a *Adapter) WebSetValue(w core.Window, maxNodes, maxDepth, index int, role
 	case 1, 2:
 		return core.ErrWebStale
 	}
-	return errors.New("the field takes no value through UI Automation (no ValuePattern)")
+	return ww.err
 }
 
 // FrontmostPID is the process that owns the foreground window.
@@ -354,9 +363,10 @@ func (a *Adapter) FrontmostPID() (int, error) {
 }
 
 type winTarget struct {
-	reqs chan chan bool
-	done chan struct{}
-	once sync.Once
+	reqs    chan chan bool
+	done    chan struct{}
+	stopped chan struct{} // closed once the element and the window are let go
+	once    sync.Once
 }
 
 func (t *winTarget) StillFocused() (bool, error) {
@@ -369,16 +379,32 @@ func (t *winTarget) StillFocused() (bool, error) {
 	}
 }
 
-func (t *winTarget) Release() { t.once.Do(func() { close(t.done) }) }
+func (t *winTarget) Release() {
+	t.once.Do(func() { close(t.done) })
+	<-t.stopped
+}
 
-// WebFocus focuses the node at index, proves it has focus (CompareElements
-// with GetFocusedElement) and keeps it on its COM thread, so later checks
-// compare against the very same element.
+// WebFocus gives the node at index the page's keyboard focus and keeps it on
+// its COM thread, so later checks ask the very same element. The browser's
+// window is told it is active (see webquiet.go) until Release; the
+// foreground window does not change.
 func (a *Adapter) WebFocus(win core.Window, maxNodes, maxDepth, index int, role, label string) (core.WebTarget, error) {
+	top, err := parseHwnd(win.ID)
+	if err != nil {
+		return nil, err
+	}
+	back := func() {}
+	if isChromium(top) {
+		if back, err = pretendActive(top); err != nil {
+			return nil, err
+		}
+	}
 	ww := &webWalk{maxNodes: maxNodes, maxDepth: maxDepth, act: index, action: core.WebFocus, role: role, label: label, rc: 1}
-	t := &winTarget{reqs: make(chan chan bool), done: make(chan struct{})}
+	t := &winTarget{reqs: make(chan chan bool), done: make(chan struct{}), stopped: make(chan struct{})}
 	ready := make(chan error, 1)
 	go func() {
+		defer close(t.stopped)
+		defer back()
 		err := a.webWalkThen(win, ww, func(u *uiaWeb) {
 			if ww.rc != 0 || ww.held == 0 {
 				return
@@ -388,15 +414,7 @@ func (a *Adapter) WebFocus(win core.Window, maxNodes, maxDepth, index int, role,
 			for {
 				select {
 				case r := <-t.reqs:
-					same := false
-					var f uintptr
-					if hr := vcall(u.uia, uiaGetFocusedElement, uintptr(unsafe.Pointer(&f))); !failed(hr) && f != 0 {
-						var s int32
-						vcall(u.uia, uiaCompareElements, ww.held, f, uintptr(unsafe.Pointer(&s)))
-						release(f)
-						same = s != 0
-					}
-					r <- same
+					r <- hasKeyboardFocus(ww.held)
 				case <-t.done:
 					return
 				}
@@ -415,11 +433,20 @@ func (a *Adapter) WebFocus(win core.Window, maxNodes, maxDepth, index int, role,
 		}
 	}()
 	if err := <-ready; err != nil {
+		<-t.stopped // the window is told it is inactive again
 		return nil, err
 	}
 	return t, nil
 }
 
-// WebPrepare: UI Automation needs nothing turned on; Chromium builds its
-// tree when asked, which webWalk waits for.
-func (a *Adapter) WebPrepare(core.Window) (func(), error) { return func() {}, nil }
+// WebPrepare wakes the page of a completely covered Chromium window;
+// restore lets it sleep again. UI Automation itself needs nothing turned on:
+// Chromium builds its tree when asked, which webWalk waits for.
+func (a *Adapter) WebPrepare(w core.Window) (func(), error) {
+	top, err := parseHwnd(w.ID)
+	if err != nil {
+		return func() {}, nil // the read reports it
+	}
+	wakePage(top)
+	return func() { sleepPage(top) }, nil
+}
