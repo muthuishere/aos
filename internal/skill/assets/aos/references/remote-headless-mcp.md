@@ -45,6 +45,20 @@ the other agent needs. Blocking commands (`watch`, `remote share`, `serve`)
 are never tools. To keep it running across reboots:
 `aos service create mcp --autostart --now -- aos serve mcp`.
 
+To expose `aos serve mcp` remotely without opening inbound ports, pair with
+Deemwar MCP Store (outbound HTTPS relay, ADR 0007):
+
+```bash
+aos serve deemwar pair 'deemwar-mcp://pair?code=ABCD1234&name=my-mac'
+aos serve deemwar status               # show paired state and public MCP URL (--json)
+aos serve mcp --via=deemwar --groups=battery,window,exec
+aos serve deemwar unpair               # clear stored credentials on this machine
+```
+
+`--pair=<uri-or-code>` on `aos serve mcp --via=deemwar` pairs and starts in one
+command. Device credentials are stored in macOS Keychain, Windows Credential
+Manager, or a `0600` file in the AOS config directory on Linux.
+
 ## adapters: add your own commands
 
 ```bash
