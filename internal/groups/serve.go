@@ -20,6 +20,8 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/muthuishere/aos/internal/cli"
+	"github.com/muthuishere/aos/internal/relay"
+	"github.com/muthuishere/aos/internal/skill"
 	toolnexus "github.com/muthuishere/toolnexus/golang"
 )
 
@@ -35,12 +37,13 @@ func init() {
 			&cli.Command{
 				Group: "serve", Name: "mcp",
 				Summary: "Serve every command as an MCP tool over streamable HTTP",
-				Args:    "[--addr=<host:port> | --socket=<path>] [--token=<k>] [--groups=<a,b>] [--gui=on|off|auto] [--quiet]",
+				Args:    "[--addr=<host:port> | --socket=<path>] [--token=<k>] [--groups=<a,b>] [--gui=on|off|auto] [--via=deemwar] [--pair=<uri-or-code>] [--quiet]",
 				Examples: []string{
 					"aos serve mcp",
 					"aos serve mcp --socket=~/.aos/serve.sock   # the host end of an SSH RemoteForward",
 					"aos serve mcp --addr=127.0.0.1:9000 --groups=window,capture,exec",
 					"aos serve mcp --gui=off   # screenless tools only",
+					"aos serve mcp --via=deemwar --groups=battery,window,exec",
 				},
 				Run: runServeMCP,
 			},
@@ -50,6 +53,29 @@ func init() {
 				Args:     "[--groups=<a,b>]",
 				Examples: []string{"aos serve tools --groups=window"},
 				Run:      runServeTools,
+			},
+			&cli.Command{
+				Group: "serve", Name: "deemwar pair",
+				Summary: "Pair this machine with Deemwar MCP Store for outbound relay access",
+				Args:    "<pair-uri-or-code> [--api=<url>] [--name=<name>] [--device=<hostname>]",
+				Examples: []string{
+					"aos serve deemwar pair 'deemwar-mcp://pair?code=ABCD1234&name=my-mac'",
+					"aos serve deemwar pair ABCD1234 --name=my-mac",
+				},
+				Run: runServeDeemwarPair,
+			},
+			&cli.Command{
+				Group: "serve", Name: "deemwar status",
+				Summary:  "Show Deemwar MCP Store pairing status and public MCP URL",
+				Args:     "[--json]",
+				Examples: []string{"aos serve deemwar status", "aos serve deemwar status --json"},
+				Run:      runServeDeemwarStatus,
+			},
+			&cli.Command{
+				Group: "serve", Name: "deemwar unpair",
+				Summary:  "Clear stored Deemwar MCP Store credentials on this machine",
+				Examples: []string{"aos serve deemwar unpair"},
+				Run:      runServeDeemwarUnpair,
 			},
 		)
 	})
@@ -256,16 +282,20 @@ func runServeTools(c *cli.Ctx, args []string) error {
 }
 
 func runServeMCP(c *cli.Ctx, args []string) error {
-	set, err := parseArgs(args, "addr", "groups", "gui", "token", "socket")
+	set, err := parseArgs(args, "addr", "groups", "gui", "token", "socket", "via", "pair", "api", "name", "device")
 	if err != nil {
 		return err
 	}
-	if err := set.Reject("addr", "groups", "gui", "quiet", "token", "socket"); err != nil {
+	if err := set.Reject("addr", "groups", "gui", "quiet", "token", "socket", "via", "pair", "api", "name", "device"); err != nil {
 		return err
 	}
+	via := strings.ToLower(strings.TrimSpace(set.String("via", "")))
+	if via != "" && via != "deemwar" {
+		return fmt.Errorf("unsupported --via provider %q (supported: deemwar)", via)
+	}
 	if socket := set.String("socket", ""); socket != "" {
-		if set.Has("addr") || set.Has("token") {
-			return fmt.Errorf("--socket is gated by the socket file's permissions; it takes no --addr or --token")
+		if set.Has("addr") || set.Has("token") || via != "" {
+			return fmt.Errorf("--socket is gated by the socket file's permissions; it takes no --addr, --token, or --via")
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
@@ -281,13 +311,50 @@ func runServeMCP(c *cli.Ctx, args []string) error {
 	}
 
 	addr := set.String("addr", defaultServeAddr)
-	tools := buildTools(c, groupFilter(set), gui)
+	only := groupFilter(set)
+	tools := buildTools(c, only, gui)
 	if len(tools) == 0 {
 		return fmt.Errorf("no commands matched --groups")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+
+	var deemwarProvider *relay.DeemwarProvider
+	var pairedCfg *relay.Config
+	if via == "deemwar" {
+		store := relay.DefaultStore(c.Env)
+		if pairRaw := set.String("pair", ""); pairRaw != "" {
+			pair, err := relay.ParsePairURI(pairRaw, set.String("api", ""), set.String("name", ""))
+			if err != nil {
+				return err
+			}
+			pairedCfg, err = relay.Exchange(ctx, nil, store, pair, set.String("device", ""), c.Version)
+			if err != nil {
+				return err
+			}
+		} else {
+			pairedCfg, err = store.Load()
+			if err != nil {
+				return fmt.Errorf("%w — run `aos serve deemwar pair <code>` first or pass --pair=<code>", err)
+			}
+		}
+		deemwarProvider = &relay.DeemwarProvider{
+			Store:      store,
+			Device:     set.String("device", ""),
+			AppVersion: c.Version,
+			OnEvent: func(ev relay.StatusEvent) {
+				if set.Has("quiet") {
+					return
+				}
+				if ev.Message != "" {
+					c.Warnf("relay %-12s %s\n", ev.State, ev.Message)
+				} else {
+					c.Warnf("relay %-12s %s\n", ev.State, ev.URL)
+				}
+			},
+		}
+	}
 
 	// Builtins are toolnexus's own shell/file tools; aos already exposes
 	// its own, so leaving them on would offer an agent two ways to do one thing.
@@ -336,11 +403,145 @@ func runServeMCP(c *cli.Ctx, args []string) error {
 	if !cli.HasDisplay(c.Env, c.GOOS) && gui != guiOn {
 		c.Printf("gui             excluded — no display on this machine\n")
 	}
+	if deemwarProvider != nil && pairedCfg != nil {
+		c.Printf("relay           deemwar (%s)\n", pairedCfg.URL)
+	}
 	c.Printf("connect         claude mcp add --transport http aos http://%s/mcp \\\n", gate.Addr().String())
 	c.Printf("                  --header \"Authorization: Bearer %s\"\n", token)
 
+	if deemwarProvider != nil {
+		var groupsList []string
+		for g := range only {
+			groupsList = append(groupsList, g)
+		}
+		endpoint := relay.Endpoint{
+			URL:       "http://" + gate.Addr().String() + "/mcp",
+			Token:     token,
+			Groups:    groupsList,
+			ToolCount: len(tools),
+			SkillURI:  "skill://aos/SKILL.md",
+			SkillText: skill.SkillMD(),
+		}
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- deemwarProvider.Run(ctx, endpoint)
+		}()
+		select {
+		case <-ctx.Done():
+			c.Warnf("\nstopping\n")
+			return nil
+		case rerr := <-errCh:
+			if rerr != nil && ctx.Err() == nil {
+				return rerr
+			}
+			return nil
+		}
+	}
+
 	<-ctx.Done()
 	c.Warnf("\nstopping\n")
+	return nil
+}
+
+func runServeDeemwarPair(c *cli.Ctx, args []string) error {
+	set, err := parseArgs(args, "api", "name", "device")
+	if err != nil {
+		return err
+	}
+	if err := set.Reject("api", "name", "device", "json"); err != nil {
+		return err
+	}
+	if len(set.Rest) != 1 {
+		return fmt.Errorf("usage: aos serve deemwar pair <pair-uri-or-code> [--api=<url>] [--name=<name>] [--device=<hostname>]")
+	}
+	pair, err := relay.ParsePairURI(set.Rest[0], set.String("api", ""), set.String("name", ""))
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cfg, err := relay.Exchange(ctx, nil, relay.DefaultStore(c.Env), pair, set.String("device", ""), c.Version)
+	if err != nil {
+		return err
+	}
+	if set.Has("json") {
+		enc := json.NewEncoder(c.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(map[string]any{
+			"paired":     true,
+			"url":        cfg.URL,
+			"tenant":     cfg.Tenant,
+			"name":       cfg.Name,
+			"device":     cfg.Device,
+			"api":        cfg.API,
+			"expires_at": cfg.ExpiresAt,
+		})
+	}
+	c.Printf("paired          yes\n")
+	c.Printf("url             %s\n", cfg.URL)
+	if cfg.Tenant != "" {
+		c.Printf("tenant          %s\n", cfg.Tenant)
+	}
+	c.Printf("name            %s\n", cfg.Name)
+	c.Printf("next            aos serve mcp --via=deemwar\n")
+	return nil
+}
+
+func runServeDeemwarStatus(c *cli.Ctx, args []string) error {
+	set, err := parseArgs(args)
+	if err != nil {
+		return err
+	}
+	if err := set.Reject("json"); err != nil {
+		return err
+	}
+	cfg, err := relay.DefaultStore(c.Env).Load()
+	if err != nil {
+		if set.Has("json") {
+			enc := json.NewEncoder(c.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(map[string]any{"paired": false})
+		}
+		c.Printf("paired          no\n")
+		return nil
+	}
+	if set.Has("json") {
+		enc := json.NewEncoder(c.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(map[string]any{
+			"paired":     true,
+			"url":        cfg.URL,
+			"tenant":     cfg.Tenant,
+			"name":       cfg.Name,
+			"device":     cfg.Device,
+			"api":        cfg.API,
+			"expires_at": cfg.ExpiresAt,
+		})
+	}
+	c.Printf("paired          yes\n")
+	c.Printf("url             %s\n", cfg.URL)
+	if cfg.Tenant != "" {
+		c.Printf("tenant          %s\n", cfg.Tenant)
+	}
+	c.Printf("name            %s\n", cfg.Name)
+	if cfg.ExpiresAt != "" {
+		c.Printf("expires_at      %s\n", cfg.ExpiresAt)
+	}
+	return nil
+}
+
+func runServeDeemwarUnpair(c *cli.Ctx, args []string) error {
+	set, err := parseArgs(args)
+	if err != nil {
+		return err
+	}
+	if err := set.Reject(); err != nil {
+		return err
+	}
+	if err := relay.DefaultStore(c.Env).Clear(); err != nil {
+		return err
+	}
+	c.Printf("unpaired        yes (local credentials cleared)\n")
 	return nil
 }
 
