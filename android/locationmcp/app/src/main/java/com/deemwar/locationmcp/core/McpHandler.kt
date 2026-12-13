@@ -20,7 +20,10 @@ class McpHandler(
     private val caps: CapabilityStore? = null,
     private val audit: AuditLog? = null,
     private val approval: ApprovalGate? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    private data class IdemEntry(val response: JSONObject, val expiresMs: Long)
+    private val idemCache = LinkedHashMap<String, IdemEntry>()
 
     fun handle(
         body: String,
@@ -41,14 +44,18 @@ class McpHandler(
                 val v = if (asked in SUPPORTED) asked else SUPPORTED.first()
                 ok(id, JSONObject()
                     .put("protocolVersion", v)
-                    .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", true)))
+                    .put("capabilities", JSONObject()
+                        .put("tools", JSONObject().put("listChanged", true))
+                        .put("resources", JSONObject().put("listChanged", false)))
                     .put("serverInfo", JSONObject().put("name", "agentic-mobile-os").put("version", version))
-                    .put("instructions", "Android Mobile Automation & Location MCP. Start with mobile_status or mobile_capabilities to see what is enabled on the phone, mobile_tool_detail for a tool's schema and how-to, and mobile_invoke (or direct tools/call) to execute."))
+                    .put("instructions", "Android Mobile Automation & Location MCP. Read skill://android/SKILL.md for usage rules, call mobile_status or mobile_capabilities to inspect enabled tools, and call tools directly."))
             }
             "ping" -> ok(id, JSONObject())
-            "tools/list" -> ok(id, JSONObject().put("tools", allTools(scopes)))
-            "tools/get" -> ok(id, toolGetResult(req.optJSONObject("params") ?: JSONObject(), scopes))
+            "tools/list" -> ok(id, JSONObject().put("tools", allTools(scopes, channel)))
+            "tools/get" -> ok(id, toolGetResult(req.optJSONObject("params") ?: JSONObject(), scopes, channel))
             "tools/call" -> call(id, req.optJSONObject("params"), scopes, caller, channel, voice)
+            "resources/list", "skills/list" -> if (phone != null) ok(id, JSONObject().put("resources", skillResources())) else error(id, -32601, "method not found: $method")
+            "resources/read", "skills/read" -> if (phone != null) readResource(id, req.optJSONObject("params")) else error(id, -32601, "method not found: $method")
             else -> error(id, -32601, "method not found: $method")
         }
     }
@@ -58,28 +65,71 @@ class McpHandler(
 
     private fun capEnabled(capId: String): Boolean = caps?.isEnabled(capId) ?: true
 
-    private fun allTools(scopes: Set<String>): JSONArray {
+    private fun isRelayed(channel: String): Boolean = channel == "relay" || channel == "voice"
+
+    private fun allTools(scopes: Set<String>, channel: String = "local"): JSONArray {
         val out = JSONArray()
+        val relayed = isRelayed(channel)
         val native = nativeTools()
         for (i in 0 until native.length()) {
             val t = native.getJSONObject(i)
             val name = t.getString("name")
-            if (isToolVisible(name, scopes)) out.put(t)
+            if (relayed && name == "mobile_invoke") continue // Spec 009: expose real read/write tools over relay
+            if (isToolVisible(name, scopes)) {
+                out.put(annotateTool(t, name))
+            }
         }
         val taken = HashSet<String>(allNativeNames)
         if (PairStore.AOS in scopes && capEnabled(CapabilityStore.AOS)) {
             upstream?.tools()?.let {
                 for (i in 0 until it.length()) {
-                    out.put(it.get(i))
-                    it.optJSONObject(i)?.optString("name")?.let { n -> taken.add(n) }
+                    val obj = it.optJSONObject(i)
+                    if (obj != null) {
+                        val n = obj.optString("name", "")
+                        if (n.isNotEmpty()) taken.add(n)
+                        out.put(if (phone != null) annotateTool(obj, n) else obj)
+                    } else {
+                        out.put(it.get(i))
+                    }
                 }
             }
         }
         if (PairStore.LOGIC in scopes && capEnabled(CapabilityStore.LOGIC)) {
-            out.put(hostStatusTool())
-            LogicTools.sanitize(logic?.tools(), taken).forEach { out.put(it) }
+            out.put(annotateTool(hostStatusTool(), "host_status"))
+            LogicTools.sanitize(logic?.tools(), taken).forEach { out.put(annotateTool(it, it.getString("name"))) }
         }
         return out
+    }
+
+    private fun annotateTool(src: JSONObject, name: String): JSONObject {
+        if (phone == null) return src
+        val copy = JSONObject(src.toString())
+        val ann = copy.optJSONObject("annotations") ?: JSONObject()
+        if (!ann.has("readOnlyHint")) ann.put("readOnlyHint", !isWriteTool(name))
+        copy.put("annotations", ann)
+        val meta = copy.optJSONObject("_meta") ?: JSONObject()
+        if (!meta.has("com.deemwar/skills")) meta.put("com.deemwar/skills", JSONArray().put(SKILL_URI))
+        copy.put("_meta", meta)
+        return copy
+    }
+
+    private fun skillResources(): JSONArray = JSONArray().put(
+        JSONObject()
+            .put("uri", SKILL_URI)
+            .put("name", "Agentic Mobile OS (Android)")
+            .put("description", "Usage guide, safety rules, background vs unlocked-screen limits, and compact UI automation workflow for this Android phone.")
+            .put("mimeType", "text/markdown"),
+    )
+
+    private fun readResource(id: Any, params: JSONObject?): JSONObject {
+        val uri = params?.optString("uri", "")?.trim() ?: ""
+        if (uri != SKILL_URI) return error(id, -32602, "unknown resource: $uri")
+        return ok(id, JSONObject().put("contents", JSONArray().put(
+            JSONObject()
+                .put("uri", SKILL_URI)
+                .put("mimeType", "text/markdown")
+                .put("text", ANDROID_SKILL_MD),
+        )))
     }
 
     private fun isToolVisible(name: String, scopes: Set<String>): Boolean {
@@ -163,20 +213,34 @@ class McpHandler(
             audit?.record(name, cap, caller, channel, outcome, System.currentTimeMillis() - started, detail)
         }
 
+        // Spec 007: honor _meta["com.deemwar/idempotencyKey"] (or params.idempotency_key) to prevent duplicate execution on retries
+        val idemKey = params?.optJSONObject("_meta")?.optString("com.deemwar/idempotencyKey", "")?.ifBlank { null }
+            ?: params?.optString("idempotency_key", "")?.ifBlank { null }
+        if (idemKey != null) {
+            lookupIdem(idemKey)?.let { cached ->
+                return JSONObject(cached.toString()).put("id", id)
+            }
+        }
+        fun remember(resp: JSONObject): JSONObject {
+            if (idemKey != null) storeIdem(idemKey, resp)
+            return resp
+        }
+
         // Progressive discovery & control meta-tools
         if (name in META_TOOLS) {
-            if (phone == null) return error(id, -32602, "unknown tool: $name")
+            if (phone == null) return notRunError(id, -32602, "unknown tool: $name")
             if (name == "mobile_invoke") {
+                if (isRelayed(channel)) return notRunError(id, -32602, "mobile_invoke is not exposed over relay; call the target tool directly")
                 val target = args.optString("name", "")
-                if (target.isBlank() || target == "mobile_invoke") return error(id, -32602, "mobile_invoke requires a valid tool name")
+                if (target.isBlank() || target == "mobile_invoke") return notRunError(id, -32602, "mobile_invoke requires a valid tool name")
                 val targetArgs = args.optJSONObject("arguments") ?: JSONObject()
                 return call(id, JSONObject().put("name", target).put("arguments", targetArgs), scopes, caller, channel, voice)
             }
             val res = when (name) {
                 "mobile_status" -> phoneStatusResult(scopes)
-                "mobile_capabilities" -> aosToolsResult(args, scopes)
-                "mobile_tool_detail" -> toolGetResult(args, scopes)
-                else -> return error(id, -32602, "unknown tool: $name")
+                "mobile_capabilities" -> aosToolsResult(args, scopes, channel)
+                "mobile_tool_detail" -> toolGetResult(args, scopes, channel)
+                else -> return notRunError(id, -32602, "unknown tool: $name")
             }
             log("meta", "ok")
             return wrap(id, res)
@@ -187,21 +251,21 @@ class McpHandler(
         // Emergency Pause All
         if (caps?.isPausedAll() == true) {
             log(resolvedCap, "paused")
-            return error(id, -32003, "all capabilities are paused on the phone (tap Resume on the phone)")
+            return notRunError(id, -32003, "all capabilities are paused on the phone (tap Resume on the phone)")
         }
 
         // Voice read-only guard
         if (voice && isWriteTool(name)) {
             log(resolvedCap, "voice_blocked")
-            return error(id, -32004, "read-only over voice: '$name' is not allowed during a voice call")
+            return notRunError(id, -32004, "read-only over voice: '$name' is not allowed during a voice call")
         }
 
         // Updatable WASM logic tools
         if (name.startsWith("logic_")) {
-            if (PairStore.LOGIC !in scopes) return error(id, -32602, "unknown tool: $name")
-            if (!capEnabled(CapabilityStore.LOGIC)) { log(CapabilityStore.LOGIC, "blocked"); return error(id, -32003, "capability 'logic' is turned off on the phone") }
-            val lg = logic ?: return error(id, -32002, "logic module is not available")
-            if (name !in LogicTools.sanitize(lg.tools(), allNativeNames).map { it.getString("name") }) return error(id, -32602, "unknown tool: $name")
+            if (PairStore.LOGIC !in scopes) return notRunError(id, -32602, "unknown tool: $name")
+            if (!capEnabled(CapabilityStore.LOGIC)) { log(CapabilityStore.LOGIC, "blocked"); return notRunError(id, -32003, "capability 'logic' is turned off on the phone") }
+            val lg = logic ?: return notRunError(id, -32002, "logic module is not available")
+            if (name !in LogicTools.sanitize(lg.tools(), allNativeNames).map { it.getString("name") }) return notRunError(id, -32602, "unknown tool: $name")
             caps?.recordUse(CapabilityStore.LOGIC)
             val r = lg.call(name, args) ?: run { log(CapabilityStore.LOGIC, "error", "no answer"); return error(id, -32002, "logic module did not answer") }
             val isErr = r.has("error")
@@ -209,41 +273,41 @@ class McpHandler(
             val res = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text))).put("isError", isErr)
             if (!isErr) r.optJSONObject("data")?.let { res.put("structuredContent", it) }
             log(CapabilityStore.LOGIC, if (isErr) "error" else "ok")
-            return ok(id, res)
+            return remember(ok(id, res))
         }
 
         // Forwarded AOS CLI tools
         if (name !in allNativeNames) {
-            if (PairStore.AOS !in scopes) return error(id, -32602, "unknown tool: $name")
+            if (PairStore.AOS !in scopes) return notRunError(id, -32602, "unknown tool: $name")
             val aosMode = caps?.mode(CapabilityStore.AOS) ?: CapabilityMode.AUTO
-            if (aosMode == CapabilityMode.OFF) { log(CapabilityStore.AOS, "blocked"); return error(id, -32003, "capability 'aos' is turned off on the phone") }
+            if (aosMode == CapabilityMode.OFF) { log(CapabilityStore.AOS, "blocked"); return notRunError(id, -32003, "capability 'aos' is turned off on the phone") }
             if (aosMode == CapabilityMode.ASK && isWriteTool(name)) {
                 val approved = approval?.requestApproval(name, CapabilityStore.AOS, caller, args.toString().take(80)) ?: false
-                if (!approved) { log(CapabilityStore.AOS, "denied"); return error(id, -32003, "action '$name' was denied or timed out on the phone") }
+                if (!approved) { log(CapabilityStore.AOS, "denied"); return notRunError(id, -32003, "action '$name' was denied or timed out on the phone") }
             }
-            val up = upstream ?: return error(id, -32002, "AOS is not available on this phone")
+            val up = upstream ?: return notRunError(id, -32002, "AOS is not available on this phone")
             caps?.recordUse(CapabilityStore.AOS)
             val r = up.call(params ?: JSONObject()) ?: run { log(CapabilityStore.AOS, "error", "no answer"); return error(id, -32002, "AOS did not answer") }
             log(CapabilityStore.AOS, "ok")
-            return JSONObject(r.toString()).put("id", id)
+            return remember(JSONObject(r.toString()).put("id", id))
         }
 
         // Native tools
-        val reqScope = scopeFor(name) ?: return error(id, -32602, "unknown tool: $name")
-        if (reqScope !in scopes) return error(id, -32001, "this pairing does not include $name; pair again with it allowed")
+        val reqScope = scopeFor(name) ?: return notRunError(id, -32602, "unknown tool: $name")
+        if (reqScope !in scopes) return notRunError(id, -32001, "this pairing does not include $name; pair again with it allowed")
         val capId = capFor(name)
         if (capId != null) {
             val mode = caps?.mode(capId) ?: CapabilityMode.AUTO
             if (mode == CapabilityMode.OFF) {
                 log(capId, "blocked")
-                return error(id, -32003, "capability '$capId' is turned off on the phone (enable it in the Capabilities screen)")
+                return notRunError(id, -32003, "capability '$capId' is turned off on the phone (enable it in the Capabilities screen)")
             }
             if (mode == CapabilityMode.ASK && isWriteTool(name)) {
                 val summary = summarizeArgs(name, args)
                 val approved = approval?.requestApproval(name, capId, caller, summary) ?: false
                 if (!approved) {
                     log(capId, "denied", summary)
-                    return error(id, -32003, "action '$name' was denied or timed out on the phone")
+                    return notRunError(id, -32003, "action '$name' was denied or timed out on the phone")
                 }
             }
             caps?.recordUse(capId)
@@ -251,18 +315,18 @@ class McpHandler(
 
         val result: JSONObject = when (name) {
             "location_stream_configure" -> {
-                val s = stream ?: return error(id, -32002, "location updates are not available")
+                val s = stream ?: return notRunError(id, -32002, "location updates are not available")
                 val url = args.optString("url", "")
-                UrlPolicy.check(url)?.let { return error(id, -32602, it) }
+                UrlPolicy.check(url)?.let { return notRunError(id, -32602, it) }
                 val iv = args.optInt("interval_seconds", 30)
-                if (iv !in StreamConfig.MIN_INTERVAL_S..StreamConfig.MAX_INTERVAL_S) return error(id, -32602, "interval_seconds must be ${StreamConfig.MIN_INTERVAL_S}..${StreamConfig.MAX_INTERVAL_S}")
+                if (iv !in StreamConfig.MIN_INTERVAL_S..StreamConfig.MAX_INTERVAL_S) return notRunError(id, -32602, "interval_seconds must be ${StreamConfig.MIN_INTERVAL_S}..${StreamConfig.MAX_INTERVAL_S}")
                 val dist = args.optDouble("min_distance_m", 0.0).toFloat()
-                if (dist < 0f || dist > 100_000f) return error(id, -32602, "min_distance_m must be 0..100000")
+                if (dist < 0f || dist > 100_000f) return notRunError(id, -32602, "min_distance_m must be 0..100000")
                 s.configure(StreamConfig(url, args.optString("bearer_token", "").ifBlank { null }, iv, dist))
             }
-            "host_status" -> (info ?: return error(id, -32002, "host status is not available")).status()
-            "location_stream_status" -> (stream ?: return error(id, -32002, "location updates are not available")).status()
-            "location_stream_stop" -> (stream ?: return error(id, -32002, "location updates are not available")).stop()
+            "host_status" -> (info ?: return notRunError(id, -32002, "host status is not available")).status()
+            "location_stream_status" -> (stream ?: return notRunError(id, -32002, "location updates are not available")).status()
+            "location_stream_stop" -> (stream ?: return notRunError(id, -32002, "location updates are not available")).stop()
             "get_location" -> {
                 val maxAge = args.optLong("max_age_seconds", 30).coerceIn(0, 600) * 1000
                 val timeout = args.optLong("timeout_seconds", 15).coerceIn(1, 60) * 1000
@@ -270,13 +334,13 @@ class McpHandler(
             }
             "location_status" -> loc.status()
             else -> {
-                val p = phone ?: return error(id, -32002, "phone automation is not available")
-                dispatchPhone(p, name, args) ?: return error(id, -32602, "unknown tool: $name")
+                val p = phone ?: return notRunError(id, -32002, "phone automation is not available")
+                dispatchPhone(p, name, args) ?: return notRunError(id, -32602, "unknown tool: $name")
             }
         }
         val isErr = result.has("ok") && !result.optBoolean("ok", true)
         log(resolvedCap, if (isErr) "error" else "ok", if (isErr) result.optString("error", "") else "")
-        return wrap(id, result, isErr)
+        return remember(wrap(id, result, isErr))
     }
 
     private fun summarizeArgs(name: String, args: JSONObject): String = when (name) {
@@ -346,10 +410,10 @@ class McpHandler(
         return out
     }
 
-    private fun aosToolsResult(args: JSONObject, scopes: Set<String>): JSONObject {
+    private fun aosToolsResult(args: JSONObject, scopes: Set<String>, channel: String = "local"): JSONObject {
         val groupFilter = args.optString("group", "").trim().lowercase()
         val query = args.optString("query", "").trim().lowercase()
-        val all = allTools(scopes)
+        val all = allTools(scopes, channel)
         val groups = LinkedHashMap<String, JSONArray>()
         var total = 0
         for (i in 0 until all.length()) {
@@ -360,7 +424,7 @@ class McpHandler(
             if (groupFilter.isNotEmpty() && grp != groupFilter) continue
             if (query.isNotEmpty() && !name.lowercase().contains(query) && !desc.lowercase().contains(query)) continue
             val arr = groups.getOrPut(grp) { JSONArray() }
-            arr.put(JSONObject().put("name", name).put("summary", desc.take(120)))
+            arr.put(JSONObject().put("name", name).put("read_only", !isWriteTool(name)).put("summary", desc.take(120)))
             total++
         }
         val groupObj = JSONObject()
@@ -369,13 +433,13 @@ class McpHandler(
             .put("total", total)
             .put("paused_all", caps?.isPausedAll() ?: false)
             .put("groups", groupObj)
-            .put("hint", "Call mobile_tool_detail with {name} for full inputSchema and usage, then mobile_invoke with {name, arguments}.")
+            .put("hint", if (isRelayed(channel)) "Call mobile_tool_detail with {name} for full inputSchema, then call the tool directly." else "Call mobile_tool_detail with {name} for full inputSchema and usage, then mobile_invoke with {name, arguments}.")
     }
 
-    private fun toolGetResult(args: JSONObject, scopes: Set<String>): JSONObject {
+    private fun toolGetResult(args: JSONObject, scopes: Set<String>, channel: String = "local"): JSONObject {
         val wanted = args.optString("name", "").trim()
         if (wanted.isEmpty()) return JSONObject().put("ok", false).put("error", "name is required")
-        val all = allTools(scopes)
+        val all = allTools(scopes, channel)
         for (i in 0 until all.length()) {
             val t = all.getJSONObject(i)
             if (t.getString("name") == wanted) {
@@ -535,11 +599,60 @@ class McpHandler(
         return JSONObject().put("name", name).put("description", desc).put("inputSchema", schema)
     }
 
+    private fun lookupIdem(key: String): JSONObject? = synchronized(idemCache) {
+        val now = clock()
+        val entry = idemCache[key] ?: return null
+        if (entry.expiresMs < now) {
+            idemCache.remove(key)
+            return null
+        }
+        entry.response
+    }
+
+    private fun storeIdem(key: String, response: JSONObject) = synchronized(idemCache) {
+        val now = clock()
+        val it = idemCache.entries.iterator()
+        while (it.hasNext()) {
+            if (it.next().value.expiresMs < now) it.remove()
+        }
+        while (idemCache.size >= MAX_IDEM_ENTRIES) {
+            val firstKey = idemCache.keys.firstOrNull() ?: break
+            idemCache.remove(firstKey)
+        }
+        idemCache[key] = IdemEntry(JSONObject(response.toString()), now + IDEM_TTL_MS)
+    }
+
     private fun ok(id: Any, r: JSONObject) = JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", r)
     private fun error(id: Any?, code: Int, msg: String) = JSONObject().put("jsonrpc", "2.0")
         .put("id", id ?: JSONObject.NULL).put("error", JSONObject().put("code", code).put("message", msg))
+    private fun notRunError(id: Any?, code: Int, msg: String) = JSONObject().put("jsonrpc", "2.0")
+        .put("id", id ?: JSONObject.NULL)
+        .put("error", JSONObject().put("code", code).put("message", msg).put("data", JSONObject().put("notRun", true)))
 
     companion object {
+        const val SKILL_URI = "skill://android/SKILL.md"
+        private const val MAX_IDEM_ENTRIES = 256
+        private const val IDEM_TTL_MS = 15 * 60 * 1000L
+        private val ANDROID_SKILL_MD = """
+            # Agentic Mobile OS (Android)
+
+            On-device Android MCP server gated by the phone's Capabilities screen (`OFF` / `Ask` / `Auto`) and Emergency Pause.
+
+            ## Background vs Unlocked Screen
+            - **Works with screen off & PIN-locked:** `mobile_status`, `mobile_capabilities`, `get_location`, `location_status`, `brightness_get`, `brightness_set` (with Modify System Settings), `bluetooth_status`, `device_status`, `notifications_list`, `notifications_recent`, `sms_list`, `sms_send`, `contacts_search`, `contacts_list`, `calls_list`, `call_dial`, and AOS CLI tools.
+            - **Requires unlocked screen:** `screen_tree`, `screen_capture`, `ui_*`, `bluetooth_set`, `app_close`, `app_restart`. Tools honestly return `reason: "device_locked"` when locked.
+
+            ## UI Automation Workflow
+            1. Call `screen_tree` (default `compact: true`) to get interactive elements with short refs (`e1`, `e2`, ...).
+            2. Click via `ui_click_ref({ref: "e4"})` or `ui_click_text({text: "...", exact: true})`.
+            3. Type via `ui_type({text: "...", submit: true})`.
+
+            ## Safety, Retries & Voice
+            - Capabilities in **Ask** mode pop a native Approve/Deny notification on the phone (30s timeout).
+            - Over voice (`voice: true`), all write tools are blocked (`-32004`).
+            - Every pre-run refusal includes `data: {notRun: true}` so callers know the action did not execute.
+            - Pass `_meta["com.deemwar/idempotencyKey"]` on write calls so retries never double-execute.
+        """.trimIndent()
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         val META_TOOLS = setOf("mobile_status", "mobile_capabilities", "mobile_tool_detail", "mobile_invoke")
         val READ_ONLY_NATIVE_TOOLS = setOf(

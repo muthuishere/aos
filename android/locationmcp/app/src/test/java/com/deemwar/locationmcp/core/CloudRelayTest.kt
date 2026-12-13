@@ -380,4 +380,60 @@ class CloudRelayTest {
             srv.join(1000)
         }
     }
+
+    @Test fun p1_145_paused_client_never_sends_sharing_true_in_hello() {
+        val ss = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        val base = "http://127.0.0.1:${ss.localPort}"
+        val stop = AtomicBoolean(false)
+        val sawHello = CountDownLatch(1)
+        val helloObj = AtomicReference<JSONObject>()
+
+        val srv = Thread {
+            while (!stop.get()) {
+                val sock = try { ss.accept() } catch (_: Exception) { break }
+                Thread {
+                    sock.use { s ->
+                        val inp = s.getInputStream()
+                        val head = StringBuilder()
+                        while (!head.endsWith("\r\n\r\n")) { val b = inp.read(); if (b < 0) return@use; head.append(b.toChar()) }
+                        val path = (head.lineSequence().firstOrNull() ?: return@use).split(' ').getOrElse(1) { "" }
+                        val len = Regex("(?i)content-length:\\s*(\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
+                        val reqBody = if (len > 0) String(inp.readNBytes(len), Charsets.UTF_8) else ""
+                        val (code, respBody) = when {
+                            path.startsWith("/v1/relayed-mcp/device/session") -> {
+                                helloObj.set(JSONObject(reqBody))
+                                sawHello.countDown()
+                                200 to JSONObject().put("session_id", "sess-paused").toString()
+                            }
+                            else -> { Thread.sleep(150); 200 to "{\"type\":\"ping\"}\n" }
+                        }
+                        val bytes = respBody.toByteArray(Charsets.UTF_8)
+                        s.getOutputStream().write(("HTTP/1.1 $code OK\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n").toByteArray() + bytes)
+                    }
+                }.apply { isDaemon = true; start() }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val store = RelayStore(MemoryKV())
+            store.save(RelayConfig(base, "dmrm_p", "dmrr_p", "2099-01-01T00:00:00Z", "muthu", "aos", "https://muthu--aos.deemwar.com/mcp", "$base/v1/relayed-mcp/device", "$base/v1/relayed-mcp/device/token/refresh"))
+            val client = RelayClient(
+                store = store,
+                deviceName = "redmi-15",
+                appVersion = "0.4.1",
+                capabilitiesProvider = { JSONObject() },
+                scopesProvider = { listOf(PairStore.SCOPE) },
+                mcpInvoker = { _, _, _, _, _ -> JSONObject() },
+                pausedProvider = { true },
+            )
+            client.start()
+            assertTrue(sawHello.await(3, TimeUnit.SECONDS))
+            client.stop()
+            assertEquals(false, helloObj.get().getBoolean("sharing"))
+        } finally {
+            stop.set(true)
+            ss.close()
+            srv.join(1000)
+        }
+    }
 }

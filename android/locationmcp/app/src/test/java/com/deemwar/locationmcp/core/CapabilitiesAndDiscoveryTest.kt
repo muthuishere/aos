@@ -265,4 +265,49 @@ class CapabilitiesAndDiscoveryTest {
         }
         assertEquals(listOf("batch", "headless_run", "trash_empty", "update", "mystery_tool"), askedTools)
     }
+
+    @Test fun p1_145_spec_007_009_notRun_idempotency_relay_tools_and_skill_resource() {
+        val caps = CapabilityStore(MemoryKV())
+        caps.setMode(CapabilityStore.SMS, CapabilityMode.AUTO)
+        val phone = FakePhone()
+        val h = McpHandler(loc, "0.4.1", phone = phone, caps = caps)
+
+        // 1. notRun:true on pre-run refusals (voice, unknown, paused, off)
+        val voiceRefusal = h.handle(rpc("tools/call", """{"name":"sms_send","arguments":{"to":"+911","body":"hi"}}"""), allScopes(), channel = "voice", voice = true)!!
+        assertTrue(voiceRefusal.getJSONObject("error").getJSONObject("data").getBoolean("notRun"))
+        val unknownRefusal = h.handle(rpc("tools/call", """{"name":"no_such_tool"}"""), allScopes(), channel = "relay")!!
+        assertTrue(unknownRefusal.getJSONObject("error").getJSONObject("data").getBoolean("notRun"))
+        caps.setPausedAll(true)
+        val pausedRefusal = h.handle(rpc("tools/call", """{"name":"get_location"}"""), allScopes(), channel = "relay")!!
+        assertTrue(pausedRefusal.getJSONObject("error").getJSONObject("data").getBoolean("notRun"))
+        caps.setPausedAll(false)
+
+        // 2. _meta["com.deemwar/idempotencyKey"] deduplicates write execution
+        val call1 = h.handle(rpc("tools/call", """{"name":"sms_send","arguments":{"to":"+919","body":"once"},"_meta":{"com.deemwar/idempotencyKey":"idem-abc"}}""", id = 10), allScopes(), channel = "relay")!!
+        val call2 = h.handle(rpc("tools/call", """{"name":"sms_send","arguments":{"to":"+919","body":"once"},"_meta":{"com.deemwar/idempotencyKey":"idem-abc"}}""", id = 11), allScopes(), channel = "relay")!!
+        assertEquals(10, call1.getInt("id"))
+        assertEquals(11, call2.getInt("id"))
+        assertEquals(1, phone.calls.count { it == "sms:+919:once" })
+
+        // 3. Over relay: mobile_invoke omitted from tools/list and refused; real tools carry readOnlyHint + com.deemwar/skills
+        val relayTools = h.handle(rpc("tools/list"), allScopes(), channel = "relay")!!.getJSONObject("result").getJSONArray("tools")
+        val byName = (0 until relayTools.length()).associate { relayTools.getJSONObject(it).getString("name") to relayTools.getJSONObject(it) }
+        assertFalse("mobile_invoke must not be listed over relay", byName.containsKey("mobile_invoke"))
+        assertTrue(byName["brightness_get"]!!.getJSONObject("annotations").getBoolean("readOnlyHint"))
+        assertFalse(byName["sms_send"]!!.getJSONObject("annotations").getBoolean("readOnlyHint"))
+        assertEquals(McpHandler.SKILL_URI, byName["sms_send"]!!.getJSONObject("_meta").getJSONArray("com.deemwar/skills").getString(0))
+
+        val invokeOverRelay = h.handle(rpc("tools/call", """{"name":"mobile_invoke","arguments":{"name":"get_location"}}"""), allScopes(), channel = "relay")!!
+        assertEquals(-32602, invokeOverRelay.getJSONObject("error").getInt("code"))
+        assertTrue(invokeOverRelay.getJSONObject("error").getJSONObject("data").getBoolean("notRun"))
+
+        // 4. resources/list, skills/list, and resources/read serve skill://android/SKILL.md
+        val resList = h.handle(rpc("resources/list"), allScopes(), channel = "relay")!!.getJSONObject("result").getJSONArray("resources")
+        assertEquals(McpHandler.SKILL_URI, resList.getJSONObject(0).getString("uri"))
+        val skillList = h.handle(rpc("skills/list"), allScopes(), channel = "relay")!!.getJSONObject("result").getJSONArray("resources")
+        assertEquals(McpHandler.SKILL_URI, skillList.getJSONObject(0).getString("uri"))
+        val skillDoc = h.handle(rpc("resources/read", """{"uri":"${McpHandler.SKILL_URI}"}"""), allScopes(), channel = "relay")!!
+            .getJSONObject("result").getJSONArray("contents").getJSONObject(0).getString("text")
+        assertTrue(skillDoc.contains("Agentic Mobile OS"))
+    }
 }

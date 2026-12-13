@@ -96,6 +96,11 @@ class ShareService : Service() {
 
     override fun onDestroy() { CloudRelayRuntime.stop(); CloudRelayRuntime.attachHandler(null); server?.stop(); aos?.stop(); running = false; super.onDestroy() }
 
+    /** Android 15+ FGS timeout callback: stop cleanly instead of throwing RemoteServiceException. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSession()
+    }
+
     private fun buildNotification(paused: Boolean): Notification {
         val stop = PendingIntent.getService(this, 1, Intent(this, ShareService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -121,7 +126,18 @@ class ShareService : Service() {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Phone MCP sharing", NotificationManager.IMPORTANCE_LOW))
         val n = buildNotification(Store.capabilities(this).isPausedAll())
 
-        if (Build.VERSION.SDK_INT >= 29) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            val hasLoc = device.permission() != Permission.DENIED
+            val hasBgLoc = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val canUseLocType = hasLoc && (!fromBoot || hasBgLoc)
+            // Android 15 enforces a 6-hour/24h cap on dataSync; use specialUse for Always-On user-initiated MCP host.
+            val fgsType = if (canUseLocType) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            }
+            startForeground(1, n, fgsType)
+        } else if (Build.VERSION.SDK_INT >= 29) {
             val hasLoc = device.permission() != Permission.DENIED
             val hasBgLoc = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
             val canUseLocType = hasLoc && (!fromBoot || hasBgLoc)
