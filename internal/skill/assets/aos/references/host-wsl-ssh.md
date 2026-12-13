@@ -50,7 +50,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `process` |  | `list`, `find`, `kill` |
 | `remote` | `share`, `url` |  |
 | `say` | `aos say`, `voices`, `wait`, `stop` |  |
-| `serve` |  | `mcp`, `tools`, `files` |
+| `serve` |  | `mcp`, `tools`, `deemwar pair`, `deemwar status`, `deemwar unpair`, `files` |
 | `service` |  | `create`, `remove`, `start`, `stop`, `status`, `list` |
 | `shortcuts` | `list`, `run` |  |
 | `skill` |  | `install`, `uninstall`, `show`, `path` |
