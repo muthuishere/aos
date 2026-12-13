@@ -103,14 +103,16 @@ var (
 	webTree     = engine.WebTree
 	webAct      = engine.WebAct
 	pageTab     = resolvePageTab
-	typeInto    = engine.PostTextTo
-	pressInto   = engine.PostKeyTo
+	typeInto    = engine.TypeWebText
+	pressInto   = engine.PressWebKey
 	webPrepare  = engine.WebPrepare
 	webFocus    = engine.FocusWebElement
 	webSetValue = engine.WebSetValue
-	frontWindow = focusedWindow
-	frontPID    = engine.FrontmostPID
-	tabNow      = func(id string) (Tab, error) { return pickTab(tabFilter{ID: id}, true) }
+	// fieldsTakeValues: try webSetValue before keys (Windows).
+	fieldsTakeValues = runtime.GOOS == "windows"
+	frontWindow      = focusedWindow
+	frontPID         = engine.FrontmostPID
+	tabNow           = func(id string) (Tab, error) { return pickTab(tabFilter{ID: id}, true) }
 )
 
 // quietSelector is a provider that can select a tab in its window without
@@ -155,6 +157,11 @@ func resolvePageTab(f tabFilter) (Tab, engine.Window, error) {
 	}
 	if t.Kind != "browser" {
 		return Tab{}, engine.Window{}, fmt.Errorf("%s is a %s tab; page commands work on browser tabs", t.ID, t.Kind)
+	}
+	if t.minimized && t.Source == "uia" {
+		// Windows: such a page stands still, so a read can be old and typed text
+		// cannot be checked. Restoring the window can bring it to the front.
+		return Tab{}, engine.Window{}, &cli.ExitError{Code: exitNotFound, Message: fmt.Sprintf("%s: %v", t.ID, engine.ErrBrowserMinimised)}
 	}
 	if !t.Active {
 		// A page is read through the accessibility tree, which holds only the
@@ -457,11 +464,35 @@ func runTabType(c *cli.Ctx, args []string) error {
 		return err
 	}
 	allow := set.Has("allow-focus")
-	if runtime.GOOS == "windows" {
-		if done, err := typeBySetValue(c, set, t, w, ref, query, nth, text); done {
+	valueSet := false
+	if fieldsTakeValues && text != "" {
+		e, ok, err := typeBySetValue(set, t, w, ref, query, nth, text)
+		if err != nil {
 			return err
 		}
+		if ok {
+			if !set.Has("enter") {
+				c.Printf("typed into %s  %s (value set, no focus)\n", e.Ref, e.annotation(false))
+				return nil
+			}
+			valueSet, text = true, "" // only Enter is left to press
+		}
 	}
+	err = typeByKeys(c, set, t, w, ref, query, nth, text, allow)
+	if err != nil && valueSet {
+		code := 1
+		var exit *cli.ExitError
+		if errors.As(err, &exit) {
+			code = exit.Code
+		}
+		return &cli.ExitError{Code: code, Message: fmt.Sprintf("the text is in the field, but Enter was not pressed: %v", err)}
+	}
+	return err
+}
+
+// typeByKeys focuses the field inside the page and posts key events to the
+// browser, which stays behind whatever the person is using.
+func typeByKeys(c *cli.Ctx, set *argSet, t Tab, w engine.Window, ref, query string, nth int, text string, allow bool) error {
 	if err := focusGuard(w, allow); err != nil {
 		return err
 	}
@@ -547,8 +578,8 @@ func runTabClick(c *cli.Ctx, args []string) error {
 			prev = frontWindowID()
 		}
 		err := webAct(w, pageMaxNodes, pageMaxDepth, e.index, engine.WebPress, e.axRole, e.fp)
-		// Chromium on Windows activates its window on an accessibility
-		// press; the window that was in front gets focus back.
+		// The press itself leaves the front window alone, but the page can
+		// open a window of its own; the one that was in front gets focus back.
 		if prev != "" && frontWindowID() != prev {
 			_ = engine.FocusWindowNoInput(prev)
 		}
@@ -559,11 +590,11 @@ func runTabClick(c *cli.Ctx, args []string) error {
 		if errors.As(err, &exit) || runtime.GOOS != "windows" {
 			return err
 		}
-		// UI Automation: an element with no Invoke pattern can only be
-		// clicked, which raises the window and moves the mouse.
+		// An element accessibility cannot press can only be clicked, which
+		// raises the window and moves the mouse.
 		b := nodes[e.index].Bounds
 		if !set.Has("allow-focus") || b.W <= 0 || b.H <= 0 {
-			return fmt.Errorf("%s has no Invoke pattern (%v); pass --allow-focus to raise the window and click its centre", e.Ref, err)
+			return fmt.Errorf("%s cannot be pressed through accessibility (%v); pass --allow-focus to raise the window and click its centre", e.Ref, err)
 		}
 		if ferr := engine.FocusWindowID(w.ID); ferr != nil {
 			return ferr
@@ -693,7 +724,7 @@ var tabReload = func(w engine.Window) error {
 	if w.ID == "" {
 		return fmt.Errorf("the tab's window is not on screen; cannot reach its Reload button")
 	}
-	items, err := engine.WindowTexts(w.ID)
+	items, err := engine.BrowserUITexts(w.ID)
 	if err != nil {
 		return err
 	}
@@ -1153,13 +1184,11 @@ func byFingerprint(elems []pageElement, ref string, fp refFP) (pageElement, erro
 	return pageElement{}, &cli.ExitError{Code: exitAmbiguous, Message: msg}
 }
 
-// typeBySetValue is Windows' focus-free `tab type`: the field's value is set
-// through UI Automation (Chromium updates the DOM and fires input), so the
-// browser stays behind whatever the person is using. Chromium ignores keys
-// posted to it, so --enter alone takes the foreground for one key press
-// (after the polite wait) and hands it and the pointer back. done=false:
-// the field has no value pattern; the caller falls back to the key route.
-func typeBySetValue(c *cli.Ctx, set *argSet, t Tab, w engine.Window, ref, query string, nth int, text string) (bool, error) {
+// typeBySetValue is Windows' first choice for `tab type`: the field's value
+// is set through accessibility, so it also works while another window of the
+// same browser is in front. set=false with no error: the field only takes keys
+// (a rich editor), so the caller types into it.
+func typeBySetValue(set *argSet, t Tab, w engine.Window, ref, query string, nth int, text string) (pageElement, bool, error) {
 	fp := loadRef(t, ref)
 	var picked pageElement
 	e, _, err := resolveAndAct(&w, func(nodes []engine.WebNode) (pageElement, error) {
@@ -1167,45 +1196,15 @@ func typeBySetValue(c *cli.Ctx, set *argSet, t Tab, w engine.Window, ref, query 
 		return pickElement(elems, ref, fp, query, set.Has("exact"), nth, func(e pageElement) bool { return pageEditable[e.Role] }, "field")
 	}, func(e pageElement) error {
 		picked = e
-		// Chromium focuses the field to set its value, which activates the
-		// browser window; the window that was in front gets focus back
-		// right away (no injected input).
-		prev := frontWindowID()
-		err := webSetValue(w, pageMaxNodes, pageMaxDepth, e.index, e.axRole, e.fp, text)
-		if now := frontWindowID(); prev != "" && now != prev {
-			_ = engine.FocusWindowNoInput(prev)
-		}
-		return err
+		return webSetValue(w, pageMaxNodes, pageMaxDepth, e.index, e.axRole, e.fp, text)
 	})
-	switch {
-	case err == nil:
-	case errors.Is(err, engine.ErrNotImplemented):
-		return false, nil
-	case picked.Ref == "":
-		return true, err // no such field: the same answer the key route would give
-	default:
-		return false, nil // the field takes no value through UIA: the key route
+	if err == nil {
+		return e, true, nil
 	}
-	if set.Has("enter") {
-		if err := politeCheck(c, set, "tab type --enter"); err != nil {
-			return true, err
-		}
-		back := handBack()
-		_ = engine.FocusWindowID(w.ID) // the field can take focus only in the front window
-		time.Sleep(150 * time.Millisecond)
-		target, ferr := webFocus(w, pageMaxNodes, pageMaxDepth, e.index, e.axRole, e.fp)
-		if ferr == nil {
-			ferr = engine.PressKey("enter")
-			target.Release()
-		}
-		back()
-		noteOwnInput()
-		if ferr != nil {
-			return true, fmt.Errorf("value set, but Enter failed: %w", ferr)
-		}
+	if picked.Ref == "" {
+		return e, false, err // no such field: the same answer the key route would give
 	}
-	c.Printf("typed into %s  %s (UIA SetValue, no focus)\n", e.Ref, e.annotation(false))
-	return true, nil
+	return e, false, nil
 }
 
 // frontWindowID is the focused window's aos id, "" when unknown.

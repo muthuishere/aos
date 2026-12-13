@@ -72,18 +72,43 @@ func freeBSTR(b uintptr) {
 // uiaSession is one COM apartment + IUIAutomation on a locked thread.
 type uiaSession struct{ uia uintptr }
 
+// newQuietUIA is an IUIAutomation that acts on elements without focusing them
+// first. By default Invoke, Toggle and SetValue set the focus before they act,
+// which brings the window to the front; AutoSetFocus off is Windows' own
+// switch for that (Windows 8 and later). SetFocus itself still takes the front.
+func newQuietUIA() (uintptr, error) {
+	var uia uintptr
+	if hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidCUIAutomation8)), 0, 1|4,
+		uintptr(unsafe.Pointer(&iidIUIAutomation2)), uintptr(unsafe.Pointer(&uia))); failed(hr) || uia == 0 {
+		return 0, hrErr("CoCreateInstance(CUIAutomation8)", hr)
+	}
+	if hr := vcall(uia, uia2PutAutoSetFocus, 0); failed(hr) {
+		release(uia)
+		return 0, hrErr("IUIAutomation2.put_AutoSetFocus", hr)
+	}
+	return uia, nil
+}
+
+// IUIAutomation2 starts with every IUIAutomation method, so the vtable slots
+// used elsewhere stay the same.
+const uia2PutAutoSetFocus = 59
+
+var (
+	clsidCUIAutomation8 = windows.GUID{Data1: 0xE22AD333, Data2: 0xB25F, Data3: 0x460C, Data4: [8]byte{0x83, 0xD0, 0x05, 0x81, 0x10, 0x73, 0x95, 0xC9}}
+	iidIUIAutomation2   = windows.GUID{Data1: 0x34723AFF, Data2: 0x0C9D, Data3: 0x49D0, Data4: [8]byte{0x98, 0x96, 0x7A, 0xB5, 0x2D, 0xF8, 0xCD, 0x8A}}
+)
+
 func openUIA() (*uiaSession, func(), error) {
 	runtime.LockOSThread()
 	uninit := func() {}
 	if hr, _, _ := procCoInitializeEx.Call(0, 2); hr == 0 || hr == 1 {
 		uninit = func() { procCoUninitialize.Call() }
 	}
-	var uia uintptr
-	if hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidCUIAutomation)), 0, 1|4,
-		uintptr(unsafe.Pointer(&iidIUIAutomation)), uintptr(unsafe.Pointer(&uia))); failed(hr) || uia == 0 {
+	uia, err := newQuietUIA()
+	if err != nil {
 		uninit()
 		runtime.UnlockOSThread()
-		return nil, nil, hrErr("CoCreateInstance(CUIAutomation)", hr)
+		return nil, nil, err
 	}
 	return &uiaSession{uia}, func() { release(uia); uninit(); runtime.UnlockOSThread() }, nil
 }
@@ -226,6 +251,13 @@ func (a *Adapter) SetTextTo(w core.Window, text string) (string, error) {
 			return "win32 EM_REPLACESEL into " + className(h), nil
 		}
 	}
+	// ValuePattern brings a Chromium window to the front (see webquiet.go).
+	if isChromium(top) {
+		if err := legacySet(target, legacyValue(target)+text); err != nil {
+			return "", fmt.Errorf("the editable element %q: %w", name, err)
+		}
+		return fmt.Sprintf("UIA LegacyIAccessible.SetValue on %q", name), nil
+	}
 	if vp := pattern(target, valuePatternID); vp != 0 {
 		cur := getBSTR(vp, valueGetValue)
 		b := bstr(cur + text)
@@ -253,7 +285,8 @@ func (a *Adapter) SetTextTo(w core.Window, text string) (string, error) {
 // tries LegacyIAccessible.DoDefaultAction before Invoke: in a UWP frame
 // (Calculator) the first Invoke after launch brings the app to the front,
 // DoDefaultAction presses the same button without activating it (measured
-// on Windows 11 ARM64, 2026-11-03).
+// on Windows 11 ARM64, 2026-11-03). Chromium windows (Chrome, Edge, Electron)
+// always come to the front on Invoke, so they get the same order.
 func activate(el uintptr, legacyFirst bool) (string, bool) {
 	if legacyFirst {
 		if p := pattern(el, legacyPatternID); p != 0 {
@@ -349,7 +382,7 @@ func pressInTree(top uintptr, x, y int) error {
 	defer release(walker)
 	el := hit
 	for depth := 0; el != 0 && depth < 6; depth++ {
-		if _, ok := activate(el, strings.EqualFold(className(top), "ApplicationFrameWindow")); ok {
+		if _, ok := activate(el, strings.EqualFold(className(top), "ApplicationFrameWindow") || isChromium(top)); ok {
 			release(el)
 			return nil
 		}

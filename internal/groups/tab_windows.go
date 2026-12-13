@@ -4,6 +4,7 @@ package groups
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,13 +12,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/muthuishere/aos/internal/engine"
 	"golang.org/x/sys/windows/registry"
 )
 
 // Windows: every app's tabs come from UI Automation (Edge, Chrome, Windows
 // Terminal, Notepad all expose TabItem elements). Opening goes through each
 // app's own command line (see tab_winopen.go), then the new tab is found by
-// listing again.
+// listing again. A background tab in a running browser and closing a browser
+// tab go through the browser's own commands, which take no focus.
 func init() {
 	tabProviders = func() []tabProvider {
 		ax := newAXTabs("uia", windowsCloseChord, nil)
@@ -28,6 +31,9 @@ func init() {
 			}
 			return annotateTerminalTabs(tabs, ws)
 		}
+		ax.texts = engine.BrowserUITexts
+		ax.closeQuiet = engine.CloseBrowserTab
+		ax.pressClose = engine.PressBrowserTabClose
 		ax.opener = func(ctx context.Context, req tabOpenRequest) (string, error) {
 			return openWindowsTab(ctx, ax, req)
 		}
@@ -69,11 +75,11 @@ func browserExePath(exe string) (string, error) {
 }
 
 func openWindowsTab(ctx context.Context, ax *axTabs, req tabOpenRequest) (string, error) {
-	if req.Window != "" {
-		return "", errTabUnsupported{"--window is not supported on Windows: the browser opens the tab in its last active window"}
-	}
 	if !req.Focus {
-		return "", errTabUnsupported{"Windows cannot open a tab in the background: the browser comes forward when it opens one. Pass --focus to open it and bring it forward"}
+		return openBehind(ax, req)
+	}
+	if req.Window != "" {
+		return "", errTabUnsupported{"--window with --focus is not supported on Windows: the browser opens the tab in its last active window"}
 	}
 	name, args, err := windowsOpenCommand(req, browserExePath)
 	if err != nil {
@@ -101,6 +107,72 @@ func openWindowsTab(ctx context.Context, ax *axTabs, req tabOpenRequest) (string
 		}
 	}
 	return "opened (run `aos tab list --app=" + req.App + "` for its id)", nil
+}
+
+// openBehind opens the URL in a browser window that is behind other windows
+// and leaves it there. Without such a window it opens a new one, also behind.
+func openBehind(ax *axTabs, req tabOpenRequest) (string, error) {
+	ws, err := ax.windows()
+	if err != nil {
+		return "", err
+	}
+	behind, err := windowsBackgroundWindows(req, ws)
+	if err != nil {
+		return "", err
+	}
+	for _, w := range behind {
+		err := engine.OpenBrowserTab(w, req.URL)
+		if errors.Is(err, engine.ErrBrowserMinimised) && req.Window == "" {
+			continue // a new tab would restore it on top of the person's windows
+		}
+		if errors.Is(err, engine.ErrBrowserMinimised) { // the one --window named
+			return "", fmt.Errorf("%s: %w. Or leave out --window: the tab then opens in another window, behind", w.App, err)
+		}
+		if err != nil {
+			return "", fmt.Errorf("%s: %w. Pass --focus to open it and bring the browser forward", w.App, err)
+		}
+		return openedTab(ax, req, w.ID), nil
+	}
+	req.NewWindow = true
+	name, args, err := windowsOpenCommand(req, browserExePath)
+	if err != nil {
+		return "", err
+	}
+	ids, err := engine.StartBrowserBehind(name, args)
+	if errors.Is(err, engine.ErrCameForward) {
+		fmt.Fprintf(os.Stderr, "aos: %s: %v; the window that was in front is back in front\n", req.App, err)
+	} else if err != nil {
+		return "", err
+	}
+	if len(ids) != 1 { // a browser that starts can bring back older windows too
+		return openedTab(ax, req, ""), nil
+	}
+	return openedTab(ax, req, ids[0]), nil
+}
+
+// openedTab is the id of the tab a window shows: the one just opened in it.
+func openedTab(ax *axTabs, req tabOpenRequest, window string) string {
+	for i := 0; i < 8 && window != ""; i++ {
+		for _, t := range windowTabs(ax, window) {
+			if t.Active {
+				return t.ID
+			}
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return "opened (run `aos tab list --app=" + req.App + "` for its id)"
+}
+
+func windowTabs(ax *axTabs, window string) []Tab {
+	w, err := ax.windowOf(Tab{Window: window})
+	if err != nil {
+		return nil
+	}
+	items, err := ax.texts(window)
+	if err != nil {
+		return nil
+	}
+	return axTabsOf(ax.source, w, items)
 }
 
 func appTabs(ax *axTabs, app string) []Tab {

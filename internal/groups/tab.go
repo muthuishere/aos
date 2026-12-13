@@ -3,7 +3,9 @@ package groups
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -594,6 +596,12 @@ func pickTab(f tabFilter, strict bool) (Tab, error) {
 	tabs, errs, err := listTabs(f)
 	if err != nil {
 		return Tab{}, err
+	}
+	if len(tabs) == 0 && slices.ContainsFunc(errs, func(e error) bool { return errors.As(e, new(errTabsLate)) }) {
+		// The tab may be in the app that was too busy to answer: ask once more.
+		if tabs, errs, err = listTabs(f); err != nil {
+			return Tab{}, err
+		}
 	}
 	if len(tabs) == 0 {
 		msg := "no tab matched " + describeTabFilter(f)
