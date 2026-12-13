@@ -1,4 +1,4 @@
-# ADR 0003: Android location over MCP (Deemwar Location APK)
+# ADR 0005: Android location over MCP (Deemwar Location APK)
 
 - Status: **Proposed** (built and tested on an emulator; real-phone and remote steps pending)
 - Date: 2026-12-02

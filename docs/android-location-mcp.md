@@ -1,7 +1,7 @@
 # Deemwar Location (Android): AOS, GPS and location updates on one paired endpoint
 
 App: `android/locationmcp/` · applicationId `com.deemwar.locationmcp` · v0.3.1 · minSdk 26 · targetSdk 35.
-Branch/worktree: `feat/android-location-mcp` at `~/muthu/gitworkspace/aos-wt-android-location`. Design: ADR 0003.
+Branch/worktree: `feat/android-location-mcp` at `~/muthu/gitworkspace/aos-wt-android-location`. Design: ADR 0005.
 
 One app, one pairing, one MCP endpoint (`POST /mcp`). It carries:
 
@@ -11,7 +11,7 @@ One app, one pairing, one MCP endpoint (`POST /mcp`). It carries:
 3. **Location updates to a webhook** (optional, off until the person starts it on the phone): `location_stream_configure`,
    `location_stream_status`, `location_stream_stop`.
 
-## Install once, update the Go logic and the React UI without reinstalling (v0.3.1, ADR 0004)
+## Install once, update the Go logic and the React UI without reinstalling (v0.3.1, ADR 0006)
 
 The APK is the **stable host**: permissions, the native bridge, GPS on demand, the opt-in location stream, the paired MCP endpoint, the updater and a WebView.
 Two things inside it now update on their own from the Deemwar artifact repository, without a new APK, a reinstall or a package-manager step:
@@ -24,7 +24,7 @@ Two things inside it now update on their own from the Deemwar artifact repositor
 
 Why not just swap the Go binary: measured from inside the app, exec of a binary the app wrote to its own storage fails with `Permission denied` (error=13) on Android 15 and 16 at
 targetSdk 35. No bypass was used. Loading a downloaded `.so` does work there, but that is downloaded native code with no supported guarantee, so WebAssembly was chosen. Full evidence,
-options and limits: [ADR 0004](adr/0004-updatable-host.md).
+options and limits: [ADR 0006](adr/0006-updatable-host.md).
 
 **What an update must pass** (all tested, see below): a signature from a pinned key (primary or backup), a sequence number that only moves forward (an old manifest replayed is refused),
 the exact sha256 and size of every file, safe unzip, a health check before the swap is committed (a throwaway host process loads and pings the new module), automatic rollback to the previous
@@ -144,7 +144,7 @@ location_stream_stop      stops now and clears the queue (the phone's Stop butto
 | 92 Kotlin unit tests (66 earlier + 26 updater: signature, wrong key, backup key, tampered manifest and artifact, replay, forward-only codes, host API, health failure and rollback, crash recovery, runtime rollback, pruning, zip-slip, manifest strictness, offline, reset, a manifest signed by the Go tool verified by Kotlin) | all pass | logic only |
 | 16 Go tests (WASM host: v1 and v2 modules, host imports, deadline, reset after a deadline, unhealthy after repeated failures, a hanging module, bad module, size limits; signing tool) | all pass | logic only |
 | `scripts/e2e_update.py`: 38 checks on **Android 15, Android 16 (API 36.1) and Android 17 (API 37.0)** emulators, debug build with a local channel signed by the test key, driving the real React UI over CDP and native dialogs: logic updates alone, UI updates alone, APK facts unchanged, tampered module, wrong signing key, edited manifest, replayed older manifest, module failing its health check (rolled back), UI that never says ready (rolled back by itself), a module that passes its health check and then hangs in every call (cut off by the deadline, reset, then rolled back by itself), Use built-in, offline | **ALL PASSED on all three** | **SIMULATED** (emulator) |
-| Exec / `System.load` probe from inside the app (see ADR 0004) | same on 15, 16 and 17: exec from the app's storage denied, `System.load` allowed | emulators |
+| Exec / `System.load` probe from inside the app (see ADR 0006) | same on 15, 16 and 17: exec from the app's storage denied, `System.load` allowed | emulators |
 | `scripts/e2e_upgrade.py`: install the published **0.2.0**, pair, then `adb install -r` the published **0.3.1** over it | ALL PASSED: same install, pairing survives, its reach did not widen | SIMULATED |
 | `scripts/e2e_update_real.py`: **release APK against the real `downloads.deemwar.com/locationmcp/`**, production key: logic 1.0.0 to 1.1.0, then UI 1.0.0 to 1.1.0, `dumpsys package` identical (versionCode 3, install time, path) before and after | **ALL PASSED** | **SIMULATED** GPS; real network and real repository |
 | Same script with `--converge`, using 0.3.1 **as downloaded from the live F-Droid repo**, on Android 15, 16 and 17: a fresh install reaches the latest signed UI and logic by itself | ALL PASSED on all three | SIMULATED |

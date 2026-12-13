@@ -1,7 +1,7 @@
-# ADR 0004: install the APK once, update the Go logic and the React UI without reinstalling
+# ADR 0006: install the APK once, update the Go logic and the React UI without reinstalling
 
 - Status: **Accepted**, built and tested on Android 15, 16 and **17** emulators and against the real update channel. Not tested on a physical phone.
-- Date: 2026-12-02. Task: dmcp 681f6541. Branch `feat/android-location-mcp`. Builds on ADR 0003.
+- Date: 2026-12-02. Task: dmcp 681f6541. Branch `feat/android-location-mcp`. Builds on ADR 0005.
 
 ## Context
 
