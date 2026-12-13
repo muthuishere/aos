@@ -255,4 +255,129 @@ class CloudRelayTest {
             srv.join(1000)
         }
     }
+
+    @Test fun p0_2_to_5_repair_fencing_refresh_409_inflight_token_expiry_and_backoff() {
+        val ss = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
+        val base = "http://127.0.0.1:${ss.localPort}"
+        val stop = AtomicBoolean(false)
+        val sessionOpens = java.util.concurrent.atomic.AtomicInteger(0)
+        val refreshCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val pushSawFreshToken = CountDownLatch(1)
+        val backoffSeen = CountDownLatch(1)
+        val callDelivered = AtomicBoolean(false)
+        val pollStage = java.util.concurrent.atomic.AtomicInteger(0)
+        val sleeps = ArrayList<Long>()
+
+        val srv = Thread {
+            while (!stop.get()) {
+                val sock = try { ss.accept() } catch (_: Exception) { break }
+                Thread {
+                    sock.use { s ->
+                        val inp = s.getInputStream()
+                        val head = StringBuilder()
+                        while (!head.endsWith("\r\n\r\n")) {
+                            val b = inp.read(); if (b < 0) return@use; head.append(b.toChar())
+                        }
+                        val path = (head.lineSequence().firstOrNull() ?: return@use).split(' ').getOrElse(1) { "" }
+                        val auth = Regex("(?i)authorization:\\s*Bearer\\s+([^\r\n]+)").find(head)?.groupValues?.get(1)?.trim() ?: ""
+                        val len = Regex("(?i)content-length:\\s*(\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
+                        val reqBody = if (len > 0) String(inp.readNBytes(len), Charsets.UTF_8) else ""
+
+                        val (code, respBody) = when {
+                            path.startsWith("/v1/relayed-mcp/pair/exchange") -> {
+                                200 to JSONObject()
+                                    .put("token", "dmrm_repaired").put("refresh_token", "dmrr_repaired")
+                                    .put("expires_at", "2099-01-01T00:00:00Z").put("tenant", "muthu").put("name", "aos")
+                                    .put("url", "https://muthu--aos.deemwar.com/mcp")
+                                    .put("relay", "$base/v1/relayed-mcp/device")
+                                    .put("refresh", "$base/v1/relayed-mcp/device/token/refresh").toString()
+                            }
+                            path.startsWith("/v1/relayed-mcp/device/session") -> {
+                                sessionOpens.incrementAndGet()
+                                200 to JSONObject().put("session_id", "sess-keep").put("heartbeat_seconds", 15).toString()
+                            }
+                            path.startsWith("/v1/relayed-mcp/device/token/refresh") -> {
+                                when (refreshCalls.incrementAndGet()) {
+                                    1 -> 409 to """{"error":"conflict"}""" // P0 #3: 409 must NOT wipe tokens!
+                                    2 -> 401 to """{"error":"transient_upstream"}""" // P0 #3: non-revocation 401 must NOT wipe tokens!
+                                    else -> 200 to JSONObject()
+                                        .put("token", "dmrm_v2").put("refresh_token", "dmrr_v2")
+                                        .put("expires_at", "2099-01-01T00:00:00Z").toString()
+                                }
+                            }
+                            path.startsWith("/v1/relayed-mcp/device/events") -> {
+                                val st = pollStage.incrementAndGet()
+                                if (st == 1 && callDelivered.compareAndSet(false, true)) {
+                                    val ev = JSONObject().put("seq", 1).put("type", "call").put("id", "c-exp").put("method", "mcp")
+                                        .put("params", JSONObject().put("body", JSONObject().put("jsonrpc", "2.0").put("id", 5).put("method", "ping")))
+                                    200 to (ev.toString() + "\n")
+                                } else if (auth == "dmrm_v1") {
+                                    401 to """{"error":"token_expired"}""" // P0 #4: 401 on poll triggers in-place refresh without reopening session!
+                                } else if (st <= 6) {
+                                    503 to "service unavailable" // P0 #5: triggers exponential backoff + jitter!
+                                } else {
+                                    Thread.sleep(150)
+                                    200 to "{\"type\":\"ping\"}\n"
+                                }
+                            }
+                            path.startsWith("/v1/relayed-mcp/device/push") -> {
+                                if (auth == "dmrm_v1") {
+                                    401 to """{"error":"token_expired"}""" // P0 #4: forces push retry with refreshed dmrm_v2!
+                                } else {
+                                    if (auth == "dmrm_v2") pushSawFreshToken.countDown()
+                                    204 to ""
+                                }
+                            }
+                            else -> 404 to ""
+                        }
+                        val bytes = respBody.toByteArray(Charsets.UTF_8)
+                        s.getOutputStream().write(("HTTP/1.1 $code OK\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n").toByteArray() + bytes)
+                    }
+                }.apply { isDaemon = true; start() }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val store = RelayStore(MemoryKV())
+            store.save(RelayConfig(base, "dmrm_v1", "dmrr_v1", "2099-01-01T00:00:00Z", "muthu", "aos", "https://muthu--aos.deemwar.com/mcp", "$base/v1/relayed-mcp/device", "$base/v1/relayed-mcp/device/token/refresh"))
+            val client = RelayClient(
+                store = store,
+                deviceName = "redmi-15",
+                appVersion = "0.4.1",
+                capabilitiesProvider = { JSONObject() },
+                scopesProvider = { listOf(PairStore.SCOPE) },
+                mcpInvoker = { body, _, _, _, _ ->
+                    Thread.sleep(60)
+                    JSONObject().put("jsonrpc", "2.0").put("id", JSONObject(body).get("id")).put("result", JSONObject().put("ok", true))
+                },
+                sleeper = { ms ->
+                    synchronized(sleeps) { sleeps.add(ms) }
+                    backoffSeen.countDown()
+                    try { Thread.sleep(10) } catch (_: InterruptedException) {}
+                },
+            )
+            client.start()
+            assertTrue("in-flight push must succeed after in-place refresh to dmrm_v2", pushSawFreshToken.await(5, TimeUnit.SECONDS))
+            assertTrue("backoff sleeper must be invoked on 409/503 errors", backoffSeen.await(5, TimeUnit.SECONDS))
+
+            // P0 #3: tokens must still be present and updated to dmrm_v2 / dmrr_v2 (NOT wiped by 409 or transient 401!)
+            assertEquals("dmrm_v2", store.get()?.token)
+            assertEquals("dmrr_v2", store.get()?.refreshToken)
+
+            // P0 #4: in-place refresh kept the session open before 503 forced reconnect
+            assertTrue("backoff delays must be >= 250ms", synchronized(sleeps) { sleeps.any { it >= 250L } })
+
+            // P0 #2: re-pair while connected must fence the old loop and preserve the new pairing's tokens
+            val pair = RelayPairUri.parse("deemwar-mcp://pair?api=$base&code=NEWPAIR&name=aos")!!
+            val repaired = client.exchange(pair)
+            assertEquals("dmrm_repaired", repaired.token)
+            assertEquals("dmrm_repaired", store.get()?.token)
+            assertEquals("dmrr_repaired", store.get()?.refreshToken)
+            client.stop()
+        } finally {
+            stop.set(true)
+            ss.close()
+            srv.join(1000)
+        }
+    }
 }

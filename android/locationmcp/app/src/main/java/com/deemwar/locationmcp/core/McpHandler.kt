@@ -124,17 +124,27 @@ class McpHandler(
         else -> null
     }
 
+    /**
+     * Explicit read-only allowlist (fail-closed: any unknown tool defaults to WRITE = true).
+     * Prevents name-guessing bypasses on tools like batch, headless_run, trash_empty, update, etc.
+     */
     private fun isWriteTool(name: String): Boolean {
-        if (name in WRITE_TOOLS) return true
-        // Treat AOS mutating/exec tools as write tools over voice
-        if (name !in allNativeNames && !name.startsWith("logic_")) {
-            val lower = name.lowercase()
-            return lower.startsWith("exec") || lower.contains("write") || lower.contains("delete") ||
-                lower.contains("remove") || lower.contains("kill") || lower.contains("move") ||
-                lower.contains("append") || lower.contains("mkdir") || lower.contains("restart") ||
-                lower.contains("shutdown") || lower.contains("install")
+        if (name in READ_ONLY_NATIVE_TOOLS) return false
+        if (name in allNativeNames) return true
+        // For forwarded AOS tools and WASM logic tools: allow only if explicitly annotated readOnlyHint=true
+        // or in the curated READ_ONLY_AOS_TOOLS allowlist. Everything else defaults to WRITE.
+        if (name in READ_ONLY_AOS_TOOLS) return false
+        val listed = if (name.startsWith("logic_")) logic?.tools() else upstream?.tools()
+        if (listed != null) {
+            for (i in 0 until listed.length()) {
+                val t = listed.optJSONObject(i) ?: continue
+                if (t.optString("name") == name) {
+                    val ann = t.optJSONObject("annotations")
+                    return !(ann != null && ann.optBoolean("readOnlyHint", false))
+                }
+            }
         }
-        return false
+        return true
     }
 
     private fun call(
@@ -532,14 +542,25 @@ class McpHandler(
     companion object {
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         val META_TOOLS = setOf("mobile_status", "mobile_capabilities", "mobile_tool_detail", "mobile_invoke")
-        val WRITE_TOOLS = setOf(
-            "sms_send", "call_dial",
-            "brightness_set", "bluetooth_set",
-            "ui_tap", "ui_click_text", "ui_click_ref", "ui_type", "ui_swipe", "ui_action",
-            "app_launch", "app_close", "app_restart", "open_url",
-            "notifications_dismiss",
-            "clipboard_set",
-            "location_stream_configure", "location_stream_stop",
+        val READ_ONLY_NATIVE_TOOLS = setOf(
+            "get_location", "location_status", "location_stream_status", "host_status",
+            "mobile_status", "mobile_capabilities", "mobile_tool_detail",
+            "device_status", "clipboard_get",
+            "brightness_get", "bluetooth_status",
+            "apps_list",
+            "notifications_list", "notifications_recent",
+            "sms_list",
+            "contacts_search", "contacts_list",
+            "calls_list",
+            "screen_tree", "screen_capture",
+        )
+        val READ_ONLY_AOS_TOOLS = setOf(
+            "system_info", "system_load", "system_memory", "system_uptime",
+            "file_read", "file_list", "file_stat", "file_search", "file_recent",
+            "disk_usage", "disk_mounts", "disk_largest",
+            "network_status", "network_ip", "network_ports", "network_wifi",
+            "process_list", "process_find",
+            "doctor", "commands", "version", "obs_status", "font_list", "adapters_list", "skill_list", "ocr_status",
         )
         val PHONE_ONLY_TOOLS = setOf(
             "device_status", "clipboard_get", "clipboard_set",

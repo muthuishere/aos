@@ -227,4 +227,42 @@ class CapabilitiesAndDiscoveryTest {
             .getJSONObject("result").getJSONObject("structuredContent")
         assertTrue(dialApproved.getBoolean("placed"))
     }
+
+    @Test fun p0_1_write_detection_is_allowlist_based_and_blocks_batch_headless_trash_update_unknown() {
+        val aos = object : Upstream {
+            override fun tools() = JSONArray()
+                .put(JSONObject().put("name", "system_info"))
+                .put(JSONObject().put("name", "custom_readonly").put("annotations", JSONObject().put("readOnlyHint", true)))
+                .put(JSONObject().put("name", "batch"))
+                .put(JSONObject().put("name", "headless_run"))
+                .put(JSONObject().put("name", "trash_empty"))
+                .put(JSONObject().put("name", "update"))
+                .put(JSONObject().put("name", "mystery_tool"))
+            override fun call(params: JSONObject) = JSONObject().put("jsonrpc", "2.0").put("id", 1)
+                .put("result", JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "ok"))))
+        }
+        val caps = CapabilityStore(MemoryKV())
+        caps.setMode(CapabilityStore.AOS, CapabilityMode.ASK)
+        val askedTools = ArrayList<String>()
+        val gate = object : ApprovalGate {
+            override fun requestApproval(tool: String, capability: String, caller: String, summary: String): Boolean {
+                askedTools.add(tool); return false
+            }
+        }
+        val h = McpHandler(loc, "0.4.1", upstream = aos, phone = FakePhone(), caps = caps, approval = gate)
+
+        // Allowlisted read-only and readOnlyHint=true tools pass over voice and without Ask prompt
+        assertFalse(h.handle(rpc("tools/call", """{"name":"system_info"}"""), allScopes(), voice = true)!!.has("error"))
+        assertFalse(h.handle(rpc("tools/call", """{"name":"custom_readonly"}"""), allScopes(), voice = true)!!.has("error"))
+        assertEquals(0, askedTools.size)
+
+        // Previously bypassed tools + unknown tools MUST be blocked over voice (-32004) and gated by Ask (-32003)
+        for (tool in listOf("batch", "headless_run", "trash_empty", "update", "mystery_tool")) {
+            val vErr = h.handle(rpc("tools/call", """{"name":"$tool"}"""), allScopes(), voice = true)!!
+            assertEquals("$tool must be blocked over voice", -32004, vErr.getJSONObject("error").getInt("code"))
+            val aErr = h.handle(rpc("tools/call", """{"name":"$tool"}"""), allScopes())!!
+            assertEquals("$tool must require Ask approval", -32003, aErr.getJSONObject("error").getInt("code"))
+        }
+        assertEquals(listOf("batch", "headless_run", "trash_empty", "update", "mystery_tool"), askedTools)
+    }
 }

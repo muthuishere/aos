@@ -30,6 +30,7 @@ object Store {
     private fun prefsKV(c: Context, name: String) = object : KV {
         private val sp = c.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)
         override fun get(key: String) = sp.getString(key, null)
-        override fun put(key: String, value: String) { sp.edit().putString(key, value).apply() }
+        // Synchronous commit() ensures rotated dmrr_ refresh tokens are durably persisted before returning.
+        override fun put(key: String, value: String) { sp.edit().putString(key, value).commit() }
     }
 }

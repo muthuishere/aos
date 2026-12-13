@@ -12,6 +12,7 @@ import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -30,7 +31,6 @@ data class RelayPairUri(val api: String, val code: String, val name: String) {
             val s = raw.trim()
             if (s.isEmpty()) return null
             if (!s.contains("://")) {
-                // Bare code pasted manually
                 if (s.length < 4 || s.any { it.isWhitespace() }) return null
                 return RelayPairUri(fallbackApi.trimEnd('/'), s, fallbackName)
             }
@@ -118,12 +118,11 @@ class RelayStore(private val kv: KV) {
 }
 
 /**
- * Pure outbound HTTPS client implementing 007-relayed-mcp.md:
- * - POST <api>/v1/relayed-mcp/pair/exchange
- * - POST <refreshUrl> (long-lived revocable dmrr_ -> 30-min dmrm_)
- * - POST <relayUrl>/session (hello)
- * - GET  <relayUrl>/events?session=<id>&after=<seq> (25s NDJSON long-poll)
- * - POST <relayUrl>/push?session=<id>&seq=<n> (NDJSON result push)
+ * Pure outbound HTTPS client implementing 007-relayed-mcp.md (with issue #144 P0 fixes):
+ * - Generation-fenced lifecycle: re-pairing cancels & fences any old loop so it can never wipe new tokens.
+ * - Serialized token refresh: only wipes tokens on explicit device revocation (never on 409 / transient 401/403).
+ * - In-place refresh: keeps the active session open across 30m token expiry and retries /push with the fresh token.
+ * - Exponential backoff with jitter on every poll/network error to prevent hot reconnect loops.
  */
 class RelayClient(
     private val store: RelayStore,
@@ -133,14 +132,18 @@ class RelayClient(
     private val scopesProvider: () -> List<String>,
     private val mcpInvoker: (body: String, scopes: Set<String>, caller: String, channel: String, voice: Boolean) -> JSONObject?,
     private val pausedProvider: () -> Boolean = { false },
+    private val sleeper: (Long) -> Unit = { ms -> try { Thread.sleep(ms) } catch (_: InterruptedException) {} },
 ) {
     private val running = AtomicBoolean(false)
+    private val generation = AtomicLong(0)
     private val pushSeq = AtomicLong(0)
     private val workers = Executors.newCachedThreadPool()
     private val inflight = ConcurrentHashMap<String, Future<*>>()
+    private val refreshLock = Any()
     @Volatile private var loopThread: Thread? = null
     @Volatile private var activeConn: HttpURLConnection? = null
     @Volatile private var activeSessionId: String? = null
+    @Volatile private var currentConfig: RelayConfig? = null
 
     @Volatile var state: String = "disconnected"
         private set
@@ -154,6 +157,8 @@ class RelayClient(
         private set
 
     fun exchange(pair: RelayPairUri): RelayConfig {
+        // Fence & stop any prior loop BEFORE exchanging so an old loop can never wipe the new pairing's tokens.
+        stop()
         val req = JSONObject()
             .put("code", pair.code)
             .put("device", deviceName)
@@ -166,7 +171,9 @@ class RelayClient(
         }
         val j = JSONObject(body).put("api", pair.api)
         val cfg = RelayConfig.fromJson(j) ?: throw RuntimeException("Invalid pairing response from server")
+        currentConfig = cfg
         store.save(cfg)
+        state = "disconnected"
         lastError = ""
         return cfg
     }
@@ -174,28 +181,45 @@ class RelayClient(
     fun start() {
         val cfg = store.get() ?: return
         if (!running.compareAndSet(false, true)) return
+        val gen = generation.incrementAndGet()
+        currentConfig = cfg
         state = "connecting"
         lastError = ""
-        val t = Thread({ runLoop(cfg) }, "cloud-relay")
+        val t = Thread({ runLoop(gen) }, "cloud-relay-$gen")
         t.isDaemon = true
         loopThread = t
         t.start()
     }
 
     fun stop() {
+        generation.incrementAndGet()
         running.set(false)
         activeSessionId = null
         for ((_, f) in inflight) f.cancel(true)
         inflight.clear()
         try { activeConn?.disconnect() } catch (_: Exception) {}
-        loopThread?.interrupt()
+        val old = loopThread
         loopThread = null
+        old?.interrupt()
+        if (old != null && old !== Thread.currentThread()) {
+            try { old.join(1500) } catch (_: InterruptedException) {}
+        }
         if (state != "revoked") state = "disconnected"
+    }
+
+    fun disconnectAndForget() {
+        stop()
+        currentConfig = null
+        store.clear()
+        state = "disconnected"
+        lastError = ""
+        callsHandled = 0
+        lastCaller = ""
     }
 
     /** Push updated capabilities/scopes/pause state immediately to the relay so Console/CLI update live. */
     fun pushState() {
-        val cfg = store.get() ?: return
+        val gen = generation.get()
         val sid = activeSessionId ?: return
         if (!running.get()) return
         workers.execute {
@@ -207,20 +231,8 @@ class RelayClient(
                 .put("scopes", JSONArray(scopesProvider()))
                 .put("capabilities_summary", capabilitiesProvider())
                 .put("app_version", appVersion)
-            val seq = pushSeq.incrementAndGet()
-            try {
-                httpPost("${cfg.relayUrl}/push?session=$sid&seq=$seq", cfg.token, msg.toString() + "\n", timeoutMs = 10_000, contentType = "application/x-ndjson")
-            } catch (_: Exception) {}
+            pushWithRetry(sid, gen, msg.toString() + "\n", timeoutMs = 10_000)
         }
-    }
-
-    fun disconnectAndForget() {
-        stop()
-        store.clear()
-        state = "disconnected"
-        lastError = ""
-        callsHandled = 0
-        lastCaller = ""
     }
 
     fun statusJson(): JSONObject {
@@ -238,23 +250,39 @@ class RelayClient(
             .put("last_error", lastError)
     }
 
-    private fun runLoop(initialCfg: RelayConfig) {
-        var cfg = initialCfg
-        var backoffMs = 1000L
-        while (running.get()) {
+    private fun isCurrent(gen: Long): Boolean = running.get() && generation.get() == gen
+
+    private fun nextBackoffMs(attempt: Int): Long {
+        val base = (1000L shl attempt.coerceAtMost(5)).coerceAtMost(30_000L)
+        val jitter = ((base * 0.2) * (ThreadLocalRandom.current().nextDouble() * 2.0 - 1.0)).toLong()
+        return (base + jitter).coerceAtLeast(250L)
+    }
+
+    private fun isExpiringSoon(cfg: RelayConfig): Boolean {
+        if (cfg.expiresAt.isBlank()) return false
+        return try {
+            Instant.now().plusSeconds(120).isAfter(Instant.parse(cfg.expiresAt))
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun runLoop(gen: Long) {
+        var attempt = 0
+        while (isCurrent(gen)) {
             try {
+                val cfg = currentConfig ?: store.get() ?: break
                 state = if (lastSeenMs == 0L) "connecting" else "reconnecting"
                 val sessionId = openSession(cfg)
+                if (!isCurrent(gen)) break
                 if (sessionId == null) {
-                    // Try token refresh on 401
-                    val refreshed = tryRefresh(cfg)
+                    val refreshed = tryRefresh(gen, cfg.token)
+                    if (!isCurrent(gen)) break
                     if (refreshed == null) {
-                        if (!running.get() || state == "revoked") return
-                        sleep(backoffMs)
-                        backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                        if (state == "revoked") return
+                        sleeper(nextBackoffMs(attempt++))
                         continue
                     }
-                    cfg = refreshed
                     continue
                 }
 
@@ -262,14 +290,20 @@ class RelayClient(
                 activeSessionId = sessionId
                 lastError = ""
                 lastSeenMs = System.currentTimeMillis()
-                backoffMs = 1000L
+                attempt = 0
                 var afterSeq = 0L
 
-                while (running.get()) {
-                    val (code, lines) = pollEvents(cfg, sessionId, afterSeq)
-                    if (!running.get()) break
+                while (isCurrent(gen)) {
+                    val pollCfg = currentConfig ?: cfg
+                    if (isExpiringSoon(pollCfg)) {
+                        tryRefresh(gen, pollCfg.token)
+                    }
+                    val activeCfg = currentConfig ?: pollCfg
+                    val (code, lines) = pollEvents(activeCfg, sessionId, afterSeq)
+                    if (!isCurrent(gen)) break
                     when (code) {
                         200 -> {
+                            attempt = 0
                             lastSeenMs = System.currentTimeMillis()
                             for (line in lines) {
                                 if (line.isBlank()) continue
@@ -277,39 +311,49 @@ class RelayClient(
                                 val seq = ev.optLong("seq", 0L)
                                 if (seq > afterSeq) afterSeq = seq
                                 when (ev.optString("type")) {
-                                    "call" -> if (ev.optString("method") == "mcp") handleCallAsync(cfg, sessionId, ev)
+                                    "call" -> if (ev.optString("method") == "mcp") handleCallAsync(sessionId, gen, ev)
                                     "cancel" -> cancelCall(ev.optString("id", ""))
                                 }
                             }
                         }
                         401 -> {
-                            val refreshed = tryRefresh(cfg)
-                            if (refreshed != null) cfg = refreshed
-                            break
+                            // Refresh token in place and KEEP the active session open so in-flight calls don't drop!
+                            val refreshed = tryRefresh(gen, activeCfg.token)
+                            if (!isCurrent(gen)) break
+                            if (refreshed == null) {
+                                if (state == "revoked") return
+                                sleeper(nextBackoffMs(attempt++))
+                            }
                         }
                         404 -> {
-                            // Session expired or replaced -> re-open
+                            // Session expired or replaced -> back off slightly before reopening to avoid hot loops.
+                            activeSessionId = null
+                            sleeper(nextBackoffMs(attempt++))
                             break
                         }
                         else -> {
                             lastError = "poll error ($code)"
+                            state = "reconnecting"
+                            activeSessionId = null
+                            sleeper(nextBackoffMs(attempt++))
                             break
                         }
                     }
                 }
             } catch (e: Exception) {
-                if (!running.get()) break
+                if (!isCurrent(gen)) break
                 lastError = e.message ?: "connection lost"
                 state = "reconnecting"
-                sleep(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                activeSessionId = null
+                sleeper(nextBackoffMs(attempt++))
             }
         }
-        if (state != "revoked") state = "disconnected"
+        if (generation.get() == gen && state != "revoked") state = "disconnected"
     }
 
     private fun openSession(cfg: RelayConfig): String? {
         val scopes = scopesProvider()
+        val paused = pausedProvider()
         val hello = JSONObject()
             .put("type", "hello")
             .put("protocol", 1)
@@ -319,7 +363,7 @@ class RelayClient(
             .put("app_version", appVersion)
             .put("scopes", JSONArray(scopes))
             .put("capabilities_summary", capabilitiesProvider())
-            .put("sharing", true)
+            .put("sharing", !paused)
             .put("publish", true)
         val (code, body) = httpPost("${cfg.relayUrl}/session", cfg.token, hello.toString(), timeoutMs = 15_000)
         if (code == 401) return null
@@ -327,15 +371,42 @@ class RelayClient(
         return JSONObject(body).optString("session_id", "").ifBlank { throw RuntimeException("missing session_id") }
     }
 
-    private fun tryRefresh(cfg: RelayConfig): RelayConfig? {
-        val refreshUrl = cfg.refreshUrl.ifBlank { "${cfg.api}/v1/relayed-mcp/device/token/refresh" }
-        val bearer = cfg.refreshToken.ifBlank { cfg.token }
-        val (code, body) = httpPost(refreshUrl, bearer, "", timeoutMs = 15_000)
+    /**
+     * Serialized, generation-fenced token refresh.
+     * - If another thread already refreshed past `failedToken`, returns the already-fresh config without re-calling refresh.
+     * - Only wipes tokens on explicit revocation codes (device_revoked, owner_removed, token_revoked, refresh_reuse_detected).
+     * - Preserves tokens on 409 conflict and transient 401/403/5xx errors.
+     */
+    private fun tryRefresh(gen: Long, failedToken: String): RelayConfig? = synchronized(refreshLock) {
+        if (!isCurrent(gen)) return null
+        val cur = currentConfig ?: store.get() ?: return null
+        if (failedToken.isNotBlank() && cur.token != failedToken) {
+            return cur // Already refreshed by another thread!
+        }
+        val refreshUrl = cur.refreshUrl.ifBlank { "${cur.api}/v1/relayed-mcp/device/token/refresh" }
+        val bearer = cur.refreshToken.ifBlank { cur.token }
+        val (code, body) = try {
+            httpPost(refreshUrl, bearer, "", timeoutMs = 15_000)
+        } catch (e: Exception) {
+            if (isCurrent(gen)) lastError = e.message ?: "refresh network error"
+            return null
+        }
+        if (!isCurrent(gen)) return null
         if (code == 401 || code == 403) {
-            store.clear()
-            state = "revoked"
-            lastError = "Device revoked in MCP Store. Scan a new QR code to reconnect."
-            running.set(false)
+            val errCode = extractErrorCode(body)
+            if (isExplicitRevocation(errCode)) {
+                currentConfig = null
+                store.clear()
+                state = "revoked"
+                lastError = "Device revoked in MCP Store ($errCode). Scan a new QR code to reconnect."
+                running.set(false)
+                return null
+            }
+            lastError = "refresh rejected ($code${if (errCode.isNotBlank()) ": $errCode" else ""})"
+            return null
+        }
+        if (code == 409) {
+            lastError = "refresh conflict (409), will retry"
             return null
         }
         if (code !in 200..299) {
@@ -343,14 +414,31 @@ class RelayClient(
             return null
         }
         val j = JSONObject(body)
-        val next = cfg.copy(
-            token = j.optString("token", cfg.token),
-            refreshToken = j.optString("refresh_token", cfg.refreshToken).ifBlank { cfg.refreshToken },
-            expiresAt = j.optString("expires_at", cfg.expiresAt),
-            url = j.optString("url", cfg.url).ifBlank { cfg.url },
+        val next = cur.copy(
+            token = j.optString("token", cur.token).ifBlank { cur.token },
+            refreshToken = j.optString("refresh_token", cur.refreshToken).ifBlank { cur.refreshToken },
+            expiresAt = j.optString("expires_at", cur.expiresAt),
+            url = j.optString("url", cur.url).ifBlank { cur.url },
         )
+        currentConfig = next
         store.save(next)
         return next
+    }
+
+    private fun extractErrorCode(body: String): String {
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return ""
+        return try {
+            val j = JSONObject(trimmed)
+            j.optString("code", "").ifBlank { j.optString("error", "") }.lowercase()
+        } catch (_: Exception) {
+            trimmed.lowercase().take(80)
+        }
+    }
+
+    private fun isExplicitRevocation(errCode: String): Boolean {
+        if (errCode.isBlank()) return false
+        return REVOCATION_CODES.any { errCode.contains(it) }
     }
 
     private fun pollEvents(cfg: RelayConfig, sessionId: String, afterSeq: Long): Pair<Int, List<String>> {
@@ -388,7 +476,23 @@ class RelayClient(
         }
     }
 
-    private fun handleCallAsync(cfg: RelayConfig, sessionId: String, ev: JSONObject) {
+    private fun pushWithRetry(sessionId: String, gen: Long, payload: String, timeoutMs: Int) {
+        val seq = pushSeq.incrementAndGet()
+        val cfg1 = currentConfig ?: store.get() ?: return
+        val (code, _) = try {
+            httpPost("${cfg1.relayUrl}/push?session=$sessionId&seq=$seq", cfg1.token, payload, timeoutMs = timeoutMs, contentType = "application/x-ndjson")
+        } catch (_: Exception) {
+            return
+        }
+        if (code == 401 && isCurrent(gen)) {
+            val fresh = tryRefresh(gen, cfg1.token) ?: return
+            try {
+                httpPost("${fresh.relayUrl}/push?session=$sessionId&seq=$seq", fresh.token, payload, timeoutMs = timeoutMs, contentType = "application/x-ndjson")
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun handleCallAsync(sessionId: String, gen: Long, ev: JSONObject) {
         val callId = ev.optString("id", "")
         val task = workers.submit {
             try {
@@ -429,11 +533,8 @@ class RelayClient(
                         JSONObject().put("type", "result").put("id", callId).put("error", e.message ?: "call failed")
                     }
                 }
-                if (Thread.currentThread().isInterrupted) return@submit
-                val seq = pushSeq.incrementAndGet()
-                try {
-                    httpPost("${cfg.relayUrl}/push?session=$sessionId&seq=$seq", cfg.token, reply.toString() + "\n", timeoutMs = 15_000, contentType = "application/x-ndjson")
-                } catch (_: Exception) {}
+                if (Thread.currentThread().isInterrupted || !isCurrent(gen)) return@submit
+                pushWithRetry(sessionId, gen, reply.toString() + "\n", timeoutMs = 15_000)
             } finally {
                 if (callId.isNotBlank()) inflight.remove(callId)
             }
@@ -461,7 +562,7 @@ class RelayClient(
         }
     }
 
-    private fun sleep(ms: Long) {
-        try { Thread.sleep(ms) } catch (_: InterruptedException) {}
+    companion object {
+        private val REVOCATION_CODES = setOf("device_revoked", "owner_removed", "token_revoked", "refresh_reuse_detected")
     }
 }
