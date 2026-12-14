@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -154,9 +155,14 @@ func readMetadata(path string) map[string]string {
 		return nil
 	}
 	defer file.Close()
+	return ReadMetadata(file)
+}
 
+// ReadMetadata scans the first lines of any script for `aos:key=value`
+// comments.
+func ReadMetadata(r io.Reader) map[string]string {
 	meta := map[string]string{}
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(r)
 	for line := 0; line < metadataScanLimit && scanner.Scan(); line++ {
 		text := strings.TrimSpace(scanner.Text())
 		text = strings.TrimLeft(text, "#/;'\" \t")

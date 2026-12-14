@@ -3,6 +3,7 @@ module github.com/muthuishere/aos
 go 1.26
 
 require (
+	github.com/coder/websocket v1.8.16
 	github.com/ebitengine/purego v0.11.3
 	github.com/godbus/dbus/v5 v5.1.0
 	github.com/makiuchi-d/gozxing v0.1.1
