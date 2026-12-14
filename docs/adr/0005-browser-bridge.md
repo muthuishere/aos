@@ -147,7 +147,9 @@ This runs scripts in pages where the person is signed in, so:
 - **Over an SSH socket and MCP**, `exec` is available like `tab click` is: who
   may use that connection may run scripts in the person's browser. That is the
   existing trust in a forwarded host socket, and it now reaches further.
-  `serve mcp --groups` leaves it out.
+  In MCP the group is **on by default**, like every other; a
+  `serve mcp --groups=...` list without `browser-ext` leaves it out. Nothing
+  works before a person has loaded the extension and allowed user scripts.
 
 ## Platforms and host (required)
 
@@ -177,7 +179,8 @@ debugging pipe and turns on Developer mode and "Allow user scripts" itself,
 | waking after 35 to 93 s without a server | passes on Chrome 158; not run elsewhere |
 | sign-in kept across a browser restart | a test cookie on a local page; only Chromium 145 also kept the test's extension, the others drop one loaded through the debugging pipe, so the test loads it again |
 | server, commands, WSL and SSH argument handling | unit tests on macOS, with a stand-in for the extension |
-| Windows amd64 and arm64 | **compiles and passes `go vet` only; nothing was run** |
+| the real `aos` with its detached server: four first commands at once, idle stop, uninstall | `TestServerProcess` on macOS |
+| Windows amd64 and arm64 | **compiles and passes `go vet` only; nothing was run** (the test PC was offline). `test/windows/browserext.cmd` is ready |
 
 Not tested: a person doing the setup by hand (Load unpacked, Allow user
 scripts) in an everyday profile; a hand-loaded extension after a browser

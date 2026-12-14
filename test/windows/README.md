@@ -18,6 +18,7 @@ run a `.cmd` there:
 | `edge.cmd [chrome]` | `tab read/type/click/open/close` and `watch tab` on a local page in Edge (or Chrome) with a throwaway profile, partly and completely covered, in front and minimised; also starting the browser and opening windows behind. Runs while real key presses stream into the window in front, and once with nobody typing. A step fails if the foreground changes even for a moment or one key press is lost. Takes over the keyboard and mouse for about four minutes |
 | `wt-tabs.cmd [old-tag ...]` | Windows Terminal tabs in the background, Calculator's first press, a Paint drag spike |
 | `hidden-desktop-spike.cmd` | running apps and aos on a hidden secondary desktop |
+| `browserext.cmd` | the `aos browser-ext` server: lock, detached start, idle stop, uninstall. No window, no browser, no focus. Build its two extra programs with `GOOS=windows GOARCH=amd64 go test -c -o out/appbridge.test.exe ./internal/appbridge` and `... -o out/browserext.test.exe ./test/browserext`. **Not run yet** |
 
 Each saves `shot-*.png` before/after every step and `shot-*results.json`
 next to itself, and closes only what it opened. `testform.exe <title>` is the
