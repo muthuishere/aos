@@ -30,12 +30,13 @@ const (
 	defaultAnswer = 30 * time.Second
 )
 
-// ReconnectWindow is how long a known instance may need to notice that the
+// DefaultReconnect is how long a known instance may need to notice that the
 // server is back. The browser add-on retries every 3 seconds.
-var ReconnectWindow = 5 * time.Second
+const DefaultReconnect = 5 * time.Second
 
-// heartbeat keeps the connection, and a browser's extension worker, alive.
-var heartbeat = 20 * time.Second
+// DefaultHeartbeat keeps the connection, and a browser's extension worker,
+// alive.
+const DefaultHeartbeat = 20 * time.Second
 
 // Options configure a Server.
 type Options struct {
@@ -45,6 +46,9 @@ type Options struct {
 	Version string   // of aos, so a newer CLI can replace an older server
 	// Idle stops the server after this long without work; 0 means never.
 	Idle time.Duration
+	// Reconnect and Heartbeat are for tests; 0 means the defaults.
+	Reconnect time.Duration
+	Heartbeat time.Duration
 	// Builds is the add-on build this aos ships, by app. An instance that says
 	// another one is asked to reload itself once.
 	Builds map[string]string
@@ -59,6 +63,7 @@ type Server struct {
 	started time.Time
 	port    int
 	stop    context.CancelFunc
+	over    chan struct{} // closed when Serve has returned
 
 	mu       sync.Mutex
 	conns    map[string]*conn // by instance ID
@@ -67,6 +72,7 @@ type Server struct {
 	subs     map[string]*subscription
 	reloaded map[string]bool
 	active   int
+	stopping bool // the state files are no longer this server's
 	lastWork time.Time
 	changed  chan struct{} // closed and replaced when an instance or pair changes
 }
@@ -95,10 +101,16 @@ type pair struct {
 
 // NewServer prepares a server; Serve runs it.
 func NewServer(opts Options) *Server {
+	if opts.Reconnect == 0 {
+		opts.Reconnect = DefaultReconnect
+	}
+	if opts.Heartbeat == 0 {
+		opts.Heartbeat = DefaultHeartbeat
+	}
 	s := &Server{
 		opts: opts, started: time.Now(), lastWork: time.Now(), stop: func() {},
 		conns: map[string]*conn{}, known: map[string]Instance{}, pairs: map[string]*pair{},
-		subs: map[string]*subscription{}, reloaded: map[string]bool{}, changed: make(chan struct{}),
+		subs: map[string]*subscription{}, reloaded: map[string]bool{}, over: make(chan struct{}), changed: make(chan struct{}),
 	}
 	for _, inst := range readKnown(opts.Dir) {
 		s.known[inst.ID] = inst
@@ -109,6 +121,7 @@ func NewServer(opts Options) *Server {
 // Serve answers on the listener until the context ends, /v1/shutdown is
 // called, or the server has been idle for Options.Idle.
 func (s *Server) Serve(ctx context.Context, l net.Listener) error {
+	defer close(s.over)
 	ctx, s.stop = context.WithCancel(ctx)
 	defer s.stop()
 	s.port = l.Addr().(*net.TCPAddr).Port
@@ -127,6 +140,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	case err = <-failed:
 	}
 	s.mu.Lock()
+	s.stopping = true
 	for _, c := range s.conns {
 		go c.ws.Close(websocket.StatusGoingAway, "aos bridge stopped")
 	}
@@ -365,7 +379,7 @@ func (s *Server) serveInstance(ctx context.Context, ws *websocket.Conn, inst Ins
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(heartbeat):
+			case <-time.After(s.opts.Heartbeat):
 				if send(ctx, ws, message{Type: "ping"}) != nil {
 					return
 				}
@@ -374,7 +388,7 @@ func (s *Server) serveInstance(ctx context.Context, ws *websocket.Conn, inst Ins
 	}()
 
 	for {
-		readCtx, done := context.WithTimeout(ctx, 3*heartbeat)
+		readCtx, done := context.WithTimeout(ctx, 3*s.opts.Heartbeat)
 		m, err := receive(readCtx, ws)
 		done()
 		if err != nil {
@@ -454,7 +468,9 @@ func (s *Server) notify() {
 func (s *Server) remember(inst Instance) {
 	inst.Connected = false
 	s.known[inst.ID] = inst
-	writeKnown(s.opts.Dir, s.known)
+	if !s.stopping {
+		writeKnown(s.opts.Dir, s.known)
+	}
 }
 
 // Matches reports whether the instance is one the target can mean.
@@ -492,7 +508,7 @@ func (s *Server) find(ctx context.Context, t Target, wait time.Duration) (*conn,
 				expected++
 			}
 		}
-		settled := expected == 0 || time.Since(s.started) >= ReconnectWindow
+		settled := expected == 0 || time.Since(s.started) >= s.opts.Reconnect
 		changed := s.changed
 		var names []string
 		for _, c := range match {
@@ -509,12 +525,12 @@ func (s *Server) find(ctx context.Context, t Target, wait time.Duration) (*conn,
 		}
 		left := time.Until(deadline)
 		if len(match) == 1 {
-			left = time.Until(s.started.Add(ReconnectWindow))
-		} else if left <= 0 || (expected == 0 && time.Since(s.started) >= ReconnectWindow) {
+			left = time.Until(s.started.Add(s.opts.Reconnect))
+		} else if left <= 0 || (expected == 0 && time.Since(s.started) >= s.opts.Reconnect) {
 			// Waiting only helps for an instance that has been here before.
 			return nil, errf(CodeNoInstance, "nothing that matches is connected")
 		} else if expected == 0 {
-			left = min(left, time.Until(s.started.Add(ReconnectWindow)))
+			left = min(left, time.Until(s.started.Add(s.opts.Reconnect)))
 		}
 		select {
 		case <-ctx.Done():

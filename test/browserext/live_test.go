@@ -34,6 +34,10 @@ func testBrowser(t *testing.T) string {
 }
 
 var buildAOS = sync.OnceValues(func() (string, error) {
+	// A machine without Go (a container, say) brings its own.
+	if exe := os.Getenv("AOS_BROWSER_EXT_PROGRAM"); exe != "" {
+		return filepath.Abs(exe)
+	}
 	dir, err := os.MkdirTemp("", "aos-browser-ext-")
 	if err != nil {
 		return "", err
@@ -48,7 +52,7 @@ var buildAOS = sync.OnceValues(func() (string, error) {
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if os.Getenv("AOS_BROWSER_EXT_TEST") != "" {
+	if os.Getenv("AOS_BROWSER_EXT_TEST") != "" && os.Getenv("AOS_BROWSER_EXT_PROGRAM") == "" {
 		if exe, err := buildAOS(); err == nil {
 			os.RemoveAll(filepath.Dir(exe))
 		}
@@ -213,6 +217,11 @@ func TestScripts(t *testing.T) {
 		a.fails(1, "TypeError: boom", "exec", "throw new TypeError('boom')", "--tab="+tab)
 		a.fails(1, "RangeError: late", "exec", "await new Promise((_, no) => setTimeout(() => no(new RangeError('late')), 50))", "--tab="+tab)
 		a.fails(1, "SyntaxError", "exec", "let = = 3", "--tab="+tab)
+		_, where, _ := a.try("", "exec", "const f = () => {\n  null.x\n}\nf()", "--tab="+tab)
+		if !strings.Contains(where, ":2:") || strings.Contains(where, "aos_") {
+			t.Errorf("does not say where: %s", where)
+		}
+		t.Log(where)
 		a.fails(3, "no tab", "exec", "1", "--tab=987654321")
 		a.fails(3, "no tab", "exec", "1", "--tab=nowhere.example")
 		a.fails(3, "no answer in 1s", "exec", "new Promise(() => {})", "--timeout=1s", "--tab="+tab)
@@ -309,7 +318,7 @@ func TestScripts(t *testing.T) {
 	t.Run("scripts not allowed", func(t *testing.T) {
 		b.allowUserScripts("meklcbamophjdgjcdkafekjdmhkgiegk", false)
 		eventually(t, "aos notices", func() bool { return strings.Contains(a.run("status"), "is off") })
-		a.fails(5, "Allow user scripts", "exec", "1", "--tab="+tab)
+		a.fails(6, "Allow user scripts", "exec", "1", "--tab="+tab)
 		a.run("tabs") // still works
 		b.allowUserScripts("meklcbamophjdgjcdkafekjdmhkgiegk", true)
 		eventually(t, "ready again", func() bool { return strings.Contains(a.run("status"), "ready") })
@@ -488,7 +497,7 @@ func TestListeners(t *testing.T) {
 		s := a.listen(counting, "--tab="+a.open(url+"/plain"))
 		b.stop()
 		s.want("end", "")
-		a.fails(5, "no connected browser", "exec", "1")
+		a.fails(6, "no connected browser", "exec", "1")
 	})
 }
 
@@ -585,7 +594,7 @@ func TestServerLifeAndSession(t *testing.T) {
 		t.Errorf("signed in as %s", got)
 	}
 	b.stop()
-	a.fails(5, "no connected browser", "exec", "1")
+	a.fails(6, "no connected browser", "exec", "1")
 	b = startBrowser(t, exe, data)
 	if !connects(status, 12*time.Second) {
 		// Newer browsers drop an extension that came through the debugging

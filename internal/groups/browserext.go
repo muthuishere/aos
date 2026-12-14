@@ -31,7 +31,7 @@ const (
 	browserExtPort = 14330 // tried first; another free one is used when taken
 
 	exitNoTab        = 3 // no such tab, or a --timeout was reached
-	exitNeedsPerson  = 5 // the extension is not there, or may not run scripts
+	exitNeedsPerson  = 6 // the extension is not there, or may not run scripts
 	browserTarget    = "[--browser=<name>] [--profile=<name>] [--instance=<id>]"
 	browserScriptArg = "<js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>]"
 )
@@ -195,7 +195,7 @@ func serveBrowserExt(ctx context.Context, c *cli.Ctx, idle time.Duration) error 
 	if err := appbridge.EnsureDir(dir); err != nil {
 		return err
 	}
-	release, err := appbridge.Lock(dir)
+	release, err := appbridge.Lock(ctx, dir)
 	if errors.Is(err, appbridge.ErrRunning) {
 		return nil // another first command was faster; its server serves both
 	}
@@ -344,6 +344,21 @@ func browserError(err error, inst *appbridge.Instance, t appbridge.Target) error
 	}
 	out := &browserFailure{err: e, code: 1, message: e.Message}
 	switch e.Code {
+	case "script":
+		// Where it was thrown; aos's own wrapper is not the person's business.
+		for _, line := range strings.Split(e.Stack, "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "at ") {
+				continue
+			}
+			if _, where, ours := strings.Cut(line, ".__aos_"); ours {
+				if _, where, ok := strings.Cut(where, " ("); ok {
+					out.message += "\n  at " + strings.TrimSuffix(where, ")")
+				}
+				break
+			}
+			out.message += "\n  " + line
+		}
 	case "no_tab":
 		out.code = exitNoTab
 	case appbridge.CodeTimeout:
@@ -600,9 +615,19 @@ func runBrowserUninstall(c *cli.Ctx, args []string) error {
 		}
 		c.Printf("removed the extension from %s\n", instanceTitle(known))
 	}
-	_ = client.Shutdown(ctx)
-	// The recipes are the person's own files: they stay.
-	for _, name := range []string{"token", "instances.json", "server.json", "server.log", "lock"} {
+	if err := client.Shutdown(ctx); err != nil {
+		return err
+	}
+	release, err := appbridge.Lock(ctx, dir) // once it really stopped
+	if err != nil {
+		return err
+	}
+	defer func() {
+		release()
+		_ = os.Remove(filepath.Join(dir, "lock"))
+		_ = os.Remove(dir) // only when empty: recipes are the person's own files
+	}()
+	for _, name := range []string{"token", "instances.json", "server.json", "server.log"} {
 		_ = os.Remove(filepath.Join(dir, name))
 	}
 	if err := browserext.Remove(dir); err != nil {
@@ -950,9 +975,6 @@ func runBrowserExec(c *cli.Ctx, args []string) error {
 			}
 			return &cli.ExitError{Code: failure.code}
 		}
-		if failure.err.Stack != "" {
-			c.Warnf("%s\n", failure.err.Stack)
-		}
 		return failure
 	}
 	var out struct {
@@ -1052,9 +1074,6 @@ func runBrowserListen(c *cli.Ctx, args []string) error {
 	case err != nil:
 		return err
 	case last.Type == "end" && last.Error != nil:
-		if last.Error.Stack != "" {
-			c.Warnf("%s\n", last.Error.Stack)
-		}
 		return browserError(last.Error, nil, req.Target)
 	case last.Reason == "unlisten" || count == 0 && last.Reason != "disconnected":
 		return nil

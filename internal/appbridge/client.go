@@ -17,6 +17,7 @@ var ErrNotRunning = errors.New("the aos bridge server is not running")
 
 const (
 	startTimeout  = 10 * time.Second
+	stopTimeout   = 5 * time.Second
 	healthTimeout = 2 * time.Second
 )
 
@@ -51,13 +52,8 @@ func Dial(ctx context.Context, dir string) (*Client, error) {
 func Ensure(ctx context.Context, dir, version string, start func() error) (*Client, error) {
 	c, err := Dial(ctx, dir)
 	if err == nil && c.ver != version {
-		if st, e := c.Status(ctx); e == nil && st.Active == 0 {
-			_ = c.Shutdown(ctx)
-			for until := time.Now().Add(3 * time.Second); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
-				if _, err = Dial(ctx, dir); err != nil {
-					break
-				}
-			}
+		if st, e := c.Status(ctx); e == nil && st.Active == 0 && c.Shutdown(ctx) == nil {
+			err = ErrNotRunning
 		}
 	}
 	if err == nil {
@@ -156,9 +152,17 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 	return st, c.call(ctx, http.MethodGet, "/v1/status", nil, &st)
 }
 
-// Shutdown stops the server.
+// Shutdown stops the server and waits until it answers no more.
 func (c *Client) Shutdown(ctx context.Context) error {
-	return c.call(ctx, http.MethodPost, "/v1/shutdown", nil, nil)
+	if err := c.call(ctx, http.MethodPost, "/v1/shutdown", nil, nil); err != nil {
+		return err
+	}
+	for until := time.Now().Add(stopTimeout); time.Now().Before(until); time.Sleep(25 * time.Millisecond) {
+		if _, err := c.health(ctx); err != nil {
+			return ctx.Err()
+		}
+	}
+	return fmt.Errorf("the aos bridge server did not stop in %s", stopTimeout)
 }
 
 // Request sends one request and returns the answer. The error is an *Error

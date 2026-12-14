@@ -24,6 +24,7 @@ description: >
   list tabs, find tab, switch tab, open tab, close tab, which terminal tab is in
   this folder, type into a terminal tab, watch a tab, wait for text in a tab,
   read a page, type into a page, click a button in a tab,
+  run JavaScript in a page of my own browser, scrape a page I am signed in to, listen for events in a page, set up the aos browser extension,
   add my own aos command, extend aos, write an aos plugin or adapter,
   wait until / tell me when: a build or process finishes, the network is back,
   a monitor is plugged in, a USB drive or headset connects, the battery is low
@@ -109,9 +110,12 @@ coordinates, unless the owner asked for exactly that.**
   the window or the text; `tab focus` / `tab close` found no matching tab;
   `watch ... --timeout` ran out before its condition was met.
   The message lists the closest labels it did see; retry with one of them.
+- **4** — several match (tabs, browsers) and aos will not guess: the message lists them.
 - **5** — gave up politely: the command needed focus or the pointer and the
   person kept using the machine for the whole wait (60 s). Use the targeted form,
   or retry later.
+- **6** — a person has to do something first: `browser-ext` needs its extension
+  loaded, the browser running, or "Allow user scripts" turned on. Tell them; do not retry.
 
 Exit 2 on Linux is fixable: `aos headless start --wm` provides a virtual
 display, and later commands adopt it automatically. On macOS and Windows it means
@@ -148,6 +152,7 @@ there is no logged-in session and the desktop commands cannot work at all.
 | many steps with logic, results feeding the next call, or parallel reads | `code run prog.js --json` / `code run - --input '{...}' --json` — ONE JavaScript program; import ready recipes first (`aos code modules`: `aos:layout` tile/sideBySide, `aos:ui` openApp/waitForText/clickThenExpect, `aos:snapshot` snapshot/shotEach), else call commands as `ops["window-list"]({})` (batch verb names); `Promise.all` for parallel; results are the parsed JSON (failures throw: try/catch); only the final value returns; `code check` first; no exec/shell; `references/code.md` |
 | let them watch | `remote share --monitor=2` — prints a LAN URL; the person opens it on a phone |
 | record a demo | ASK FIRST (monitor, audio), then `capture video start smart --monitor=N --audio=mic` … `capture video stop` → `<out>.final.mp4`; follow `references/recording-a-demo.md` |
+| run JavaScript in a page of the person's browser, signed in as them | `browser-ext exec 'document.title' --tab=example.com` · `--file=f.js` · `--recipe=tables` · `browser-ext open URL` · `browser-ext listen --recipe=clicks --count=1` (needs a one-time setup by the person; try `tab` first; `references/browser-ext.md`) |
 | wait for a condition | `watch process --name=X --exit` · `watch network --until=online` · `watch tab --url=U --match=T --reload=30s` · `watch window --app=A --match=T` · `watch url U --match=T` · `watch idle --for=10m` · `watch lock --until=unlocked` · `watch battery --below=20` · `watch display --until=added` · `watch device --until=added` · `watch camera --until=free` (all exit 0 when met, 3 on `--timeout`; chain with `&&`; `references/watch-and-observe.md`) |
 | react to changes | `watch clipboard --max=1` · `watch window --max=1` · `watch file P --recursive --max=1` — one JSON line per event |
 | disk and network facts | `disk top` (what fills the disk) · `disk list` · `network captive-portal` · `network wifi-qr` · `network speed` · `network public-ip` |
@@ -169,6 +174,7 @@ command with usage and examples. Load the guide that matches the intent:
 | visual loop, terminals, screen sharing rules | `references/automation.md` |
 | find a control by its text; read all text of a window | `references/find.md` |
 | browser and terminal tabs: list, switch, open, type into, close; read, type into and click a page, wait for text | `references/tabs.md` |
+| run scripts in pages of the person's own browser, listen for page events, recipes, set the extension up | `references/browser-ext.md` |
 | point at / label things on screen, hide private things | `references/draw.md` |
 | speak, with a subtitle in step | `references/speech.md` |
 | run many steps from YAML (batch) | `references/batch.md` |

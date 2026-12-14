@@ -96,7 +96,7 @@ func socketPlan(cmd *Command, rest []string, env func(string) string, exists fun
 		return token
 	}
 	out := make([]string, 0, len(rest))
-	for _, arg := range rest {
+	for _, arg := range joinPathFlags(route, rest) {
 		if name, value, ok := strings.Cut(arg, "="); ok && strings.HasPrefix(name, "--") && value != "" {
 			switch strings.TrimPrefix(name, "--") {
 			case "out", "preview":
@@ -106,7 +106,11 @@ func socketPlan(cmd *Command, rest []string, env func(string) string, exists fun
 				out = append(out, name+"="+placeholder(value))
 				continue
 			case "events", "file":
-				return nil, nil, fmt.Errorf("%s=%s is a file on this machine, which the host cannot read over the socket", name, value)
+				hint := ""
+				if route == "browser-ext exec" {
+					hint = ". Pipe it instead: aos " + route + " - < " + value
+				}
+				return nil, nil, fmt.Errorf("%s=%s is a file on this machine, which the host cannot read over the socket%s", name, value, hint)
 			}
 		}
 		if pathRoutes[route] && !strings.HasPrefix(arg, "-") && !strings.Contains(arg, "://") {

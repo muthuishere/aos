@@ -1,8 +1,10 @@
 package appbridge
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +38,13 @@ func WriteFile(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	// Windows refuses while somebody reads the old file, which takes no time.
+	for try := 0; ; try++ {
+		if err = os.Rename(tmp.Name(), path); err == nil || try == 10 {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // Token returns the secret shared by the server, the CLI and the add-ons,
@@ -134,19 +142,30 @@ func writeKnown(dir string, known map[string]Instance) {
 	}
 }
 
-// ErrRunning means another server already holds the lock.
+// ErrRunning means another server already answers for this directory.
 var ErrRunning = errors.New("the aos bridge server is already running")
 
 // Lock makes this process the only server for dir. The system releases it when
-// the process ends, however it ends.
-func Lock(dir string) (release func(), err error) {
+// the process ends, however it ends. A server that is just stopping still
+// holds it, so Lock waits for it; one that answers gives ErrRunning.
+func Lock(ctx context.Context, dir string) (release func(), err error) {
 	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	if err := lockFile(f); err != nil {
-		f.Close()
-		return nil, ErrRunning
+	for until := time.Now().Add(startTimeout); ; time.Sleep(25 * time.Millisecond) {
+		if err = lockFile(f); err == nil {
+			return func() { f.Close() }, nil
+		}
+		if _, e := Dial(ctx, dir); e == nil {
+			err = ErrRunning
+			break
+		}
+		if time.Now().After(until) || ctx.Err() != nil {
+			err = fmt.Errorf("another aos bridge server holds %s but does not answer: %w", f.Name(), err)
+			break
+		}
 	}
-	return func() { f.Close() }, nil
+	f.Close()
+	return nil, err
 }
