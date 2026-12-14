@@ -48,6 +48,15 @@ tasks:
     cmds:
       - go test ./test/e2e/ -v -timeout 20m
 
+  e2e:browser-ext:
+    desc: Test aos browser-ext in a dummy Chromium profile (Playwright, test harness only)
+    dir: test/browserext/playwright
+    env: { PLAYWRIGHT_SKIP_BROWSER_GC: "1" } # leave other projects' browsers alone
+    cmds:
+      - npm ci --ignore-scripts --no-audit --no-fund
+      - npx playwright install --no-shell chromium
+      - npx playwright test {{.CLI_ARGS}}
+
   doctor:
     desc: Diagnose this machine
     cmds:

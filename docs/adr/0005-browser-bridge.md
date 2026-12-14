@@ -176,11 +176,17 @@ debugging pipe and turns on Developer mode and "Allow user scripts" itself,
 |---|---|
 | macOS arm64: Chromium 145, Chrome 158, Chrome Canary 161, Brave 150 | all live tests pass |
 | Linux arm64: Chromium 156 in a container | all live tests pass |
+| macOS arm64: Chromium 145 through Playwright (`test/browserext/playwright`, test harness only) | 18 of 18 pass, and again three times over |
 | waking after 35 to 93 s without a server | passes on Chrome 158; not run elsewhere |
 | sign-in kept across a browser restart | a test cookie on a local page; only Chromium 145 also kept the test's extension, the others drop one loaded through the debugging pipe, so the test loads it again |
 | server, commands, WSL and SSH argument handling | unit tests on macOS, with a stand-in for the extension |
 | the real `aos` with its detached server: four first commands at once, idle stop, uninstall | `TestServerProcess` on macOS |
 | Windows amd64 and arm64 | **compiles and passes `go vet` only; nothing was run** (the test PC was offline). `test/windows/browserext.cmd` is ready |
+
+The Playwright tests need no private API for "Allow user scripts": they click
+the switch on `chrome://extensions` in a dummy profile, where the extension was
+loaded with `--load-extension`. There, extension, switch and sign-in all
+survived a browser restart.
 
 Not tested: a person doing the setup by hand (Load unpacked, Allow user
 scripts) in an everyday profile; a hand-loaded extension after a browser
