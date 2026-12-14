@@ -1,85 +1,89 @@
-# ADR 0005: `aos browser`, a browser bridge that runs scripts in the page
+# ADR 0005: `aos browser`, an extension bridge to run scripts in a real browser
 
-- Status: **Proposed** (design under review; open questions at the end)
+- Status: **Proposed** (design in discussion, not final; tracking issue #150, Linux #149)
 - Date: 2026-12-14
 
 ## Context
 
-`aos tab` drives browsers through accessibility only: it can read, click and
-type, but it cannot run JavaScript in a page, read cookies, or reach anything
-the accessibility tree does not show. We want a separate group that runs a
-script in the page's own context on any site and returns its result, plus
-tab control, screenshots and raw DevTools Protocol access.
+`aos tab` drives browsers through accessibility only: it reads, clicks and
+types, but cannot run JavaScript in a page or reach what the accessibility
+tree does not show. Agents need to run scripts inside pages of a **real**
+browser (Chrome, Edge, Brave, any Chromium browser, later Firefox) with real
+logged-in sessions. Automation builds (Playwright, Chrome for Testing) are
+refused: sites detect and block them.
 
-## Decision
+`aos tab` stays as it is. `aos browser` is a new, separate group.
 
-A Manifest V3 extension (shipped inside the aos binary) plus native messaging:
-
-```
-aos browser eval "document.title"
-   │  JSON over a local socket (<cache>/aos/browser/<pid>.sock, owner-only)
-   ▼
-aos   native messaging host, started by the browser itself (one per profile)
-   │  native messaging (stdin/stdout)
-   ▼
-aos extension (MV3)  ──►  page: run in page context (MAIN world), return the result
-```
-
-- No daemon and no TCP port: the browser starts `aos chrome-extension://<id>/`
-  when the extension loads, and it exits with the browser. The host manifest
-  allows only the extension's fixed id (pinned by the public key in
-  `manifest.json`).
-- Script on every site, tried in order:
-  1. `chrome.userScripts.execute`, world MAIN: not bound by the page's CSP
-     (Chrome/Edge 135+, after the one-time "Allow user scripts" toggle).
-  2. `scripting.executeScript` in MAIN, then `eval`: works where the CSP allows eval.
-  3. `chrome.debugger` `Runtime.evaluate`: works everywhere, top-level `await`;
-     shows the "debugging this browser" bar while attached.
-  `--via userscripts|scripting|debugger` forces one. The result is the last
-  statement's value, promises awaited, serialized to JSON (DOM nodes as HTML).
-  `chrome://`, `edge://` and the extension stores can never be scripted.
-
-Commands:
+## Decision (current draft)
 
 ```
-aos browser install [--browser chrome|edge|brave|chromium]
-aos browser uninstall
-aos browser status [--json]
-aos browser tabs [--json]
-aos browser eval <js> | --file f.js | -  [--tab ID|text] [--browser B] [--via ...] [--json]
-aos browser get url|title|html|text|links|selection|value|cookies [--selector css]
-aos browser click <css> · type <css> <text> [--enter] [--clear] · wait <css> [--timeout]
-aos browser open <url> · navigate <url> · reload · back · forward · close · activate
+aos browser eval --file x.js ──► aos browser server (127.0.0.1, WebSocket, token)
+                                       ▲  │
+                     extension connects│  │ requests / results / events
+                                       │  ▼
+                              extension background (service worker)
+                                 │ chrome.userScripts.execute (world MAIN)  ← script text or file content
+                                 │ runtime.onUserScriptMessage              ← events
+                                 ▼
+   tab (only when events are asked for): relay (USER_SCRIPT world) ⇄ DOM CustomEvents ⇄ agent (MAIN world)
+```
+
+- **Real browser + profile.** A new "aos" profile, or an existing one: what
+  matters is that aos knows the profile's folder and can open the browser with it.
+- **Extension, set up by hand once** on macOS and Windows. aos opens the right
+  pages and guides the person: Developer mode, Load unpacked, "Allow user
+  scripts". No admin rights needed.
+- **Local aos server** on `127.0.0.1`. A token is generated automatically and
+  stored in one place that both the server and the extension read. The server
+  refuses connections without the token and any Origin other than the aos
+  extension's. Any `aos browser ...` command starts the server, and the
+  browser profile, when they are not running.
+- **Many browsers and profiles at once.** Each connection says which browser
+  and profile it is; `--browser` / `--profile` pick one when several are connected.
+- **Scripts run in the page context, on every site.** `aos browser eval
+  "<js>"`, `--file x.js` or `-` for stdin: aos sends the content, and the
+  extension runs it with `chrome.userScripts.execute` in world MAIN, which the
+  page's CSP does not block. The last statement's value (promises awaited)
+  or the error comes back.
+- **Events only on request.** `aos browser events` injects a relay and an
+  agent into that tab; they talk through DOM CustomEvents, then extension
+  messaging, then the server. Nothing is injected into every page. Commands
+  only flow from aos to the page; nothing a page sends is taken as a command.
+- **Recipes.** Named scripts for common jobs (links, tables as JSON, form
+  fields, fill a form, article text). Users and agents add their own `.js`
+  files.
+- **Skill page** for agents: the flow, the recipes, `browser` versus `tab`.
+
+Commands (draft):
+
+```
+aos browser list | install | uninstall | status | serve
+aos browser tabs | open <url> | navigate | reload | back | forward | close | activate
+aos browser eval <js> | --file f.js | -      [--tab ID|text] [--browser B] [--profile P] [--json]
+aos browser run <recipe> [args] · recipes
+aos browser get url|title|html|text|links|cookies [--selector css]
+aos browser click <css> | type <css> <text> [--enter] | wait <css>
 aos browser screenshot [--out f.png] [--full]
-aos browser cdp <Method> [json]
+aos browser events [--type load,console,error,click,input]
 ```
-
-Install: aos writes the extension folder and registers the native host.
-Browsers refuse silent installs of extensions that are not in a store, so the
-person loads the folder once (`chrome://extensions`, Developer mode, Load
-unpacked). Later `install` / `aos update` reload it in place. Publishing to the
-Chrome Web Store and Edge Add-ons would remove the manual step.
 
 ## Platforms and host (required)
 
-1. **macOS:** host manifest in `~/Library/Application Support/<browser>/NativeMessagingHosts/`.
-   **Windows:** manifest file plus `HKCU\Software\<vendor>\<browser>\NativeMessagingHosts\com.muthuishere.aos`
-   (written with `x/sys/windows/registry`, no PowerShell); AF_UNIX socket under `%LocalAppData%`.
-   **Linux:** `~/.config/<browser>/NativeMessagingHosts/`.
-   Chrome, Edge, Brave, Chromium. Firefox and Safari: not in this ADR.
+1. **macOS and Windows:** first version. Extension set up by hand once; the
+   server is plain Go (no PowerShell on Windows).
+   **Linux:** fully automatic install (root, headless) is tracked in #149.
 2. **Host side:** `windows-host` (`"browser": true` in `hostTable`): the
    browser is on the person's screen.
-3. **From WSL:** `aos browser eval ...` runs through `aos.exe` against the
-   Windows browser; `--out` and `--file` paths are translated with `wslpath`.
+3. **From WSL:** `aos browser ...` runs through `aos.exe` against the Windows
+   browsers; `--file` and `--out` paths are translated with `wslpath`.
 
-## Consequences
+## Open
 
-Full scripting and DevTools access to the person's browser, for any process
-that can reach the per-user socket: the same trust as running `aos` itself.
+- Reuse the owner's existing Chromium bridge instead of starting over.
+- Adding browsers that are not on the list; a Firefox build.
+- The first recipe set; whether `events` is in v1.
 
-## Open questions
+## History
 
-1. Order: user scripts first, debugger as the fallback (proposed), or debugger first?
-2. Firefox later?
-3. Verb name: `eval`, `script` or `run`?
-4. Is owner-only socket access enough?
+An earlier draft used native messaging (the browser starts aos as its host);
+its extension and framing code are in commit 58d8610.
