@@ -48,11 +48,10 @@ package darwin
 // pixel size differs from the requested point size we redraw into a
 // point-sized bitmap context so the PNG's pixel grid IS the global
 // coordinate grid.
-static int wctl_capture_rect(double x, double y, double w, double h, const char *path) {
+static int wctl_capture_impl(double x, double y, double w, double h, const char *path,
+                             CGWindowListOption list, CGWindowID wid, CGWindowImageOption io) {
     if (!CGPreflightScreenCaptureAccess()) return WCTL_AUTO_DENIED;
-    CGImageRef img = CGWindowListCreateImage(
-        CGRectMake(x, y, w, h),
-        kCGWindowListOptionOnScreenOnly, kCGNullWindowID, kCGWindowImageDefault);
+    CGImageRef img = CGWindowListCreateImage(CGRectMake(x, y, w, h), list, wid, io);
     if (!img) return WCTL_AUTO_INTERNAL;
 
     if (CGImageGetWidth(img) != (size_t)w || CGImageGetHeight(img) != (size_t)h) {
@@ -82,6 +81,19 @@ static int wctl_capture_rect(double x, double y, double w, double h, const char 
     CFRelease(dest);
     CGImageRelease(img);
     return ok ? WCTL_AUTO_OK : WCTL_AUTO_WRITEFAIL;
+}
+
+static int wctl_capture_rect(double x, double y, double w, double h, const char *path) {
+    return wctl_capture_impl(x, y, w, h, path,
+        kCGWindowListOptionOnScreenOnly, kCGNullWindowID, kCGWindowImageDefault);
+}
+
+// Capture only window wid's own pixels inside the global point rect:
+// whatever covers the window is not in the image, so a share of one
+// window never shows the windows stacked on top of it.
+static int wctl_capture_window(long wid, double x, double y, double w, double h, const char *path) {
+    return wctl_capture_impl(x, y, w, h, path,
+        kCGWindowListOptionIncludingWindow, (CGWindowID)wid, kCGWindowImageBoundsIgnoreFraming);
 }
 
 // Same silent trust probe as adapter.go's wctl_ax_check (see file
@@ -233,6 +245,31 @@ func (a *Adapter) CaptureRect(bounds core.Rect, outPath string) error {
 	}
 }
 
+// CaptureWindowRect writes a PNG of window w's own pixels inside crop
+// (global points), leaving out every window that covers it.
+func (a *Adapter) CaptureWindowRect(w core.Window, crop core.Rect, outPath string) error {
+	wid, err := parseCGWindowID(w.ID)
+	if err != nil {
+		return err
+	}
+	if crop.W <= 0 || crop.H <= 0 {
+		return fmt.Errorf("capture: empty rect")
+	}
+	cPath := C.CString(outPath)
+	defer C.free(unsafe.Pointer(cPath))
+	switch rc := C.wctl_capture_window(C.long(wid), C.double(crop.X), C.double(crop.Y),
+		C.double(crop.W), C.double(crop.H), cPath); rc {
+	case 0:
+		return nil
+	case C.WCTL_AUTO_DENIED:
+		return core.ErrScreenCaptureDenied
+	case C.WCTL_AUTO_WRITEFAIL:
+		return fmt.Errorf("capture: writing PNG to %s failed", outPath)
+	default:
+		return fmt.Errorf("capturing window %s failed (CoreGraphics rc=%d)", w.ID, int(rc))
+	}
+}
+
 func (a *Adapter) CheckScreenCapture() bool {
 	return int(C.wctl_screen_capture_check()) == 1
 }
@@ -356,3 +393,7 @@ func (a *Adapter) Launch(app string) error {
 	}
 	return nil
 }
+
+// ReleaseWindowCapture: macOS needs nothing to keep a covered window
+// painting for CGWindowListCreateImage.
+func (a *Adapter) ReleaseWindowCapture(w core.Window) {}

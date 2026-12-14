@@ -1839,12 +1839,26 @@ aos remote share --monitor=2 --fps=8
 
 ### `aos remote url`
 
-Print the URL of the share running on this machine
+Print the URL of the screen or tab share running on this machine
 
 *display*
 
 ```bash
 aos remote url
+```
+
+### `aos remote tab`
+
+Share one browser tab (its page only) and its clicks/keys over the LAN until interrupted
+
+*display · blocking · platforms: darwin, windows*
+
+```bash
+aos remote tab (--id=<tab id> | --url=<substring> | --title=<substring>) [--app=<name>] [--view-only] [--port=<n>] [--fps=<n>] [--key=<k>]
+aos remote tab --url=docs.google.com
+aos remote tab --id=chrome:1658108662:1658109078 --view-only
+aos remote tab --title=Dashboard --app=Edge --fps=5
+# the tab must be the one its window shows; switch away and the share pauses
 ```
 
 

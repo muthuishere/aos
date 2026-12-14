@@ -48,7 +48,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `pkg` |  | `install`, `remove`, `search`, `list`, `refresh`, `upgrade`, `manager` |
 | `power` | `awake`, `awake off`, `awake status`, `status` |  |
 | `process` |  | `list`, `find`, `kill` |
-| `remote` | `share`, `url` |  |
+| `remote` | `share`, `url`, `tab` |  |
 | `say` | `aos say`, `voices`, `wait`, `stop` |  |
 | `serve` |  | `mcp`, `tools`, `files` |
 | `service` |  | `create`, `remove`, `start`, `stop`, `status`, `list` |
@@ -108,7 +108,7 @@ Once that is done:
   `aos obs audit`.
 - Refused with a reason:
   - non-screen commands (it is not remote exec)
-  - streams: `watch clipboard`, `watch window`, `remote share`
+  - streams: `watch clipboard`, `watch window`, `remote share`, `remote tab`
   - video files
   - commands that read a file on the server. For layouts, use
     `aos window arrange - < layout.json`.

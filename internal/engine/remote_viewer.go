@@ -12,7 +12,11 @@ import (
 // true screen point using the frame's natural pixel size and the
 // origin headers (screenshots are point-normalized: 1 image pixel == 1
 // screen point, so screenX = originX + naturalPixelX).
-func remoteViewerHTML(token string, pollMS int, title string) string {
+//
+// view is true for a share narrowed to a RemoteView (one browser tab): the
+// page then has no monitor picker, takes its frame size from /state, and
+// says when and why the share is paused.
+func remoteViewerHTML(token string, pollMS int, title string, view bool) string {
 	// Placeholder replacement (not Sprintf) because the embedded CSS/JS
 	// is full of literal % signs. The token is server-minted hex, safe
 	// to inline as a JS string literal.
@@ -20,6 +24,7 @@ func remoteViewerHTML(token string, pollMS int, title string) string {
 		"__TOKEN__", token,
 		"__TITLE__", html.EscapeString(title),
 		"__POLL__", strconv.Itoa(pollMS),
+		"__VIEW__", strconv.FormatBool(view),
 	)
 	return r.Replace(viewerTemplate)
 }
@@ -59,7 +64,7 @@ const viewerTemplate = `<!doctype html>
 <body>
 <header>
   <span class="dot"></span><b>__TITLE__</b>
-  <label>Monitor <select id="mon"></select></label>
+  <label id="monl">Monitor <select id="mon"></select></label>
   <label><input type="checkbox" id="ctl" checked> control</label>
   <button id="kbd" type="button" title="focus the type box (raises the keyboard on mobile)">⌨</button>
   <input id="kin" placeholder="tap here to type into the remote →"
@@ -72,6 +77,7 @@ const viewerTemplate = `<!doctype html>
 <script>
 const TOKEN = "__TOKEN__";
 const POLL = __POLL__;
+const VIEW = __VIEW__;
 const img = document.getElementById('screen');
 const monSel = document.getElementById('mon');
 const ctl = document.getElementById('ctl');
@@ -112,10 +118,29 @@ monSel.addEventListener('change', () => { monitor = monSel.value; applyGeometry(
 function startStream() {
   const u = '/stream?t=' + TOKEN + (monitor ? '&monitor=' + monitor : '') + '&_=' + Date.now();
   img.src = u;
-  status.textContent = 'live • ' + natW + '×' + natH;
+  if (!VIEW) status.textContent = 'live • ' + natW + '×' + natH;
 }
 img.addEventListener('error', () => { status.textContent = 'reconnecting…'; setTimeout(startStream, 1000); });
-img.addEventListener('load', () => { if (natW) status.textContent = 'live • ' + natW + '×' + natH; });
+img.addEventListener('load', () => { if (natW && !VIEW) status.textContent = 'live • ' + natW + '×' + natH; });
+
+// A view (one browser tab) can resize, move, or be paused when the tab is
+// not the one showing; /state says which, and the frame size clicks map to.
+async function pollState() {
+  try {
+    const r = await fetch('/state?t=' + TOKEN, { cache: 'no-store' });
+    const st = await r.json();
+    originX = 0; originY = 0; natW = st.width; natH = st.height;
+    const what = st.label ? st.label + ' • ' : '';
+    status.textContent = st.paused ? 'paused — ' + (st.reason || 'the tab is not showing') : 'live • ' + what + natW + '×' + natH;
+    img.style.opacity = st.paused ? '0.35' : '1';
+    if (!st.control) { ctl.checked = false; ctl.disabled = true; ctl.parentElement.title = 'view-only share'; }
+  } catch (e) { status.textContent = 'reconnecting…'; }
+}
+if (VIEW) {
+  document.getElementById('monl').style.display = 'none';
+  document.getElementById('hint').textContent = 'click / tap = click · double-tap = double-click · type in the box above · only this tab is shared';
+  setInterval(pollState, 1000);
+}
 
 // toScreen maps a client (clientX, clientY) point — from either a mouse
 // event or a touch point — to the true screen coordinate, using the
@@ -274,7 +299,7 @@ document.addEventListener('keydown', ev => {
   send({ type: 'key', combo: mods.concat([key]).join('+') });
 });
 
-loadMonitors().then(startStream);
+(VIEW ? pollState() : loadMonitors()).then(startStream);
 </script>
 </body>
 </html>`

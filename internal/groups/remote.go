@@ -41,7 +41,7 @@ func init() {
 			},
 			&cli.Command{
 				Group: "remote", Name: "url",
-				Summary:      "Print the URL of the share running on this machine",
+				Summary:      "Print the URL of the screen or tab share running on this machine",
 				NeedsDisplay: true,
 				Examples:     []string{"aos remote url"},
 				Run:          runRemoteURL,
@@ -74,6 +74,7 @@ type remoteState struct {
 	Port        int    `json:"port"`
 	PID         int    `json:"pid"`
 	StartedAt   string `json:"started_at"`
+	Tab         string `json:"tab,omitempty"` // set for `remote tab`
 }
 
 func remoteConfigPath(env func(string) string) string {
@@ -82,6 +83,12 @@ func remoteConfigPath(env func(string) string) string {
 
 func remoteStatePath(env func(string) string) string {
 	return filepath.Join(cli.ConfigDir(env), "remote-state.json")
+}
+
+// remoteTabStatePath is `remote tab`'s own record, so a screen share and a
+// tab share can run side by side without overwriting each other.
+func remoteTabStatePath(env func(string) string) string {
+	return filepath.Join(cli.ConfigDir(env), "remote-tab-state.json")
 }
 
 // loadRemoteConfig reads remote.json. A missing file is not an error — the
@@ -248,17 +255,32 @@ func runRemoteURL(c *cli.Ctx, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("`remote url` takes no arguments")
 	}
-	state, live := readRemoteState(c.Env)
-	if !live {
-		return &cli.ExitError{Code: 1, Message: "no share is running; start one with `aos remote share`"}
+	found := false
+	if state, live := readRemoteState(c.Env); live {
+		c.Println(state.URL)
+		c.Printf("%s\n", state.LoopbackURL)
+		found = true
 	}
-	c.Println(state.URL)
-	c.Printf("%s\n", state.LoopbackURL)
+	if state, live := readRemoteStateAt(remoteTabStatePath(c.Env)); live {
+		if found {
+			c.Println()
+		}
+		c.Printf("tab %s\n", state.Tab)
+		c.Println(state.URL)
+		c.Printf("%s\n", state.LoopbackURL)
+		found = true
+	}
+	if !found {
+		return &cli.ExitError{Code: 1, Message: "no share is running; start one with `aos remote share` or `aos remote tab`"}
+	}
 	return nil
 }
 
 func writeRemoteState(env func(string) string, state remoteState) error {
-	path := remoteStatePath(env)
+	return writeRemoteStateAt(remoteStatePath(env), state)
+}
+
+func writeRemoteStateAt(path string, state remoteState) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -283,7 +305,11 @@ func clearRemoteState(env func(string) string) {
 // can be recycled, and what a caller of `remote url` needs to know is whether
 // the URL they are about to open still answers.
 func readRemoteState(env func(string) string) (remoteState, bool) {
-	data, err := os.ReadFile(remoteStatePath(env))
+	return readRemoteStateAt(remoteStatePath(env))
+}
+
+func readRemoteStateAt(path string) (remoteState, bool) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return remoteState{}, false
 	}

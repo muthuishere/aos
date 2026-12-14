@@ -12,6 +12,22 @@ aos remote url                         # from another shell: the running share's
   it in the background and hand the person the URL from `remote url` (exit 1
   when nothing is running).
 - `--port` picks the port; `--key` sets the access key.
+- `remote tab` shares ONE browser tab instead of the desktop (macOS, Windows):
+
+  ```bash
+  aos remote tab --url=docs.google.com            # blocks; prints a LAN URL
+  aos remote tab --id=chrome:1:2 --view-only      # watch only, no clicks or keys
+  ```
+
+  Only the page area of that tab is streamed, captured from the browser
+  window alone: no tab strip, no address bar, no window that covers it. The
+  tab must be the one its window shows (else exit 3, like `tab read`); when
+  the person switches that window to another tab the share pauses until they
+  switch back. A viewer gets left clicks inside the page, typing, and editing
+  keys (enter, tab, arrows, copy/paste/undo); shortcuts that open, close or
+  switch tabs or reach the address bar are refused. A click or key brings the
+  browser window to the front. Same key rules (`--key`, `AOS_REMOTE_KEY`,
+  remote.json) and `remote url` as `remote share`.
 - Anything that puts the desktop on a public URL (a tunnel) needs the person's
   explicit yes every time, after saying plainly that anyone with the link can
   see and control the machine.

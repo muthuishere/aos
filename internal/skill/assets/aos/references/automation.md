@@ -79,7 +79,8 @@ If you only need the output, not a visible terminal, use `aos exec capture -- <c
 ## Sharing the screen
 
 `aos remote share [--monitor=N]` streams the screen and forwards mouse/keyboard
-on the **LAN** only and needs no confirmation. aos has no public tunnel. If the
+on the **LAN** only and needs no confirmation. `aos remote tab --url=<u>` shares
+only one browser tab's page (pauses when another tab is showing). aos has no public tunnel. If the
 human wants a public link (`windowctl remote --tunnel`, a `*.trycloudflare.com`
 URL anyone with the link can drive), say plainly that it puts desktop control on
 the public internet and get an explicit "yes" first, every time.

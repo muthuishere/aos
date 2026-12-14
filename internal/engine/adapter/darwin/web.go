@@ -316,6 +316,36 @@ static int wctl_front_pid(void) {
     return pid;
 }
 
+// wctl_web_area_bounds reads the global point rect of the web area of the
+// tab window wid of process pid is showing: the page, without the tab strip
+// and toolbar. Returns 0, or -1 not trusted, -2 no window, -3 no web area,
+// -4 no position or size.
+static int wctl_web_area_bounds(int pid, long wid, const char* title, double* x, double* y, double* w, double* h) {
+    if (!AXIsProcessTrusted()) return -1;
+    AXUIElementRef app = AXUIElementCreateApplication((pid_t)pid);
+    if (!app) return -2;
+    AXUIElementSetMessagingTimeout(app, 1.0);
+    AXUIElementRef win = wctl_web_window(app, wid, title);
+    if (!win) { CFRelease(app); return -2; }
+    int budget = 4000;
+    AXUIElementRef web = wctl_web_find(win, 0, &budget);
+    CFRelease(win);
+    CFRelease(app);
+    if (!web) return -3;
+    CFTypeRef pv = NULL, sv = NULL;
+    CGPoint p; CGSize sz;
+    int ok = AXUIElementCopyAttributeValue(web, kAXPositionAttribute, &pv) == kAXErrorSuccess && pv &&
+             AXUIElementCopyAttributeValue(web, kAXSizeAttribute, &sv) == kAXErrorSuccess && sv &&
+             AXValueGetValue((AXValueRef)pv, kAXValueCGPointType, &p) &&
+             AXValueGetValue((AXValueRef)sv, kAXValueCGSizeType, &sz);
+    if (pv) CFRelease(pv);
+    if (sv) CFRelease(sv);
+    CFRelease(web);
+    if (!ok) return -4;
+    *x = p.x; *y = p.y; *w = sz.width; *h = sz.height;
+    return 0;
+}
+
 static void wctl_web_release(void* el) { if (el) CFRelease((CFTypeRef)el); }
 
 static void wctl_web_enhance_off(int pid) {
@@ -506,4 +536,32 @@ func (a *Adapter) WebFocus(w core.Window, maxNodes, maxDepth, index int, role, l
 	}
 	C.wctl_web_release(held)
 	return nil, core.ErrWebFocus
+}
+
+// WebAreaBounds returns the global rect of the page area of the tab window w
+// is showing (the AXWebArea): no tab strip, no toolbar.
+func (a *Adapter) WebAreaBounds(w core.Window) (core.Rect, error) {
+	var wid int64
+	if w.ID != "" {
+		id, err := parseCGWindowID(w.ID)
+		if err != nil {
+			return core.Rect{}, err
+		}
+		wid = id
+	}
+	ct := C.CString(w.Title)
+	defer C.free(unsafe.Pointer(ct))
+	var x, y, cw, ch C.double
+	switch C.wctl_web_area_bounds(C.int(w.PID), C.long(wid), ct, &x, &y, &cw, &ch) {
+	case 0:
+	case -1:
+		return core.Rect{}, core.ErrAccessibilityDenied
+	case -2:
+		return core.Rect{}, fmt.Errorf("%w: window %s of %s is not in the accessibility tree", core.ErrNoMatch, w.ID, w.App)
+	case -3:
+		return core.Rect{}, errNoWebArea(w)
+	default:
+		return core.Rect{}, fmt.Errorf("the page area of window %s has no position or size", w.ID)
+	}
+	return core.Rect{X: int(x + 0.5), Y: int(y + 0.5), W: int(cw), H: int(ch)}, nil
 }

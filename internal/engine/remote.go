@@ -57,7 +57,45 @@ type RemoteOptions struct {
 	Key     string  // access token; must be >= 16 chars. Empty generates one.
 	Bind    string  // listen address; empty means all interfaces
 	Title   string  // viewer page title; empty means "aos remote"
+	// View, when set, replaces the monitor as what is shared: one browser
+	// tab rather than a whole screen. The server then never captures a
+	// monitor and never sends input of its own: every frame and every
+	// viewer action goes through the view, which decides what may be seen
+	// and touched.
+	View RemoteView
 }
+
+// RemoteView is something smaller than a monitor to share, such as one
+// browser tab. Coordinates it sees are relative to its own frame.
+type RemoteView interface {
+	// Capture writes the current frame as a point-normalized PNG to
+	// outPath and returns its size. It returns an error wrapping
+	// ErrRemotePaused when nothing may be shown right now: the stream
+	// then holds its last frame instead of sending a new one.
+	Capture(outPath string) (w, h int, err error)
+	// Input performs one viewer action; X and Y are relative to the top
+	// left of the frame. ErrRemoteViewOnly refuses control.
+	Input(a RemoteInput) error
+	// State is what the viewer shows: live or paused (and why), the
+	// frame size for mapping clicks, and whether control is allowed.
+	State() RemoteViewState
+}
+
+// RemoteViewState is the viewer's status line, served at /state.
+type RemoteViewState struct {
+	Paused  bool   `json:"paused"`
+	Reason  string `json:"reason,omitempty"`
+	Label   string `json:"label,omitempty"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	Control bool   `json:"control"`
+}
+
+// ErrRemotePaused: the view has nothing it may show at the moment.
+var ErrRemotePaused = errors.New("share paused")
+
+// ErrRemoteViewOnly: the share does not accept input.
+var ErrRemoteViewOnly = errors.New("this share is view-only")
 
 // RemoteHandle is a running server.
 type RemoteHandle struct {
@@ -113,6 +151,7 @@ func Remote(opts RemoteOptions) (*RemoteHandle, error) {
 		title = "aos remote"
 	}
 	srv := &remoteServer{
+		view:           opts.View,
 		title:          title,
 		defaultMonitor: opts.Monitor,
 		token:          key,
@@ -135,6 +174,7 @@ func Remote(opts RemoteOptions) (*RemoteHandle, error) {
 	mux.HandleFunc("/frame", srv.auth(srv.handleFrame))
 	mux.HandleFunc("/monitors", srv.auth(srv.handleMonitors))
 	mux.HandleFunc("/input", srv.auth(srv.handleInput))
+	mux.HandleFunc("/state", srv.auth(srv.handleState))
 	httpSrv := &http.Server{Handler: mux}
 
 	go func() {
@@ -181,6 +221,7 @@ func RemoteToken() string {
 }
 
 type remoteServer struct {
+	view           RemoteView
 	title          string
 	defaultMonitor *int
 	token          string
@@ -285,7 +326,10 @@ func (f *monitorFeed) captureLoop() {
 			f.mu.Unlock()
 			return
 		}
-		if cerr != nil {
+		if errors.Is(cerr, ErrRemotePaused) {
+			// Hold the last frame: viewers keep what they saw and read
+			// why from /state, and no stream is torn down.
+		} else if cerr != nil {
 			f.err = cerr
 		} else {
 			f.err = nil
@@ -302,10 +346,15 @@ func (f *monitorFeed) captureLoop() {
 // waitNext blocks until a frame newer than lastSeq exists (or the feed
 // stops / errors), returning a copy of the frame, its rect, and the new
 // seq. A stopped feed returns http.ErrServerClosed.
-func (f *monitorFeed) waitNext(lastSeq uint64) ([]byte, Rect, uint64, error) {
+func (f *monitorFeed) waitNext(ctx context.Context, lastSeq uint64) ([]byte, Rect, uint64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for f.seq == lastSeq && f.err == nil && !f.stopped {
+		// The loop broadcasts every tick, paused or not, so a viewer that
+		// left while a view was paused is noticed here and lets go.
+		if ctx.Err() != nil {
+			return nil, Rect{}, lastSeq, ctx.Err()
+		}
 		f.cond.Wait()
 	}
 	if f.stopped {
@@ -346,6 +395,14 @@ func (s *remoteServer) auth(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *remoteServer) handleMonitors(w http.ResponseWriter, r *http.Request) {
+	if s.view != nil {
+		// A view is one surface whose own top-left is the origin; the
+		// machine's real monitors are none of the viewer's business.
+		st := s.view.State()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]Monitor{{ID: 1, Width: st.Width, Height: st.Height, Focused: true}})
+		return
+	}
 	ms, err := ListMonitors()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -355,7 +412,22 @@ func (s *remoteServer) handleMonitors(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(ms)
 }
 
+// handleState reports live / paused and the frame size, so the viewer can
+// say why the picture stopped and map clicks onto a frame that resized.
+func (s *remoteServer) handleState(w http.ResponseWriter, r *http.Request) {
+	st := RemoteViewState{Control: true}
+	if s.view != nil {
+		st = s.view.State()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(st)
+}
+
 func (s *remoteServer) monitorFromQuery(r *http.Request) *int {
+	if s.view != nil {
+		return nil
+	}
 	monitorID := s.defaultMonitor
 	if q := r.URL.Query().Get("monitor"); q != "" {
 		if n, err := strconv.Atoi(q); err == nil && n >= 1 {
@@ -370,9 +442,7 @@ func (s *remoteServer) monitorFromQuery(r *http.Request) *int {
 // frames so we don't churn temp files. quality is the JPEG quality
 // (1-100). Returns the encoded bytes and the captured rect.
 func (s *remoteServer) captureJPEG(monitorID *int, tmpPath string, quality int, buf *bytes.Buffer) (Rect, error) {
-	s.screenshotMu.Lock()
-	rect, err := Screenshot(ScreenshotOptions{Monitor: monitorID, OutPath: tmpPath})
-	s.screenshotMu.Unlock()
+	rect, err := s.capturePNG(monitorID, tmpPath)
 	if err != nil {
 		return Rect{}, err
 	}
@@ -389,6 +459,18 @@ func (s *remoteServer) captureJPEG(monitorID *int, tmpPath string, quality int, 
 		return Rect{}, err
 	}
 	return rect, nil
+}
+
+// capturePNG writes the current frame to tmpPath: the view's, or the
+// monitor's when the share has no view.
+func (s *remoteServer) capturePNG(monitorID *int, tmpPath string) (Rect, error) {
+	s.screenshotMu.Lock()
+	defer s.screenshotMu.Unlock()
+	if s.view != nil {
+		w, h, err := s.view.Capture(tmpPath)
+		return Rect{W: w, H: h}, err
+	}
+	return Screenshot(ScreenshotOptions{Monitor: monitorID, OutPath: tmpPath})
 }
 
 // handleStream is the live path: an MJPEG (multipart/x-mixed-replace)
@@ -418,7 +500,7 @@ func (s *remoteServer) handleStream(w http.ResponseWriter, r *http.Request) {
 		if ctx.Err() != nil {
 			return
 		}
-		frame, rect, seq, err := feed.waitNext(lastSeq)
+		frame, rect, seq, err := feed.waitNext(ctx, lastSeq)
 		if err != nil {
 			return
 		}
@@ -460,9 +542,11 @@ func (s *remoteServer) handleFrame(w http.ResponseWriter, r *http.Request) {
 	_ = tmp.Close()
 	defer os.Remove(tmpPath)
 
-	s.screenshotMu.Lock()
-	rect, err := Screenshot(ScreenshotOptions{Monitor: monitorID, OutPath: tmpPath})
-	s.screenshotMu.Unlock()
+	rect, err := s.capturePNG(monitorID, tmpPath)
+	if errors.Is(err, ErrRemotePaused) {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -481,10 +565,11 @@ func (s *remoteServer) handleFrame(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// inputAction is the wire shape the viewer POSTs. X/Y are ALWAYS
-// absolute global coordinates (the viewer already added the frame
-// origin), so the server passes them through with no monitor context.
-type inputAction struct {
+// RemoteInput is the wire shape the viewer POSTs. For a monitor share X/Y
+// are absolute global coordinates (the viewer already added the frame
+// origin), so the server passes them through with no monitor context; for
+// a view they are relative to the view's frame.
+type RemoteInput struct {
 	Type   string `json:"type"` // "click" | "move" | "key" | "text"
 	X      int    `json:"x"`
 	Y      int    `json:"y"`
@@ -499,9 +584,22 @@ func (s *remoteServer) handleInput(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	var a inputAction
-	if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
+	var a RemoteInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&a); err != nil {
 		http.Error(w, "bad json: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if s.view != nil {
+		switch err := s.view.Input(a); {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.Is(err, ErrRemoteViewOnly):
+			http.Error(w, err.Error(), http.StatusForbidden)
+		case errors.Is(err, ErrRemotePaused):
+			http.Error(w, err.Error(), http.StatusConflict)
+		default:
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
 		return
 	}
 	var err error
@@ -535,7 +633,7 @@ func (s *remoteServer) handleInput(w http.ResponseWriter, r *http.Request) {
 
 func (s *remoteServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	var buf bytes.Buffer
-	buf.WriteString(remoteViewerHTML(s.token, int(s.frameInterval/time.Millisecond), s.title))
+	buf.WriteString(remoteViewerHTML(s.token, int(s.frameInterval/time.Millisecond), s.title, s.view != nil))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(buf.Bytes())
 }

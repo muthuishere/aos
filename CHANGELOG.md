@@ -2,6 +2,10 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## Unreleased
+
+- `aos remote tab (--id | --url | --title)`: share ONE browser tab over the LAN instead of the whole desktop (macOS, Windows). The link carries the access key, as with `remote share`. Only the tab's page area is streamed, captured from the browser window alone: no tab strip, no address bar, no window that covers it. When the window shows another tab, the share pauses until it shows this one again. Viewers get left clicks inside the page, typing, and editing keys. Shortcuts that open, close or switch tabs or reach the address bar are refused. `--view-only` refuses all input. `remote url` reports a running tab share too. See docs/adr/0005-remote-tab-share.md.
+
 ## v0.22.0 - 2026-12-13
 
 Windows: driving Edge or Chrome no longer takes focus. Still accessibility only: no browser flags, extension or debugging port.

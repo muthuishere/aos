@@ -265,3 +265,18 @@ type ElementTextSetter interface {
 type ElementPresser interface {
 	PressElementAt(w Window, x, y int) error
 }
+
+// WindowCapturer captures one window's own pixels — never the windows that
+// cover it — inside crop (global coordinates), as a point-normalized PNG.
+// ReleaseWindowCapture undoes whatever the capture did to keep the window
+// painting (Windows keeps a covered Chromium window awake).
+type WindowCapturer interface {
+	CaptureWindowRect(w Window, crop Rect, outPath string) error
+	ReleaseWindowCapture(w Window)
+}
+
+// WebAreaLocator reports the global rect of the page area of the tab a
+// browser window is showing: the web content, without tab strip or toolbar.
+type WebAreaLocator interface {
+	WebAreaBounds(w Window) (Rect, error)
+}
