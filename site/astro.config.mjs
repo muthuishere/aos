@@ -67,6 +67,7 @@ export default defineConfig({
 						{ label: 'WSL and SSH (the host)', slug: 'host' },
 						{ label: 'Extending it', slug: 'extending' },
 						{ label: 'Waiting for things (watch)', slug: 'watching' },
+						{ label: 'Live sessions (watch and act)', slug: 'live' },
 						{ label: 'Serving files', slug: 'serve-files' },
 						{ label: 'Watching a machine', slug: 'remote-share' },
 						{ label: 'Recording a demo', slug: 'capture-video' },

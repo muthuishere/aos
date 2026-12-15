@@ -46,6 +46,8 @@ var hostTable = map[string]bool{
 	"watch idle": true, "watch battery": true,
 	// Online, offline and Wi-Fi changes of the machine the person sits at.
 	"watch network": true,
+	// A live session watches and acts on the screen the person sees (ADR 0008).
+	"live": true,
 
 	// The agent's own machine.
 	"exec": false, "batch": false, "code": false, "process": false, "file": false, "pkg": false, "service": false,

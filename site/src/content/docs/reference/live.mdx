@@ -1,0 +1,257 @@
+---
+title: aos live
+description: An opt-in session that watches the screen, runs actions you can cancel, and yields to the person
+sidebar:
+  label: live
+  order: 1
+---
+
+<p class="cmd-lead">An opt-in session that watches the screen, runs actions you can cancel, and yields to the person</p>
+
+11 commands. Run `aos live --help` for the same list from the binary, or [see every group](../commands/).
+
+### aos live act
+
+<p class="cmd-lead">Queue an action in the session and return its id at once (--wait: until it ran and the screen answered)</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live act (click <x> <y> [--right|--middle] [--double] | move <x> <y> | type <text> [--app=<a>] | key <chord> [--app=<a>] | click-text <text> (--app=<a>|--title=<t>) | wait <ms>) [--lease=<l>] [--wait] [--timeout=<30s>] [--session=<id>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<x>` | | Required positional argument |
+| `<y>` | | One of these is required |
+| `<x>` | | Required positional argument |
+| `<y>` | | One of these is required |
+| `<text>` | | One of these is required |
+| `<chord>` | | One of these is required |
+| `<text>` | | Required positional argument |
+| `<ms>` | | Required positional argument |
+| `--right` |  | Optional |
+| `--middle` |  | Optional |
+| `--double` |  | Optional |
+| `--app` | `<a>` | Optional |
+| `--title` | `<t>` | One of these is required |
+| `--lease` | `<l>` | Optional |
+| `--wait` |  | Optional |
+| `--timeout` | `<30s>` | Optional. default 30s |
+| `--session` | `<id>` | Optional |
+
+```sh
+aos live act click 640 400 --lease=$AOS_LIVE_LEASE --wait
+aos live act type "hello world" --app=TextEdit
+aos live act key cmd+s
+aos live act click-text "Save" --app=TextEdit --wait
+# exit 5 when the person has control (they moved the mouse or typed); exit 2 for a wrong lease
+```
+
+### aos live cancel
+
+<p class="cmd-lead">Cancel an action by id, or the running action and the queue</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live cancel [<action-id>] [--session=<id>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<action-id>` | | Optional positional argument |
+| `--session` | `<id>` | Optional |
+
+```sh
+aos live cancel
+aos live cancel a3
+```
+
+### aos live estop
+
+<p class="cmd-lead">Emergency stop: end every live session (killing any that does not answer) and every aos drawing</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live estop
+```
+
+```sh
+aos live estop
+# exits 0 even when nothing was running
+```
+
+### aos live events
+
+<p class="cmd-lead">Print the session's events after a sequence number, waiting a bounded time for the first one</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live events [--since=<seq>] [--wait=<2s>] [--max=<200>] [--session=<id>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--since` | `<seq>` | Optional |
+| `--wait` | `<2s>` | Optional. default 2s |
+| `--max` | `<200>` | Optional. default 200 |
+| `--session` | `<id>` | Optional |
+
+```sh
+aos live events --wait=2s
+aos live events --since=42 --wait=5s --max=50
+# {events:[{seq,kind,t,...}], next, dropped}; ask again with --since=<next>
+```
+
+### aos live frame
+
+<p class="cmd-lead">Write the latest frame, or part of it, to a file you name (the only way frames reach disk)</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live frame --out=<file.png|file.jpg> [--region=<x,y,w,h>] [--quality=<70>] [--session=<id>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--out` | `file.png`, `file.jpg` | Required |
+| `--region` | `<x,y,w,h>` | Optional. comma-separated |
+| `--quality` | `<70>` | Optional. default 70 |
+| `--session` | `<id>` | Optional |
+
+```sh
+aos live frame --out=/tmp/now.png
+aos live frame --region=0,0,800,600 --out=/tmp/part.jpg --quality=60
+```
+
+### aos live pause
+
+<p class="cmd-lead">Hand control to the person: cancel actions and refuse new ones until resume</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live pause [--session=<id>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--session` | `<id>` | Optional |
+
+```sh
+aos live pause
+```
+
+### aos live resume
+
+<p class="cmd-lead">Take control back for the agent (refused while the person is still using the machine)</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live resume [--lease=<l>] [--force] [--session=<id>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--lease` | `<l>` | Optional |
+| `--force` |  | Optional |
+| `--session` | `<id>` | Optional |
+
+```sh
+aos live resume --lease=$AOS_LIVE_LEASE
+# exit 5 while the person used the mouse or keyboard in the last 2 s
+```
+
+### aos live start
+
+<p class="cmd-lead">Start a live session (opt-in): watch the screen, show an on-screen notice, print the session id and control lease</p>
+
+<p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live start --observe [--ax] [--fps=<10>] [--min-fps=<1>] [--monitor=<n> | --region=<x,y,w,h>] [--ttl=<30m>] [--lease-ttl=<10m>] [--no-lease] [--no-notice]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--observe` |  | Required |
+| `--ax` |  | Optional |
+| `--fps` | `<10>` | Optional. default 10 |
+| `--min-fps` | `<1>` | Optional. default 1 |
+| `--monitor` | `<n>` | Optional |
+| `--region` | `<x,y,w,h>` | Optional. comma-separated |
+| `--ttl` | `<30m>` | Optional. default 30m |
+| `--lease-ttl` | `<10m>` | Optional. default 10m |
+| `--no-lease` |  | Optional |
+| `--no-notice` |  | Optional |
+
+```sh
+aos live start --observe
+aos live start --observe --ax --fps=15 --monitor=2
+# prints {id, lease, pid, ...}; pass the lease to `live act` / `live resume` (or set AOS_LIVE_LEASE)
+# refuses when no on-screen notice can be shown; --no-notice allows that on a headless machine only
+```
+
+### aos live status
+
+<p class="cmd-lead">Show who has control, the capture rate, counters and latency percentiles</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live status [--session=<id>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--session` | `<id>` | Optional |
+
+```sh
+aos live status
+aos live status | jq .latency_ms
+```
+
+### aos live stop
+
+<p class="cmd-lead">End the session: remove the notice and forget every frame</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live stop [--session=<id>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--session` | `<id>` | Optional |
+
+```sh
+aos live stop
+```
+
+### aos live watch
+
+<p class="cmd-lead">Print the session's events as JSON lines until interrupted</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos live watch [--since=<seq>] [--session=<id>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--since` | `<seq>` | Optional |
+| `--session` | `<id>` | Optional |
+
+```sh
+aos live watch
+aos live watch | grep '"kind":"lease"'
+```

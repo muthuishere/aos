@@ -177,6 +177,7 @@ command with usage and examples. Load the guide that matches the intent:
 | `capture video` flags, camera modes, events format | `references/capture-video.md` |
 | files, clipboard, exec, processes, services, packages, audio, battery, network, system power (which need a yes) | `references/system-and-files.md` |
 | wait for a tab, window text, URL, network, idle, lock, process, battery, monitor, device, camera or mic; clipboard / file changes; audit what ran | `references/watch-and-observe.md` |
+| watch the screen continuously while acting, cancellable actions, the person taking over, emergency stop | `references/live-session.md` |
 | LAN share, headless Linux display, MCP server | `references/remote-headless-mcp.md` |
 | add your own commands (adapters, plugins) | `references/extending.md` |
 | WSL → Windows desktop, SSH → the person's laptop (the host) | `references/host-wsl-ssh.md` |
