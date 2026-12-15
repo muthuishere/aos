@@ -1,4 +1,4 @@
-// aos browser extension: the browser's end of `aos browser-ext` (ADR 0005).
+// aos browser extension: the browser's end of `aos browser-ext` (ADR 0009).
 //
 // It keeps one WebSocket to the aos server on 127.0.0.1 and answers requests:
 // tabs, open, exec, listen. Where the server is and the shared token are in

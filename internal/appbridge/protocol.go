@@ -1,5 +1,5 @@
 // Package appbridge is a small server on 127.0.0.1 that lets `aos` commands ask
-// an add-on running inside another app to do something (ADR 0005). The add-on
+// an add-on running inside another app to do something (ADR 0009). The add-on
 // opens one WebSocket per app instance (for a browser: per profile), says who
 // it is and what it can do, and answers requests. The server only matches
 // requests to instances and results to requests: it knows nothing about

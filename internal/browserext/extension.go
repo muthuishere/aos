@@ -1,4 +1,4 @@
-// Package browserext is the browser side of `aos browser-ext` (ADR 0005): the
+// Package browserext is the browser side of `aos browser-ext` (ADR 0009): the
 // extension aos ships, where it is unpacked, which browsers and profiles this
 // machine has, the setup page, and the recipes.
 package browserext

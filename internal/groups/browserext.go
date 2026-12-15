@@ -24,7 +24,7 @@ import (
 )
 
 // browser-ext runs scripts in, and opens tabs of, a browser the person uses,
-// through the aos extension they loaded into it once (ADR 0005). `aos tab`
+// through the aos extension they loaded into it once (ADR 0009). `aos tab`
 // stays what it is: accessibility only, nothing to install.
 
 const (

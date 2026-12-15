@@ -1,4 +1,4 @@
-# ADR 0005: `aos browser-ext`, scripts in the person's own browser through a bundled extension
+# ADR 0009: `aos browser-ext`, scripts in the person's own browser through a bundled extension
 
 - Status: **Accepted** (owner, 2026-12-14; tracking issue #150, automatic Linux install #149)
 - Date: 2026-12-14
