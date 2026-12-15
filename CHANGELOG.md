@@ -2,6 +2,11 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## Unreleased
+
+- `aos browser-ext`: run JavaScript in the pages of the browser you already use (Chrome, Edge, Brave, Vivaldi, Chromium 135+), through an extension that ships inside aos. `install` guides you through loading it once per profile (Developer mode, Load unpacked, Allow user scripts); aos changes no browser setting itself. `tabs`, `open`, `exec` (inline, `--file`, stdin, `--recipe`, `--input`), `listen` / `unlisten` for events from a page, `status`, `profiles`, `recipes`, `uninstall`. Several browsers and profiles at once.
+- The local server behind it needs no care: the first command starts it, it answers only to aos and the extension (127.0.0.1, a token both sides prove), and it stops after 300 s without a request or a listener (`browser-ext-idle`). `aos tab` is unchanged. See docs/adr/0009-browser-bridge.md.
+
 ## v0.22.0 - 2026-12-13
 
 Windows: driving Edge or Chrome no longer takes focus. Still accessibility only: no browser flags, extension or debugging port.
