@@ -1261,6 +1261,127 @@ aos launch Slack --or-focus   # raise Slack's window if it is open, else start i
 ```
 
 
+## live
+
+An opt-in session that watches the screen, runs actions you can cancel, and yields to the person
+
+### `aos live start`
+
+Start a live session (opt-in): watch the screen, show an on-screen notice, print the session id and control lease
+
+*display*
+
+```bash
+aos live start --observe [--ax] [--fps=<10>] [--min-fps=<1>] [--monitor=<n> | --region=<x,y,w,h>] [--ttl=<30m>] [--lease-ttl=<10m>] [--no-lease]
+aos live start --observe
+aos live start --observe --ax --fps=15 --monitor=2
+# prints {id, lease, pid, ...}; pass the lease to `live act` / `live resume` (or set AOS_LIVE_LEASE)
+```
+
+### `aos live events`
+
+Print the session's events after a sequence number, waiting a bounded time for the first one
+
+```bash
+aos live events [--since=<seq>] [--wait=<2s>] [--max=<200>] [--session=<id>]
+aos live events --wait=2s
+aos live events --since=42 --wait=5s --max=50
+# {events:[{seq,kind,t,...}], next, dropped}; ask again with --since=<next>
+```
+
+### `aos live watch`
+
+Print the session's events as JSON lines until interrupted
+
+*blocking*
+
+```bash
+aos live watch [--since=<seq>] [--session=<id>]
+aos live watch
+aos live watch | grep '"kind":"lease"'
+```
+
+### `aos live frame`
+
+Write the latest frame, or part of it, to a file you name (the only way frames reach disk)
+
+```bash
+aos live frame --out=<file.png|file.jpg> [--region=<x,y,w,h>] [--quality=<70>] [--session=<id>]
+aos live frame --out=/tmp/now.png
+aos live frame --region=0,0,800,600 --out=/tmp/part.jpg --quality=60
+```
+
+### `aos live act`
+
+Queue an action in the session and return its id at once (--wait: until it ran and the screen answered)
+
+```bash
+aos live act (click <x> <y> [--right|--middle] [--double] | move <x> <y> | type <text> [--app=<a>] | key <chord> [--app=<a>] | click-text <text> (--app=<a>|--title=<t>) | wait <ms>) [--lease=<l>] [--wait] [--timeout=<30s>] [--session=<id>]
+aos live act click 640 400 --lease=$AOS_LIVE_LEASE --wait
+aos live act type "hello world" --app=TextEdit
+aos live act key cmd+s
+aos live act click-text "Save" --app=TextEdit --wait
+# exit 5 when the person has control (they moved the mouse or typed); exit 2 for a wrong lease
+```
+
+### `aos live cancel`
+
+Cancel an action by id, or the running action and the queue
+
+```bash
+aos live cancel [<action-id>] [--session=<id>]
+aos live cancel
+aos live cancel a3
+```
+
+### `aos live pause`
+
+Hand control to the person: cancel actions and refuse new ones until resume
+
+```bash
+aos live pause [--session=<id>]
+aos live pause
+```
+
+### `aos live resume`
+
+Take control back for the agent (refused while the person is still using the machine)
+
+```bash
+aos live resume [--lease=<l>] [--force] [--session=<id>]
+aos live resume --lease=$AOS_LIVE_LEASE
+# exit 5 while the person used the mouse or keyboard in the last 2 s
+```
+
+### `aos live status`
+
+Show who has control, the capture rate, counters and latency percentiles
+
+```bash
+aos live status [--session=<id>]
+aos live status
+aos live status | jq .latency_ms
+```
+
+### `aos live stop`
+
+End the session: remove the notice and forget every frame
+
+```bash
+aos live stop [--session=<id>]
+aos live stop
+```
+
+### `aos live estop`
+
+Emergency stop: end every live session (killing any that does not answer) and every aos drawing
+
+```bash
+aos live estop
+# exits 0 even when nothing was running
+```
+
+
 ## media
 
 What is playing, and play / pause / skip

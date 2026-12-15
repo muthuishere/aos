@@ -10,3 +10,4 @@ site/src/data/registry.json
 marketing/
 # Windows test helpers built on the Mac
 *.exe
+test/live/linux/bin/
