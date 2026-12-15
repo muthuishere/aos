@@ -25,6 +25,6 @@ $AOS live events --since=0 --wait=0 --max=1000 | tr ',' '\n' | grep -c '"kind":"
 $AOS live stop >/dev/null
 
 echo "== bench"
-/work/bin/bench -aos $AOS -n ${N:-20} -key Return -gap 400ms -takeover "xdotool mousemove 5 5"
+/work/bin/bench -aos $AOS -n ${N:-20} -type x -gap 400ms -takeover "xdotool mousemove 5 5"
 echo "== estop with nothing running"
 $AOS live estop

@@ -103,13 +103,13 @@ func main() {
 			run = append(run, float64(a.EndedMs-a.StartedMs))
 			if a.Feedback == "frame" {
 				e2e = append(e2e, float64(a.FeedbackMs-a.AcceptedMs))
-				fb = append(fb, float64(a.FeedbackMs-a.EndedMs))
+				fb = append(fb, float64(a.FeedbackMs-a.StartedMs))
 			}
 		}
 		time.Sleep(*gap)
 	}
 	report["actions"] = map[string]any{"asked": *n, "done": ok, "with_feedback": len(fb),
-		"accepted_to_feedback_ms": pct(e2e), "ended_to_feedback_ms": pct(fb), "run_ms": pct(run)}
+		"accepted_to_feedback_ms": pct(e2e), "started_to_feedback_ms": pct(fb), "run_ms": pct(run)}
 
 	if *takeover != "" || *manual {
 		long := strings.Repeat("takeover test ", 60)

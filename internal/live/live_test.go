@@ -228,7 +228,7 @@ func TestActionGetsFeedbackFromTheNextChangedFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := s.Wait(a, 2*time.Second)
-	if got.State != "done" || got.Feedback != "frame" || got.FeedbackMs < got.EndedMs {
+	if got.State != "done" || got.Feedback != "frame" || got.FeedbackMs < got.StartedMs {
 		t.Fatalf("got %+v", got)
 	}
 }

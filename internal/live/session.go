@@ -142,10 +142,12 @@ type Action struct {
 	FeedbackMs int64          `json:"feedback_ms,omitempty"`
 	Feedback   string         `json:"feedback,omitempty"` // frame | none
 
-	ctx    context.Context
-	cancel context.CancelFunc
-	ended  time.Time
-	fbDone chan struct{}
+	ctx     context.Context
+	cancel  context.CancelFunc
+	started time.Time
+	ended   time.Time
+	fbDone  chan struct{}
+	doneCh  chan struct{}
 }
 
 type frame struct {
@@ -358,20 +360,26 @@ func (s *Session) sleep(d time.Duration) bool {
 	}
 }
 
-// feedbackLocked: the first changed frame captured after an action ended
-// is that action's feedback.
+// feedbackLocked: the first changed frame that finished after an action
+// started is that action's feedback. A capture already running when the
+// action began can catch the change, and the screen may answer before
+// the call that sent the input returns.
 func (s *Session) feedbackLocked(f *frame) {
 	keep := s.pendingFB[:0]
 	for _, a := range s.pendingFB {
-		if !f.capture.Before(a.ended) {
+		if f.ready.After(a.started) {
 			a.FeedbackMs = f.ready.UnixMilli()
 			a.Feedback = "frame"
-			lat := ms(f.ready.Sub(a.ended))
+			lat := ms(f.ready.Sub(a.started))
 			s.latFeedback = addSample(s.latFeedback, lat)
-			s.ring.add("feedback", map[string]any{
+			ev := map[string]any{
 				"id": a.ID, "frame": f.seq, "latency_ms": round3(lat),
 				"since_accepted_ms": f.ready.UnixMilli() - a.AcceptedMs,
-			})
+			}
+			if !a.ended.IsZero() {
+				ev["after_end_ms"] = round3(ms(f.ready.Sub(a.ended)))
+			}
+			s.ring.add("feedback", ev)
 			close(a.fbDone)
 			continue
 		}
@@ -383,13 +391,23 @@ func (s *Session) feedbackLocked(f *frame) {
 func (s *Session) feedbackTimeoutLocked() {
 	keep := s.pendingFB[:0]
 	for _, a := range s.pendingFB {
-		if time.Since(a.ended) > 3*time.Second {
+		if !a.ended.IsZero() && time.Since(a.ended) > 3*time.Second {
 			a.Feedback = "none"
 			s.ring.add("feedback", map[string]any{"id": a.ID, "frame": nil, "latency_ms": nil, "note": "no change on screen within 3s"})
 			close(a.fbDone)
 			continue
 		}
 		keep = append(keep, a)
+	}
+	s.pendingFB = keep
+}
+
+func (s *Session) dropPendingLocked(a *Action) {
+	keep := s.pendingFB[:0]
+	for _, p := range s.pendingFB {
+		if p != a {
+			keep = append(keep, p)
+		}
 	}
 	s.pendingFB = keep
 }
@@ -425,7 +443,7 @@ func (s *Session) Submit(spec ActionSpec, lease string) (*Action, error) {
 	s.nextAction++
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &Action{ID: fmt.Sprintf("a%d", s.nextAction), Spec: spec, State: "queued", AcceptedMs: time.Now().UnixMilli(),
-		ctx: ctx, cancel: cancel, fbDone: make(chan struct{})}
+		ctx: ctx, cancel: cancel, fbDone: make(chan struct{}), doneCh: make(chan struct{})}
 	s.queue = append(s.queue, a)
 	s.remember(a)
 	s.ring.add("action", actionFields(a))
@@ -444,10 +462,12 @@ func (s *Session) remember(a *Action) {
 func (s *Session) Wait(a *Action, timeout time.Duration) Action {
 	t := time.NewTimer(timeout)
 	defer t.Stop()
-	select {
-	case <-a.fbDone:
-	case <-t.C:
-	case <-s.stopped:
+	for _, ch := range []chan struct{}{a.doneCh, a.fbDone} {
+		select {
+		case <-ch:
+		case <-t.C:
+		case <-s.stopped:
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -480,9 +500,12 @@ func (s *Session) executor() {
 			}
 			s.current = a
 			a.State = "running"
-			a.StartedMs = time.Now().UnixMilli()
+			a.started = time.Now()
+			a.StartedMs = a.started.UnixMilli()
+			s.pendingFB = append(s.pendingFB, a)
 			s.ring.add("action", actionFields(a))
 			s.mu.Unlock()
+			signal(s.wake) // back to the full rate while the action runs
 
 			err := s.exec(a)
 
@@ -521,15 +544,15 @@ func (s *Session) finishLocked(a *Action, state, reason string, err error) {
 	}
 	s.counts[state]++
 	s.ring.add("action", actionFields(a))
-	if state == "done" {
-		s.pendingFB = append(s.pendingFB, a)
-	} else {
+	if state != "done" {
+		s.dropPendingLocked(a)
 		select {
 		case <-a.fbDone:
 		default:
 			close(a.fbDone)
 		}
 	}
+	close(a.doneCh)
 	a.cancel()
 }
 

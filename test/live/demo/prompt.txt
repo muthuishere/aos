@@ -1,0 +1,4 @@
+You are testing a computer-use tool. An MCP server named "aos" is connected; use ONLY its live_* tools (each takes {"args": [...]} like CLI arguments). Do not run shell commands.
+Task: on the remote screen there is a terminal window. Using an aos live session, make the terminal run the command: echo codex-ok > /tmp/codex.txt
+Steps: 1) live_start with args ["--observe"]; it returns JSON with a "lease". 2) live_act with args ["type", "echo codex-ok > /tmp/codex.txt", "--lease=<lease>", "--wait"]. 3) live_act with args ["key", "Return", "--lease=<lease>", "--wait"]. 4) live_events with args ["--since=0", "--wait=0"] and confirm frame events show the screen changed after your actions. 5) live_stop with args [].
+Finally print one short report line per action: id, state, feedback, and feedback_ms minus started_ms. Never print the lease.

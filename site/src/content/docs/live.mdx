@@ -1,0 +1,67 @@
+---
+title: Live sessions
+description: aos live watches the screen continuously, runs actions an agent can cancel, and hands control to the person the moment they touch the mouse or keyboard. Opt-in, local, nothing saved.
+---
+
+`aos live` is for agents that need to see what happens *while* they act, and
+for people who want to step in at any moment. It is opt-in: nothing watches
+the screen until someone runs `aos live start --observe`, and a notice stays
+on screen for as long as the session runs.
+
+## The loop
+
+```sh
+L=$(aos live start --observe --ax | jq -r .lease)
+aos live events --wait=2s                    # a baseline frame and the focused window's controls
+aos live act click-text "Save" --app=TextEdit --lease=$L --wait
+aos live events --since=<next> --wait=2s     # what changed, with timestamps
+aos live stop
+```
+
+Every command except `live watch` returns at once or after a bounded wait, so
+the same loop works from a terminal, through [`aos serve mcp`](/aos/mcp/), over
+SSH and from WSL ([the host](/aos/host/)).
+
+## What the session sends
+
+| event | carries |
+|---|---|
+| `frame` | the changed rectangles, the fraction of the screen that changed, when the capture began and when it was ready, the current frame rate |
+| `ax` (with `--ax`) | controls added, removed or changed in the focused window (role, text, bounds) |
+| `action` | queued → running → done / failed / cancelled, with the reason |
+| `feedback` | the first changed frame after an action started, and how long it took |
+| `lease` | who has control: `agent`, `human` or `paused` |
+
+Nothing is sent while the screen is still. The rate drops towards
+`--min-fps` and jumps back to `--fps` on a change, an action or the person's
+input. A reader that falls behind is told how many events it `dropped`.
+
+## The person always wins
+
+- Their mouse or keyboard input cancels the running action and the queue,
+  and moves control to them. New actions exit 5 until `aos live resume`, which
+  waits for 2 s of quiet.
+- aos tells their input from its own: on macOS by the event's source
+  process (hardware events carry 0), on Windows by the injected flag of
+  low-level hooks. On Linux only a pointer move counts.
+- Escape pressed twice ends the session (macOS, Windows).
+- `aos live estop` ends every session and every aos drawing, even one that
+  does not answer.
+
+## Privacy
+
+Frames stay in the session's memory. Nothing is uploaded. Only
+`aos live frame --out=<file>` writes a frame, to the path you name, and
+`aos live stop` forgets them all. The session listens on 127.0.0.1 with a
+random token kept in a per-user file; reach it from elsewhere through the
+authenticated `serve mcp`.
+
+## Platforms
+
+| | capture | the person's input | notice on screen |
+|---|---|---|---|
+| macOS | in memory (Screen Recording permission) | event tap (Accessibility) | yes |
+| Windows | in memory (GDI) | low-level hooks | yes |
+| Linux X11 | ImageMagick `import` | pointer moves only | no (warning) |
+
+Design and measurements: `docs/adr/0008-live-session.md` in the repository.

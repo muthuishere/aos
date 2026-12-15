@@ -49,7 +49,7 @@ command except `live watch` returns at once or within a bounded wait.
 | `live start --observe [--ax] [--fps=2..30] [--monitor=N\|--region=x,y,w,h] [--ttl=10m]` | Starts a session (explicit opt-in: without `--observe` it refuses). Prints `{id, lease, pid}`. Shows an on-screen "aos live: observing" indicator for the whole session. |
 | `live events [--since=N] [--wait=2s] [--max=200]` | Events after sequence N, waiting up to `--wait` for the first one. Returns `{events, next, dropped}`. Bounded, so it works through MCP. |
 | `live watch` | The same events as NDJSON until Ctrl-C (`Blocking`, CLI only). |
-| `live frame [--seq=N] [--region=...] --out=file.png\|.jpg` | Writes the latest (or a recent) frame, or part of it, to a file the caller names. The only way frames reach disk. |
+| `live frame [--region=...] --out=file.png\|.jpg` | Writes the latest frame, or part of it, to a file the caller names. The only way frames reach disk. |
 | `live act <click x y \| click-text "label" \| type "text" \| key chord \| move x y \| scroll ...> [--lease=L] [--wait]` | Queues an action and returns its id at once (`--wait` waits for it to finish and for the first changed frame after it). |
 | `live cancel [action-id]` | Cancels the running action (and the queue with no id). |
 | `live pause`, `live resume` | Pause hands control to the person. Resume takes it back (refused while the person is active). |
@@ -71,19 +71,21 @@ event was emitted) plus:
   later work.
 - `action`: `id`, `state` (`queued`, `running`, `done`, `failed`,
   `cancelled`), `accepted_ms`, `started_ms`, `ended_ms`, `feedback_ms`
-  (ready time of the first changed frame captured after the action ended).
+  (ready time of the first changed frame that finished after the action
+  started: a capture already running can catch the change, and the screen
+  can answer before the call that sent the input returns).
 - `lease`: `holder` (`agent`, `human`, `paused`), `reason`
   (`human-input`, `pause`, `resume`, `expired`).
 - `stopped`: `reason`.
 
 ### Observation loop
 
-- Capture into memory (optional adapter interface `core.ImageCapturer`,
-  `CaptureImage(Rect) (*image.RGBA, error)`; macOS CoreGraphics, Windows
-  BitBlt). Where an adapter lacks it (Linux today) the loop falls back to
+- Capture into memory (optional adapter method `CaptureImageInto(Rect,
+  *image.RGBA)`, reusing two buffers; macOS CoreGraphics, Windows BitBlt;
+  an adapter with the computer-use work's `CaptureImage(Rect)` is used too). Where an adapter lacks it (Linux today) the loop falls back to
   `CaptureRect` into a private temp file deleted at once, and `status` says
   `"capture":"file"`.
-- Change detection: hash 32x32 tiles, compare with the previous frame, merge
+- Change detection: compare 32x32 tiles row by row (memcmp), compare with the previous frame, merge
   changed tiles into rectangles. A frame with no change emits nothing.
 - Adaptive rate: after a change, run at `--fps` (default 10); with no change,
   halve towards 1 fps; an action or human input bumps it back up.
@@ -99,8 +101,10 @@ event was emitted) plus:
 - **Human input wins.** A monitor samples about every 50 ms. Input that is not
   aos's own moves the lease to `human`, cancels the running action and the
   queue, and emits a `lease` event. Signals, per platform:
-  - macOS: HID idle time from `CGEventSourceSecondsSinceLastEventType`
-    (cheap, no process spawn) plus pointer divergence from where aos last put it.
+  - macOS: a listen-only event tap that counts only events whose source
+    process is 0 (hardware). Measured 2026-12-15: real mouse moves arrive
+    with pid 0 and state 1, a move aos posts arrives with aos's pid and
+    state 0, so aos's own input never looks like the person.
   - Windows: low-level mouse and keyboard hooks, which flag injected input
     (`LLMHF_INJECTED` / `LLKHF_INJECTED`), so real input is told apart from aos's.
   - Linux: `xprintidle` and pointer divergence, with aos's own input masked; weaker.
@@ -173,6 +177,17 @@ Measured on the platforms actually available, from the event timestamps:
 - a real task driven end to end by two agent harnesses.
 
 Platforms not tested are named in the PR.
+
+## Measured (2026-12-15, commit on feat/live-session)
+
+| where | capture → observation p50 / p95 | action start → first changed frame p50 / p95 | takeover | CPU (one core) | memory |
+|---|---|---|---|---|---|
+| macOS 26, M-series, monitor 2 at 1920x1080, owner working, observe only | 30.6 / 47.3 ms (55 frames) | not run (needs the owner's OK to send input) | not run | ~10% | 310 MB RSS, flat (51 MB for a 640x480 region) |
+| Linux, Docker arm64, Xvfb 1280x800 + xterm, file capture | 29.3 / 32.4 ms (46 frames) | 31 / 34 ms (40/40 typing actions) | pointer moved by xdotool cancelled a typing action after 36 of 840 chars, lease event 2 ms after the move command | ~4% | 36 MB |
+
+Real tasks: Claude Code and Codex each drove a session through `serve mcp`
+in the Linux container and made the terminal run a command (file checked).
+Windows: compiled and vetted only.
 
 ## Consequences
 
