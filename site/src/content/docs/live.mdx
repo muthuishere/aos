@@ -62,6 +62,6 @@ authenticated `serve mcp`.
 |---|---|---|---|
 | macOS | in memory (Screen Recording permission) | event tap (Accessibility) | yes |
 | Windows | in memory (GDI) | low-level hooks | yes |
-| Linux X11 | ImageMagick `import` | pointer moves only | no (warning) |
+| Linux X11 | ImageMagick `import` | pointer moves only | no: `live start` refuses unless `--no-notice` (headless machines only) |
 
 Design and measurements: `docs/adr/0008-live-session.md` in the repository.

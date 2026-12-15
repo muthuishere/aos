@@ -24,7 +24,7 @@ what happens *while* you act, or when the person may want to step in.
 
 | command | use |
 |---|---|
-| `aos live start --observe [--ax] [--fps=10] [--monitor=N\|--region=x,y,w,h] [--ttl=30m] [--lease-ttl=10m] [--no-lease]` | start; prints `{id, lease, pid, capture, human_watch, rect, warnings}` |
+| `aos live start --observe [--ax] [--fps=10] [--monitor=N\|--region=x,y,w,h] [--ttl=30m] [--lease-ttl=10m] [--no-lease] [--no-notice]` | start; prints `{id, lease, pid, capture, human_watch, rect, warnings}` |
 | `aos live events --since=<next> --wait=2s` | new events since a sequence number (bounded wait; works through `serve mcp`) |
 | `aos live watch` | the same as JSON lines until Ctrl-C (CLI only, blocking) |
 | `aos live frame --out=f.png [--region=x,y,w,h]` | save the latest frame (or part) to look at it |
@@ -71,5 +71,7 @@ Exit codes: 5 the person has control, 2 bad input or wrong lease, 3 no session.
   by the event's source process (hardware events carry pid 0).
 - Windows: in-memory capture; low-level hooks tell injected input apart.
 - Linux (X11): capture through ImageMagick `import` (`"capture":"file"`);
-  only pointer movement takes control; no on-screen notice yet.
+  only pointer movement takes control; no on-screen notice yet, so
+  `live start` refuses unless `--no-notice` — use that only on a headless
+  machine nobody sits at (CI, Xvfb), never to watch a person unseen.
 - From WSL and over SSH it runs on the machine whose screen the person sees.

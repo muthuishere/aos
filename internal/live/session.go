@@ -35,6 +35,7 @@ type Options struct {
 	NoLease    bool          // actions need no lease token
 	ResumeIdle time.Duration // the person must be idle this long before resume
 	TypeChunk  int           // runes typed between cancellation checks
+	NoNotice   bool          // allow running when no on-screen notice can be shown (headless)
 }
 
 func (o *Options) defaults() {

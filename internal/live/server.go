@@ -66,6 +66,13 @@ func Serve(ctx context.Context, opts Options, p Platform, lease string, ready fu
 		return "", err
 	}
 	s := New(opts, p, lease)
+	if err := p.Indicator(true); err != nil {
+		if !opts.NoNotice {
+			ln.Close()
+			return "", fmt.Errorf("no on-screen notice could be shown (%v); a live session never watches unseen. On a machine nobody sits at (headless), pass --no-notice", err)
+		}
+		s.warn("no on-screen notice (--no-notice): " + err.Error())
+	}
 	e := Entry{ID: opts.ID, PID: os.Getpid(), Addr: ln.Addr().String(), Token: RandomToken(24), StartedMs: time.Now().UnixMilli()}
 	srv := &http.Server{Handler: s.Handler(e.Token), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
@@ -73,6 +80,7 @@ func Serve(ctx context.Context, opts Options, p Platform, lease string, ready fu
 	raw, _ := json.Marshal(e)
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		srv.Close()
+		_ = p.Indicator(false)
 		return "", err
 	}
 	defer os.Remove(path)

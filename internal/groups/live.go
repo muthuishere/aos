@@ -33,11 +33,12 @@ func init() {
 		r.Add(
 			&cli.Command{Group: "live", Name: "start", NeedsDisplay: true,
 				Summary: "Start a live session (opt-in): watch the screen, show an on-screen notice, print the session id and control lease",
-				Args:    "--observe [--ax] [--fps=<10>] [--min-fps=<1>] [--monitor=<n> | --region=<x,y,w,h>] [--ttl=<30m>] [--lease-ttl=<10m>] [--no-lease]",
+				Args:    "--observe [--ax] [--fps=<10>] [--min-fps=<1>] [--monitor=<n> | --region=<x,y,w,h>] [--ttl=<30m>] [--lease-ttl=<10m>] [--no-lease] [--no-notice]",
 				Examples: []string{
 					"aos live start --observe",
 					"aos live start --observe --ax --fps=15 --monitor=2",
 					"# prints {id, lease, pid, ...}; pass the lease to `live act` / `live resume` (or set AOS_LIVE_LEASE)",
+					"# refuses when no on-screen notice can be shown; --no-notice allows that on a headless machine only",
 				},
 				Run: runLiveStart},
 			&cli.Command{Group: "live", Name: "serve", Hidden: true, Blocking: true, NeedsDisplay: true,
@@ -165,6 +166,7 @@ func liveOptions(set *argSet) (live.Options, *live.EnginePlatform, error) {
 	}
 	o.AX = set.Has("ax")
 	o.NoLease = set.Has("no-lease")
+	o.NoNotice = set.Has("no-notice")
 	if p.Monitor, err = set.Int("monitor", 0); err != nil {
 		return o, nil, err
 	}
@@ -179,7 +181,7 @@ func liveOptions(set *argSet) (live.Options, *live.EnginePlatform, error) {
 }
 
 func liveStartFlags(set *argSet) error {
-	return set.Reject(append([]string{"observe", "ax", "no-lease", "json"}, liveStartValues...)...)
+	return set.Reject(append([]string{"observe", "ax", "no-lease", "no-notice", "json"}, liveStartValues...)...)
 }
 
 func runLiveStart(c *cli.Ctx, args []string) error {

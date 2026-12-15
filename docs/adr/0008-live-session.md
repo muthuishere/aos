@@ -46,11 +46,11 @@ command except `live watch` returns at once or within a bounded wait.
 
 | command | does |
 |---|---|
-| `live start --observe [--ax] [--fps=2..30] [--monitor=N\|--region=x,y,w,h] [--ttl=10m]` | Starts a session (explicit opt-in: without `--observe` it refuses). Prints `{id, lease, pid}`. Shows an on-screen "aos live: observing" indicator for the whole session. |
+| `live start --observe [--ax] [--fps=1..30] [--monitor=N\|--region=x,y,w,h] [--ttl=30m] [--lease-ttl=10m] [--no-lease] [--no-notice]` | Starts a session (explicit opt-in: without `--observe` it refuses). Prints `{id, lease, pid, capture, human_watch}`. Shows an on-screen "aos live: watching this screen" notice for the whole session, and refuses when no notice can be shown unless `--no-notice` (headless machines only; it never hides a notice that works). |
 | `live events [--since=N] [--wait=2s] [--max=200]` | Events after sequence N, waiting up to `--wait` for the first one. Returns `{events, next, dropped}`. Bounded, so it works through MCP. |
 | `live watch` | The same events as NDJSON until Ctrl-C (`Blocking`, CLI only). |
 | `live frame [--region=...] --out=file.png\|.jpg` | Writes the latest frame, or part of it, to a file the caller names. The only way frames reach disk. |
-| `live act <click x y \| click-text "label" \| type "text" \| key chord \| move x y \| scroll ...> [--lease=L] [--wait]` | Queues an action and returns its id at once (`--wait` waits for it to finish and for the first changed frame after it). |
+| `live act <click x y \| click-text "label" \| type "text" \| key chord \| move x y \| wait ms> [--lease=L] [--wait]` | Queues an action and returns its id at once (`--wait` waits for it to finish and for the first changed frame after it). |
 | `live cancel [action-id]` | Cancels the running action (and the queue with no id). |
 | `live pause`, `live resume` | Pause hands control to the person. Resume takes it back (refused while the person is active). |
 | `live status` | Lease holder, queue, fps, counters, latency percentiles. |
@@ -107,7 +107,8 @@ event was emitted) plus:
     state 0, so aos's own input never looks like the person.
   - Windows: low-level mouse and keyboard hooks, which flag injected input
     (`LLMHF_INJECTED` / `LLKHF_INJECTED`), so real input is told apart from aos's.
-  - Linux: `xprintidle` and pointer divergence, with aos's own input masked; weaker.
+  - Linux: pointer divergence only, with aos's own pointer moves masked for
+    300 ms; the person's typing does not take control. Weaker.
   Which signals actually work is measured (see Verification), not assumed.
 - Actions are cancellable: typing goes in short chunks and checks for
   cancellation between them; pointer actions check before each step.
@@ -153,9 +154,9 @@ event was emitted) plus:
    low-level hooks for real vs injected input, layered-window indicator. No
    PowerShell.
    **Linux (X11):** capture through `import` / `scrot` (file fallback, slow),
-   AT-SPI, xdotool, `xprintidle`. No indicator overlay yet (aos draw has no
-   Linux overlay), so `live start` on Linux prints the warning in its output
-   and in `status`. Wayland: refused for capture as `aos screenshot` is.
+   AT-SPI, xdotool, pointer-only takeover. No notice overlay yet (aos draw
+   has no Linux overlay), so `live start` on Linux refuses unless
+   `--no-notice` (meant for headless machines such as CI or Xvfb). Wayland: refused for capture as `aos screenshot` is.
 2. **Host side:** `windows-host` (`"live": true`). The session watches the
    screen the person sees. Under WSL it runs in `aos.exe` on Windows; over
    SSH it runs on the person's laptop. `live watch` is `Blocking`, so the
@@ -182,11 +183,18 @@ Platforms not tested are named in the PR.
 
 | where | capture → observation p50 / p95 | action start → first changed frame p50 / p95 | takeover | CPU (one core) | memory |
 |---|---|---|---|---|---|
-| macOS 26, M-series, monitor 2 at 1920x1080, owner working, observe only | 30.6 / 47.3 ms (55 frames) | not run (needs the owner's OK to send input) | not run | ~10% | 310 MB RSS, flat (51 MB for a 640x480 region) |
-| Linux, Docker arm64, Xvfb 1280x800 + xterm, file capture | 29.3 / 32.4 ms (46 frames) | 31 / 34 ms (40/40 typing actions) | pointer moved by xdotool cancelled a typing action after 36 of 840 chars, lease event 2 ms after the move command | ~4% | 36 MB |
+| macOS 26, Apple silicon, monitor 2 at 1920x1080 | 30.6 / 47.3 ms (55 frames) | one own pointer move: 15 ms; typing not run (needs the owner's OK) | the owner's real mouse/keyboard input moved control to the person 6.3 ms after the tap saw it (79 inputs counted in the background session); the session's own move carried its own pid and was ignored | ~10% | 310 MB RSS, flat (51 MB for a 640x480 region) |
+| Linux, Docker arm64, Xvfb 1280x800 + xterm, file capture | p50 28-29, p95 32-39 ms (3 runs, ~46 frames each) | p50 30-31, p95 34-39 ms (40/40 typing actions, 3 runs) | a pointer move by xdotool cancelled a typing action after 36-44 of 840 chars; lease event 2-29 ms after the move command over six runs (25 ms poll) | ~4% | 36 MB |
 
-Real tasks: Claude Code and Codex each drove a session through `serve mcp`
-in the Linux container and made the terminal run a command (file checked).
+Feedback is unattributed: it is the first changed frame of the whole
+watched area that finished after the action started, so a clock or a
+blinking cursor can stand in for the app's answer, and its floor is one
+capture (about 30 ms here). The agent judges with the frame's `regions`.
+
+Real tasks: two agent harnesses drove a session through `serve mcp` in the
+Linux container and made the terminal run a command (file checked): Codex
+(`codex exec`, only MCP tools) and Claude Code (`claude -p` with an MCP
+config), plus a raw MCP client.
 Windows: compiled and vetted only.
 
 ## Consequences

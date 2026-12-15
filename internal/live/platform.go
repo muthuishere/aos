@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"runtime"
 	"strconv"
 
 	"github.com/muthuishere/aos/internal/engine"
@@ -123,6 +124,11 @@ func (p *EnginePlatform) Indicator(on bool) error {
 	if !on {
 		engine.StopDrawingsTagged(tag)
 		return nil
+	}
+	if runtime.GOOS == "linux" {
+		// aos draw has no Linux overlay; a detached child would register and
+		// then fail, so say so instead of reporting a notice nobody sees.
+		return errors.New("aos has no on-screen overlay on Linux yet")
 	}
 	args := []string{"draw", "text", "aos live: watching this screen  ·  Esc Esc or `aos live stop` ends it",
 		"--position=top-right", "--size=S", "--color=amber", "--duration=0"}

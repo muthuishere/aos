@@ -1272,10 +1272,11 @@ Start a live session (opt-in): watch the screen, show an on-screen notice, print
 *display*
 
 ```bash
-aos live start --observe [--ax] [--fps=<10>] [--min-fps=<1>] [--monitor=<n> | --region=<x,y,w,h>] [--ttl=<30m>] [--lease-ttl=<10m>] [--no-lease]
+aos live start --observe [--ax] [--fps=<10>] [--min-fps=<1>] [--monitor=<n> | --region=<x,y,w,h>] [--ttl=<30m>] [--lease-ttl=<10m>] [--no-lease] [--no-notice]
 aos live start --observe
 aos live start --observe --ax --fps=15 --monitor=2
 # prints {id, lease, pid, ...}; pass the lease to `live act` / `live resume` (or set AOS_LIVE_LEASE)
+# refuses when no on-screen notice can be shown; --no-notice allows that on a headless machine only
 ```
 
 ### `aos live events`

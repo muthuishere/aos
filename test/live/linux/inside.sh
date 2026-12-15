@@ -11,9 +11,11 @@ sleep 1.5
 xdotool mousemove 400 300
 AOS=/work/bin/aos
 
+echo "== without a notice it must refuse"
+$AOS live start --observe >/tmp/r.txt 2>&1 && echo "REFUSAL MISSING" || echo "refused: $(tr -d '\n' </tmp/r.txt | cut -c1-160)"
 echo "== task: type a command in the terminal through aos live, check its effect"
 rm -f /tmp/live-ok.txt
-START=$($AOS live start --observe)
+START=$($AOS live start --observe --no-notice)
 LEASE=$(echo "$START" | sed -n 's/.*"lease":"\([0-9a-f]*\)".*/\1/p')
 echo "$START" | sed "s/$LEASE/<lease>/"
 sleep 1
@@ -25,6 +27,6 @@ $AOS live events --since=0 --wait=0 --max=1000 | tr ',' '\n' | grep -c '"kind":"
 $AOS live stop >/dev/null
 
 echo "== bench"
-/work/bin/bench -aos $AOS -n ${N:-20} -type x -gap 400ms -takeover "xdotool mousemove 5 5"
+/work/bin/bench -aos $AOS -start "--observe --no-notice" -n ${N:-20} -type x -gap 400ms -takeover "xdotool mousemove 5 5"
 echo "== estop with nothing running"
 $AOS live estop

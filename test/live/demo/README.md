@@ -13,11 +13,13 @@ AOS_DEMO_TOKEN=$AOS_MCP_TOKEN codex exec --skip-git-repo-check \
   -c 'mcp_servers.aos.url="http://127.0.0.1:7777/mcp"' \
   -c 'mcp_servers.aos.bearer_token_env_var="AOS_DEMO_TOKEN"' "$(cat test/live/demo/prompt.txt)"
 
-# Claude Code
-claude mcp add --transport http aos-live http://127.0.0.1:7777/mcp \
-  --header "Authorization: Bearer $AOS_MCP_TOKEN"     # then give it prompt.txt
+# Claude Code (the config expands \${AOS_DEMO_TOKEN} itself)
+echo '{"mcpServers":{"aos":{"type":"http","url":"http://127.0.0.1:7777/mcp","headers":{"Authorization":"Bearer ${AOS_DEMO_TOKEN}"}}}}' > /tmp/aos-mcp.json
+AOS_DEMO_TOKEN=$AOS_MCP_TOKEN claude -p --mcp-config /tmp/aos-mcp.json --strict-mcp-config \
+  --allowedTools "mcp__aos__live_start mcp__aos__live_act mcp__aos__live_events mcp__aos__live_stop" \
+  "$(sed 's/codex/claude/g' test/live/demo/prompt.txt)"
 
-docker exec aos-live-demo cat /tmp/codex.txt         # codex-ok
+docker exec aos-live-demo cat /tmp/codex.txt /tmp/claude.txt   # codex-ok, claude-ok
 docker rm -f aos-live-demo
 ```
 

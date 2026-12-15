@@ -176,7 +176,7 @@ aos live resume --lease=$AOS_LIVE_LEASE
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos live start --observe [--ax] [--fps=<10>] [--min-fps=<1>] [--monitor=<n> | --region=<x,y,w,h>] [--ttl=<30m>] [--lease-ttl=<10m>] [--no-lease]
+aos live start --observe [--ax] [--fps=<10>] [--min-fps=<1>] [--monitor=<n> | --region=<x,y,w,h>] [--ttl=<30m>] [--lease-ttl=<10m>] [--no-lease] [--no-notice]
 ```
 
 | flag | values | meaning |
@@ -190,11 +190,13 @@ aos live start --observe [--ax] [--fps=<10>] [--min-fps=<1>] [--monitor=<n> | --
 | `--ttl` | `<30m>` | Optional. default 30m |
 | `--lease-ttl` | `<10m>` | Optional. default 10m |
 | `--no-lease` |  | Optional |
+| `--no-notice` |  | Optional |
 
 ```sh
 aos live start --observe
 aos live start --observe --ax --fps=15 --monitor=2
 # prints {id, lease, pid, ...}; pass the lease to `live act` / `live resume` (or set AOS_LIVE_LEASE)
+# refuses when no on-screen notice can be shown; --no-notice allows that on a headless machine only
 ```
 
 ### aos live status
