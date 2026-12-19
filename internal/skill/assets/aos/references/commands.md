@@ -1261,6 +1261,28 @@ aos launch Slack --or-focus   # raise Slack's window if it is open, else start i
 ```
 
 
+## listen
+
+Hear the microphone and print what was said
+
+### `aos listen`
+
+Listen to the microphone and print the words (speech to text)
+
+```bash
+aos listen [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--mic=<name>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json]
+aos listen --until=silence                 # speak; it stops when you stop
+aos listen                                 # until Ctrl+C (push to talk: the caller ends it)
+aos listen --until=stdin --json            # ends when stdin closes; one JSON event per line
+aos listen --until=10s --partial=1500ms    # words so far every 1.5 s, then the final text
+aos listen --file=memo.wav                 # transcribe a recording instead of the microphone
+aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY
+# default server: http://127.0.0.1:8178/v1 (a Whisper server on this machine); AOS_LISTEN_URL / AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV change it
+# the key is read from the environment variable you name, never from a flag
+# --json events: {"event":"partial|final|end","text":"…"}; nothing is sent when nobody spoke
+```
+
+
 ## media
 
 What is playing, and play / pause / skip

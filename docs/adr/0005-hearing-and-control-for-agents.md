@@ -1,6 +1,6 @@
 # ADR 0005: aos gives agents ears and precise hands; the agent loop stays outside
 
-- Status: **Proposed**. Built so far: §2 in part (`window elements` with refs and `--since`, `mouse click --ref`), on the existing accessibility readers, tested only against the test adapter. The rest is not built.
+- Status: **Proposed**. Built so far, tested without a real Mac or Windows machine: §1 `aos listen` in a simpler form than written below (ffmpeg records; one engine, any server with the OpenAI transcription API, default a local one; no helper download, no `--engine=os`), and §2 in part (`window elements` with refs and `--since`, `mouse click --ref`). The rest is not built.
 - Date: 2026-12-19
 
 ## Context

@@ -51,3 +51,31 @@ aos subtitle show "Saving the report" --say           # a caption that speaks (p
   startup, no shell quoting); anything else runs as a program.
 - In `aos batch`, a `say:` step speaks and captions the same way; put it in
   `parallel:` with an action to talk while acting (`references/batch.md`).
+
+## aos listen: the microphone to text
+
+```bash
+aos listen --until=silence                 # speak; it stops when you pause for ~1.2 s, then prints the words
+aos listen                                 # until Ctrl+C: push to talk, the caller ends it
+aos listen --until=stdin --json            # ends when stdin closes; {"event":"partial|final|end","text":"…"} per line
+aos listen --until=10s --partial=1500ms    # the words so far every 1.5 s, then the final text
+aos listen --file=memo.wav                 # transcribe a recording
+aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY
+```
+
+- Recording is ffmpeg's job (the same dependency as `capture video`; `--mic=<name>`
+  picks a device from `aos capture video devices`). Turning audio into words is a
+  server's job: anything that speaks the OpenAI transcription API
+  (`POST <base-url>/audio/transcriptions`).
+- Default server: `http://127.0.0.1:8178/v1`, meant for a Whisper server on this
+  machine, so nothing leaves it. `AOS_LISTEN_URL`, `AOS_LISTEN_MODEL` and
+  `AOS_LISTEN_KEY_ENV` change the defaults. aos does not start or download that
+  server; with none running the command exits 2 and says so.
+- Another server is allowed over https only (plain http only to this machine),
+  and the command prints where the audio is sent. The key is read from the
+  environment variable you name; a key is never a flag.
+- When nobody spoke, nothing is sent anywhere and the final text is empty.
+- `--partial` costs one request each time; the minimum is 500ms and a slow
+  server never gets a second request while one is running.
+- `--max` (default 120s) ends any recording. Exit 2: no ffmpeg, no microphone, no server.
+
