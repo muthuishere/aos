@@ -94,6 +94,10 @@ aos listen sim-server --port=8178                  # a stand-in speech server (O
 - `AOS_SIM_SPEED=20` runs the simulation 20 times faster (tests).
 - `aos listen sim-server` answers sound from the simulated microphone with its words, and any other sound with `--text` (it does not understand speech). It prints its URL on stdout; `--port=0` picks a free port.
 - `listen simulate` prints each caption on stderr too, so the flow shows on a machine with no display.
+- `listen simulate --json`: stdout is one event per line and nothing else: `listening`, `partial`, `final`, `working`, `result` (text = the program's output) or `error`, then `end`. `listen --hold --json` gives the same events (plus `stopped`).
+- A simulated or scripted run (`listen simulate`, `AOS_HOLD_SIM`) is a check: if the program exits non-zero, typing fails, listening fails, or (`simulate`) nothing was heard, it exits 1 with the reason on stderr. A normal `--hold` session shows the failure and keeps running.
+- `--type` on Linux needs `xdotool` and `DISPLAY`; without them `listen simulate --type` and `listen --hold --type` exit 2 and say what to install.
+- Captions (`subtitle show`) work on Linux under X11 or XWayland, also on `aos headless start` (`DISPLAY=:99`), so the stages can be screenshotted there. With no X display the caption is skipped and the run goes on.
 
 ### A talk shortcut: `aos listen --hold=<keys>`
 

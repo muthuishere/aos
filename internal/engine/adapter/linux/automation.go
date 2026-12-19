@@ -9,6 +9,7 @@
 package linux
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"strconv"
@@ -86,6 +87,9 @@ func (a *Adapter) CursorPosition() (int, int, error) {
 }
 
 func (a *Adapter) TypeText(text string) error {
+	if _, err := exec.LookPath("xdotool"); err != nil {
+		return errors.New("typing on Linux needs xdotool: install it with `sudo apt install xdotool` (or `aos pkg install xdotool`)")
+	}
 	if err := exec.Command("xdotool", "type", "--delay", "12", "--", text).Run(); err != nil {
 		return fmt.Errorf("xdotool type: %w", err)
 	}

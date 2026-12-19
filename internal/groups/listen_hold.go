@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/muthuishere/aos/internal/cli"
 	"github.com/muthuishere/aos/internal/engine"
+	"github.com/muthuishere/aos/internal/sys"
 )
 
 // `aos listen --hold=<keys>`: a talk shortcut. While the keys are held the
@@ -106,7 +108,10 @@ type holdDeps struct {
 	// heard reports each finished utterance (stdout).
 	heard func(text string)
 	// done, when set, ends the loop once it is idle (a scripted keyboard ran out).
-	done     func() bool
+	// A scripted run is a check: it fails if listening or the work failed.
+	done func() bool
+	// stage, when set, is told each step: listening, working, result, error, stopped, end.
+	stage    func(event, text string)
 	tick     time.Duration // how often the keys are read
 	debounce time.Duration // how long the keys must be down before recording starts
 }
@@ -147,6 +152,18 @@ func holdLoop(ctx context.Context, want holdKeys, d holdDeps) error {
 			}
 		}
 	}
+	stage := func(event, text string) {
+		if d.stage != nil {
+			d.stage(event, text)
+		}
+	}
+	var failed string // the first thing that went wrong, for a scripted run
+	fail := func(msg string) {
+		stage("error", msg)
+		if failed == "" {
+			failed = msg
+		}
+	}
 	var since time.Time
 	for sleep() {
 		down, extra, err := held()
@@ -169,6 +186,7 @@ func holdLoop(ctx context.Context, want holdKeys, d holdDeps) error {
 		since = time.Time{}
 
 		// ---- listening: until the keys come up ----
+		stage("listening", "")
 		d.caption("Listening…", 180)
 		rctx, release := context.WithCancel(ctx)
 		var dropped bool
@@ -208,15 +226,19 @@ func holdLoop(ctx context.Context, want holdKeys, d holdDeps) error {
 		case rerr != nil:
 			d.caption("Could not listen: "+captionLine(errText(rerr), captionMax), 6)
 			fmt.Fprintln(os.Stderr, "aos listen:", errText(rerr))
+			fail("could not listen: " + errText(rerr))
 		case text == "":
 			d.caption("Heard nothing", 2)
+			stage("result", "")
 		default:
 			d.heard(text)
 			if d.act == nil {
 				d.caption(captionLine(text, captionMax), 3)
+				stage("result", text)
 				break
 			}
 			// ---- working: hold the keys again to stop it ----
+			stage("working", text)
 			d.caption("Working: "+captionLine(text, captionMax), 900)
 			actx, stopWork := context.WithCancel(ctx)
 			var stopped bool
@@ -248,19 +270,29 @@ func holdLoop(ctx context.Context, want holdKeys, d holdDeps) error {
 				return nil
 			case stopped:
 				d.caption("Stopped", 2)
+				stage("stopped", "")
 			case aerr != nil:
 				d.caption("Did not work: "+captionLine(errText(aerr), captionMax), 7)
+				fail("did not work: " + errText(aerr))
 			case out == "":
 				d.caption("Done", 2)
+				stage("result", "")
 			default:
 				d.caption(captionLine(out, captionMax), readingSeconds(out))
+				stage("result", out)
 			}
 		}
 		if !waitUp() {
 			break
 		}
 	}
-	d.caption("", 0)
+	if d.done == nil { // a scripted run leaves its last caption up for its own few seconds
+		d.caption("", 0)
+	}
+	stage("end", "")
+	if d.done != nil && failed != "" {
+		return &cli.ExitError{Code: 1, Message: "listen: " + failed}
+	}
 	return nil
 }
 
@@ -300,6 +332,11 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 	} else if _, _, err := state(); err != nil {
 		return &cli.ExitError{Code: 2, Message: err.Error()}
 	}
+	if o.Type {
+		if err := typeNeeds(runtime.GOOS, c.Env, sys.Has); err != nil {
+			return &cli.ExitError{Code: 2, Message: err.Error()}
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var mu sync.Mutex
@@ -329,6 +366,24 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 			}
 		},
 		caption: func(string, float64) {},
+	}
+	var heardAny bool
+	if heard := d.heard; o.Echo { // `listen simulate`: hearing nothing is a failed check
+		d.heard = func(text string) { heardAny = true; heard(text) }
+	}
+	if o.JSON {
+		d.stage = func(event, text string) {
+			mu.Lock()
+			defer mu.Unlock()
+			_ = json.NewEncoder(c.Stdout).Encode(listenEvent{Event: event, Text: strings.TrimSpace(text)})
+		}
+	}
+	// With --json stdout is the events only; a program's output is in "result".
+	runCtx := c
+	if o.JSON {
+		quiet := *c
+		quiet.Stdout = io.Discard
+		runCtx = &quiet
 	}
 	// A caption that cannot be shown (no display) never fails the run.
 	show := func(text string, secs float64) {
@@ -361,7 +416,7 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 		}
 	case len(o.Command) > 0:
 		d.act = func(ctx context.Context, text string) (string, error) {
-			return runHeard(ctx, c, o.Command, text)
+			return runHeard(ctx, runCtx, o.Command, text)
 		}
 	}
 	what := "prints what it hears"
@@ -373,12 +428,42 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 	if o.Sim != nil && !o.Echo {
 		fmt.Fprintln(c.Stderr, "aos listen: SIMULATED microphone; nothing is recorded.")
 	}
-	if o.HoldSim != nil {
+	if o.Echo {
+		// `listen simulate` has already said what it is.
+	} else if o.HoldSim != nil {
 		fmt.Fprintf(c.Stderr, "aos listen: SIMULATED keys (%s) hold %s; it %s, and ends with the script.\n", o.HoldSim.Text, o.Hold.Text, what)
 	} else {
 		fmt.Fprintf(c.Stderr, "aos listen: hold %s and speak; it %s. Ctrl+C to quit.\n", o.Hold.Text, what)
 	}
-	return holdLoop(ctx, o.Hold, d)
+	if err := holdLoop(ctx, o.Hold, d); err != nil {
+		return err
+	}
+	if o.Echo && !heardAny && ctx.Err() == nil {
+		return &cli.ExitError{Code: 1, Message: "listen simulate: nothing was heard"}
+	}
+	return nil
+}
+
+// typeNeeds says what is missing before words can be typed, or nil. Only
+// Linux needs anything: an X display and xdotool.
+func typeNeeds(goos string, env func(string) string, has func(string) bool) error {
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	if goos != "linux" {
+		return nil
+	}
+	if !has("xdotool") {
+		return errors.New("--type needs xdotool on Linux: install it with `sudo apt install xdotool` (or `aos pkg install xdotool`), or hand the words to a program with `-- <command>`")
+	}
+	display := os.Getenv("DISPLAY")
+	if env != nil {
+		display = env("DISPLAY")
+	}
+	if display == "" {
+		return errors.New("--type needs an X display on Linux and DISPLAY is not set: start one with `aos headless start`, then `export DISPLAY=:99`")
+	}
+	return nil
 }
 
 // captionArgs is the `subtitle show` call for one caption. The words are the

@@ -349,3 +349,24 @@ func TestCaptionTextIsNeverReadAsAFlag(t *testing.T) {
 		}
 	}
 }
+
+// Real keys: one failed action is shown and the session goes on, without an error.
+func TestARealSessionSurvivesAFailedAction(t *testing.T) {
+	b := &board{says: "do it"}
+	d := b.deps()
+	var stages []string
+	var mu sync.Mutex
+	d.stage = func(e, _ string) { mu.Lock(); stages = append(stages, e); mu.Unlock() }
+	d.act = func(context.Context, string) (string, error) { return "", errors.New("boom") }
+	runHold(t, b, d, func() { // runHold fails the test if the loop returns an error
+		b.press(modCtrl | modAlt)
+		b.until(t, "Listening…")
+		b.press(0)
+		b.until(t, "Did not work: boom")
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if got := strings.Join(stages, " "); got != "listening working error end" {
+		t.Fatalf("stages %q", got)
+	}
+}

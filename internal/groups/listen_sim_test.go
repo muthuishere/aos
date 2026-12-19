@@ -3,6 +3,8 @@ package groups
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -235,5 +237,78 @@ func TestListenSimulateShowsTheWholeFlow(t *testing.T) {
 		if err := runListenSimulate(c, bad); err == nil {
 			t.Errorf("%v was accepted", bad)
 		}
+	}
+}
+
+// A simulated run is a self-check: a failing program fails the run, with the reason.
+func TestListenSimulateFailsWhenTheWorkFails(t *testing.T) {
+	var out, errOut lockedBuf
+	c := &cli.Ctx{GOOS: "linux", Stdout: &out, Stderr: &errOut, Env: simEnv()}
+	err := runListenSimulate(c, []string{"open slack", "--no-caption", "--", "false"})
+	var ee *cli.ExitError
+	if !errors.As(err, &ee) || ee.Code != 1 || !strings.Contains(ee.Message, "did not work") {
+		t.Fatalf("want exit 1 with the reason, got %v", err)
+	}
+	if n := strings.Count(errOut.String(), "SIMULAT"); n != 1 {
+		t.Fatalf("it should say once that it is a simulation, said it %d times:\n%s", n, errOut.String())
+	}
+
+	// scripted keys are a check too
+	c = &cli.Ctx{GOOS: "linux", Stdout: &out, Stderr: &errOut, Env: simEnv("AOS_HOLD_SIM", "wait 300ms, hold 3s")}
+	err = runListen(c, []string{"--hold=ctrl+alt", "--mic=sim:what time is it", "--no-caption", "--", "false"})
+	if !errors.As(err, &ee) || ee.Code != 1 {
+		t.Fatalf("scripted keys: want exit 1, got %v", err)
+	}
+}
+
+func TestListenSimulateJSONGivesOneEventPerStage(t *testing.T) {
+	var out, errOut lockedBuf
+	c := &cli.Ctx{GOOS: "linux", Stdout: &out, Stderr: &errOut, Env: simEnv()}
+	if err := runListenSimulate(c, []string{"open slack and reply", "--no-caption", "--json", "--", "printf", "did %s"}); err != nil {
+		t.Fatal(err)
+	}
+	var seen []string
+	var result string
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		var e listenEvent
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("stdout must be JSON events only, got %q", line)
+		}
+		if len(seen) == 0 || seen[len(seen)-1] != e.Event {
+			seen = append(seen, e.Event)
+		}
+		if e.Event == "result" {
+			result = e.Text
+		}
+	}
+	if got := strings.Join(seen, " "); got != "listening partial final working result end" {
+		t.Fatalf("stages: %s\n%s", got, out.String())
+	}
+	if result != "did open slack and reply" {
+		t.Fatalf("result %q", result)
+	}
+
+	out = lockedBuf{}
+	err := runListenSimulate(c, []string{"open slack", "--no-caption", "--json", "--", "false"})
+	if err == nil || !strings.Contains(out.String(), `"event":"error"`) || !strings.Contains(out.String(), `"event":"end"`) {
+		t.Fatalf("a failure is an error event, then end, and a failed run: %v\n%s", err, out.String())
+	}
+}
+
+func TestTypeNeedsSaysWhatToInstall(t *testing.T) {
+	none := func(string) bool { return false }
+	all := func(string) bool { return true }
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	if err := typeNeeds("linux", env(nil), none); err == nil || !strings.Contains(err.Error(), "apt install xdotool") {
+		t.Fatalf("no xdotool: %v", err)
+	}
+	if err := typeNeeds("linux", env(nil), all); err == nil || !strings.Contains(err.Error(), "DISPLAY") {
+		t.Fatalf("no display: %v", err)
+	}
+	if err := typeNeeds("linux", env(map[string]string{"DISPLAY": ":99"}), all); err != nil {
+		t.Fatal(err)
+	}
+	if err := typeNeeds("darwin", env(nil), none); err != nil {
+		t.Fatal(err)
 	}
 }
