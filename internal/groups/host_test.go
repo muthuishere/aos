@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,9 @@ func TestCommandsJSONHasHostSide(t *testing.T) {
 // A screen command delegated over a forwarded socket comes back with its
 // stdout, exit code, and the file it wrote landing at the caller's path.
 func TestSocketHostRoundTrip(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("SSH forwarded Unix sockets with 0600 mode checks are POSIX-only")
+	}
 	dir, err := os.MkdirTemp("/tmp", "aos-sock")
 	if err != nil {
 		t.Fatal(err)
@@ -221,6 +225,9 @@ func TestSocketHostRefusesLocalCommands(t *testing.T) {
 	}
 
 	// Tools: only screen commands, plus aos_invoke.
+	if runtime.GOOS == "windows" {
+		return
+	}
 	dir, err := os.MkdirTemp("/tmp", "aos-sock")
 	if err != nil {
 		t.Fatal(err)

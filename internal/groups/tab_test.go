@@ -230,8 +230,9 @@ func TestAXTabsOf(t *testing.T) {
 func fakeTabs(t *testing.T, windows []engine.Window, script func(script string, args []string) (string, error)) *[][]string {
 	t.Helper()
 	var calls [][]string
-	oldW, oldP, oldR := tabWindows, tabProviders, runJXA
-	t.Cleanup(func() { tabWindows, tabProviders, runJXA = oldW, oldP, oldR })
+	oldW, oldP, oldR, oldOpen := tabWindows, tabProviders, runJXA, openApp
+	t.Cleanup(func() { tabWindows, tabProviders, runJXA, openApp = oldW, oldP, oldR, oldOpen })
+	openApp = func(string) {}
 	tabWindows = func() ([]engine.Window, error) { return windows, nil }
 	tabProviders = func() []tabProvider { return []tabProvider{chromeFamily(), ghosttyFamily()} }
 	runJXA = func(_ context.Context, s string, args ...string) (string, error) {

@@ -297,6 +297,12 @@ func (f *scriptFamily) run(ctx context.Context, script, app string, args ...stri
 	return out, nil
 }
 
+// openApp brings a macOS app forward through LaunchServices; swapped in tests
+// so unit tests never launch real apps or hang headless runners.
+var openApp = func(app string) {
+	_ = exec.Command("/usr/bin/open", "-a", app).Run()
+}
+
 func (f *scriptFamily) focus(ctx context.Context, t Tab) error {
 	r, err := refOf(t)
 	if err != nil {
@@ -306,7 +312,7 @@ func (f *scriptFamily) focus(ctx context.Context, t Tab) error {
 	if err == nil {
 		// activate() from a background process is sometimes ignored;
 		// LaunchServices always brings the app forward.
-		_ = exec.Command("/usr/bin/open", "-a", t.App).Run()
+		openApp(t.App)
 	}
 	return err
 }

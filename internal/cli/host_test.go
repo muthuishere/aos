@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -143,6 +144,9 @@ func TestScreenOnlyRefusesLocalCommands(t *testing.T) {
 }
 
 func TestCheckSocketRefusesForeignOrOpenSockets(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix socket 0600 ownership/mode checks are POSIX-only")
+	}
 	dir, err := os.MkdirTemp("/tmp", "aos-chk")
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +188,7 @@ func TestReturnedFilesAre0600AndDoNotFollowSymlinks(t *testing.T) {
 		t.Fatalf("wrote through the symlink: %q", data)
 	}
 	info, err := os.Lstat(link)
-	if err != nil || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0o600 {
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("mode %v, err %v", info.Mode(), err)
 	}
 }
