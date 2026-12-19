@@ -1,6 +1,7 @@
 package groups
 
-// UNTESTED: written without a Mac to compile or run it on.
+// Compiled by CI on macOS; never run on a real Mac yet. The package builds with
+// ARC (-fobjc-arc in its other darwin files), so there is no retain or release here.
 //
 // The built-in macOS recogniser: SFSpeechRecognizer fed by AVAudioEngine, on
 // the device when the language supports it. The C side keeps the latest
@@ -56,8 +57,7 @@ static int aosSRCheck(const char *lang, int ask, int force, char **msg) {
 	@autoreleasepool {
 		SFSpeechRecognizer *rec = aosSRMake(lang);
 		if (!rec) { *msg = strdup("macOS has no speech recognition for this language"); return 1; }
-		if (![rec isAvailable]) { [rec release]; *msg = strdup("macOS speech recognition is switched off or not downloaded (System Settings > Keyboard > Dictation)"); return 1; }
-		[rec release];
+		if (![rec isAvailable]) { *msg = strdup("macOS speech recognition is switched off or not downloaded (System Settings > Keyboard > Dictation)"); return 1; }
 
 		SFSpeechRecognizerAuthorizationStatus st = [SFSpeechRecognizer authorizationStatus];
 		AVAuthorizationStatus mic = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
@@ -110,10 +110,10 @@ static void aosSRStop(void) {
 static void aosSRClose(void) {
 	@autoreleasepool {
 		aosSRStop();
-		if (aosSRTask) { [aosSRTask cancel]; [aosSRTask release]; aosSRTask = nil; }
-		if (aosSRReq) { [aosSRReq release]; aosSRReq = nil; }
-		if (aosSREngine) { [aosSREngine release]; aosSREngine = nil; }
-		if (aosSRRec) { [aosSRRec release]; aosSRRec = nil; }
+		if (aosSRTask) { [aosSRTask cancel]; aosSRTask = nil; }
+		if (aosSRReq) { aosSRReq = nil; }
+		if (aosSREngine) { aosSREngine = nil; }
+		if (aosSRRec) { aosSRRec = nil; }
 	}
 }
 
@@ -123,8 +123,8 @@ static int aosSRStart(const char *lang, char **msg) {
 		if (!aosSRLock) { aosSRLock = [[NSLock alloc] init]; aosSRQueue = [[NSOperationQueue alloc] init]; }
 		aosSRClose();
 		[aosSRLock lock];
-		[aosSRText release]; aosSRText = nil;
-		[aosSRErr release]; aosSRErr = nil;
+		aosSRText = nil;
+		aosSRErr = nil;
 		aosSRFinal = 0;
 		[aosSRLock unlock];
 
@@ -145,20 +145,18 @@ static int aosSRStart(const char *lang, char **msg) {
 		[input installTapOnBus:0 bufferSize:1024 format:fmt block:^(AVAudioPCMBuffer *buf, AVAudioTime *when) {
 			[req appendAudioPCMBuffer:buf];
 		}];
-		aosSRTask = [[aosSRRec recognitionTaskWithRequest:aosSRReq resultHandler:^(SFSpeechRecognitionResult *result, NSError *error) {
+		aosSRTask = [aosSRRec recognitionTaskWithRequest:aosSRReq resultHandler:^(SFSpeechRecognitionResult *result, NSError *error) {
 			[aosSRLock lock];
 			if (result) {
-				[aosSRText release];
 				aosSRText = [result.bestTranscription.formattedString copy];
 				if (result.isFinal) aosSRFinal = 1;
 			}
 			if (error) {
-				[aosSRErr release];
 				aosSRErr = [[error localizedDescription] copy];
 				aosSRFinal = 1;
 			}
 			[aosSRLock unlock];
-		}] retain];
+		}];
 		[aosSREngine prepare];
 		NSError *err = nil;
 		if (![aosSREngine startAndReturnError:&err]) {
