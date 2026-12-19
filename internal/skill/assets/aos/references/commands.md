@@ -1369,9 +1369,10 @@ Click, optionally moving to a point first
 *display*
 
 ```bash
-aos mouse click [<x> <y>] [--button=left|right|middle] [--double] [--monitor=<n>] | --app=<name>|--title=<s> --find=<text> [--role=<r>] [--focus] [--json] [--force]
+aos mouse click [<x> <y>] [--button=left|right|middle] [--double] [--monitor=<n>] | --app=<name>|--title=<s> (--find=<text> [--role=<r>] | --ref=<ref>) [--focus] [--json] [--force]
 aos mouse click
 aos mouse click --app=Calculator --find=7 --role=button   # AXPress / UIA Invoke: no pointer, no focus
+aos mouse click --app=Calculator --ref=b3f9a              # a ref from "aos window elements Calculator"
 aos mouse click 400 300 --double
 aos mouse click --button=right
 ```
@@ -2720,6 +2721,22 @@ aos window save <layout.json> [--app=<name>] [--monitor=<n>]
 aos window save ~/.config/aos/layouts/work.json
 aos window save ~/work.json --app=Chrome
 aos window save ~/second-screen.json --monitor=2
+```
+
+### `aos window elements`
+
+List a window's controls (buttons, links, tabs, fields…) with a short ref each; --since gives only what changed
+
+*display*
+
+```bash
+aos window elements (<app> | --app=<name> | --title=<substring> | --id=<window id> | --focused) [--all] [--since=<token>] [--json]
+aos window elements Mail
+aos window elements --app=Mail --json
+aos window elements --app=Mail --since=3f9a1c22b07e   # only what was added, removed or changed since that listing
+aos mouse click --app=Mail --ref=b3f9a                # press one by its ref: no pointer, no focus change
+# reads the accessibility tree only: the window is never raised and no pixels are read
+# --all also lists plain text and images. exit 3 when no window matches
 ```
 
 ### `aos window text`

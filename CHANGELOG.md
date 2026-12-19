@@ -2,6 +2,13 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## Unreleased
+
+- `aos window elements`: list a window's controls (buttons, links, tabs, checkboxes, radios, text fields, menu items) with a short ref each, from the accessibility tree only (the window is not raised, no pixels are read). `--json` gives `{window, app, token, elements[{ref, role, label, value, bounds}]}`; `--all` adds plain text and images.
+- `aos window elements --since=<token>`: only what was added, removed or changed since an earlier listing, so a caller can check an action without reading the whole window again. Listings are kept for this in the user cache folder (the newest 24, private to the user).
+- `aos mouse click --app=<name> --ref=<ref>`: press a control by its ref, the same way `--find` presses one by its text (accessibility action, no pointer, no focus change). A ref that is no longer in the window is exit 3 and nothing is pressed.
+- Not done: tried on real Mac and Windows apps (only against the test adapter so far); refs for `key type`; scroll and drag; `aos listen`; `watch input`. See docs/adr/0005-hearing-and-control-for-agents.md.
+
 ## v0.22.0 - 2026-12-13
 
 Windows: driving Edge or Chrome no longer takes focus. Still accessibility only: no browser flags, extension or debugging port.

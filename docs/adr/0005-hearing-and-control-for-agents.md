@@ -1,6 +1,6 @@
 # ADR 0005: aos gives agents ears and precise hands; the agent loop stays outside
 
-- Status: **Proposed** (draft for discussion, nothing built)
+- Status: **Proposed**. Built so far: §2 in part (`window elements` with refs and `--since`, `mouse click --ref`), on the existing accessibility readers, tested only against the test adapter. The rest is not built.
 - Date: 2026-12-19
 
 ## Context

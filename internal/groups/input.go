@@ -29,10 +29,11 @@ func init() {
 			&cli.Command{
 				Group: "mouse", Name: "click",
 				Summary: "Click, optionally moving to a point first",
-				Args:    "[<x> <y>] [--button=left|right|middle] [--double] [--monitor=<n>] | --app=<name>|--title=<s> --find=<text> [--role=<r>] [--focus] [--json] [--force]",
+				Args:    "[<x> <y>] [--button=left|right|middle] [--double] [--monitor=<n>] | --app=<name>|--title=<s> (--find=<text> [--role=<r>] | --ref=<ref>) [--focus] [--json] [--force]",
 				Examples: []string{
 					"aos mouse click",
 					`aos mouse click --app=Calculator --find=7 --role=button   # AXPress / UIA Invoke: no pointer, no focus`,
+					`aos mouse click --app=Calculator --ref=b3f9a              # a ref from "aos window elements Calculator"`,
 					"aos mouse click 400 300 --double",
 					"aos mouse click --button=right",
 				},
@@ -123,6 +124,15 @@ func runMouseMove(c *cli.Ctx, args []string) error {
 func clickRoute(set *argSet) (string, error) {
 	named := namesWindow(set)
 	find := set.String("find", "")
+	if ref := set.String("ref", ""); ref != "" {
+		switch {
+		case !named:
+			return "", fmt.Errorf("--ref needs the window it came from: --app=<name> or --title=<s>")
+		case find != "" || len(set.Rest) > 0:
+			return "", fmt.Errorf("give one of x y, --find or --ref")
+		}
+		return "ref", nil
+	}
 	switch {
 	case find != "" && !named:
 		return "", fmt.Errorf("--find needs the window to search: --app=<name> or --title=<s>")
@@ -137,11 +147,11 @@ func clickRoute(set *argSet) (string, error) {
 }
 
 func runMouseClick(c *cli.Ctx, args []string) error {
-	set, err := parseArgs(args, "monitor", "button", "app", "title", "find", "role")
+	set, err := parseArgs(args, "monitor", "button", "app", "title", "find", "role", "ref")
 	if err != nil {
 		return err
 	}
-	if err := set.Reject("monitor", "button", "double", "app", "title", "find", "role", "focus", "force", "json"); err != nil {
+	if err := set.Reject("monitor", "button", "double", "app", "title", "find", "role", "ref", "focus", "force", "json"); err != nil {
 		return err
 	}
 	route, err := clickRoute(set)
@@ -157,10 +167,16 @@ func runMouseClick(c *cli.Ctx, args []string) error {
 		}
 		defer noteOwnInput()
 	}
-	if route == "element" {
+	if route == "element" || route == "ref" {
 		defer noteOwnInput() // a focus hand-back on Windows may send a key
 		match, _ := optionalMatch(set)
-		res, err := engine.ClickFound(engine.FindOptions{Match: match, Text: set.String("find", ""), Role: set.String("role", "")}, set.Has("focus"))
+		var res engine.ClickResult
+		var err error
+		if route == "ref" {
+			res, err = engine.ClickRef(match, set.String("ref", ""), set.Has("focus"))
+		} else {
+			res, err = engine.ClickFound(engine.FindOptions{Match: match, Text: set.String("find", ""), Role: set.String("role", "")}, set.Has("focus"))
+		}
 		if err != nil {
 			return notFoundExit(err)
 		}

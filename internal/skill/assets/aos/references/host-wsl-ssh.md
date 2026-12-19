@@ -62,7 +62,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `version` |  | `aos version` |
 | `watch` | `tab`, `clipboard`, `window`, `battery`, `device`, `display`, `idle`, `lock`, `network`, `camera`, `mic` | `file`, `process`, `url` |
 | `webapp` | `open` |  |
-| `window` | `desktop`, `list`, `focus`, `move`, `resize`, `wait`, `zones`, `arrange`, `save`, `text` |  |
+| `window` | `desktop`, `list`, `focus`, `move`, `resize`, `wait`, `zones`, `arrange`, `save`, `elements`, `text` |  |
 
 `system logout`, `restart` and `shutdown` are never forwarded: taking down the wrong machine is not recoverable.
 <!-- host-table:end -->

@@ -80,3 +80,28 @@ aos window text Ghostty --timeout=1500
 - Linux: AT-SPI needs `at-spi2-core` (+ `libatk-adaptor` for GTK3); OCR needs
   `tesseract`. On Wayland apps report no screen coordinates, so boxes and order
   are best-effort; `aos doctor` reports all three.
+
+## aos window elements: the controls of a window, with a ref each
+
+When you will act on a window more than once, list its controls once and use
+their refs. A ref names one control exactly, so two "Send" buttons are no
+longer a guess.
+
+```bash
+aos window elements Mail                      # ref  role  label [= value], then "token: …"
+aos window elements --app=Mail --json         # {window, app, token, elements[{ref, role, label, value, bounds}]}
+aos window elements --app=Mail --since=<token>   # only "+ added", "- removed ref", "~ changed value" since that listing
+aos mouse click --app=Mail --ref=b3f9a        # press it: accessibility action, no pointer, no focus change
+```
+
+- Lists buttons, links, tabs, checkboxes, radios, text fields and menu items;
+  `--all` adds plain text and images. Accessibility tree only: the window is
+  never raised and no pixels are read, so a canvas app lists little (use
+  `find` / `window text --source=ocr` there).
+- A ref stays the same while the control keeps its role, its label and its
+  place among controls with that same role and label. A ref that is gone is
+  exit 3 and nothing is pressed: list again.
+- After an action, `--since=<token>` shows what the action changed without
+  reading the whole window again. An unknown token gives the full list.
+- Listings are kept (the newest 24, private to the user) in the user cache
+  folder under `aos/elements` so `--since` works across calls.
