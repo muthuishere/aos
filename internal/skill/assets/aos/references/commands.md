@@ -1270,7 +1270,7 @@ Hear the microphone and print what was said
 Listen to the microphone and print the words (speech to text)
 
 ```bash
-aos listen [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--mic=<name>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> [--type] [--no-caption] [-- <command...>]
+aos listen [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> [--type] [--no-caption] [-- <command...>]
 aos listen --until=silence                 # speak; it stops when you stop
 aos listen                                 # until Ctrl+C (push to talk: the caller ends it)
 aos listen --until=stdin --json            # ends when stdin closes; one JSON event per line
@@ -1284,7 +1284,37 @@ aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its la
 aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY
 # default server: http://127.0.0.1:8178/v1 (a Whisper server on this machine); AOS_LISTEN_URL / AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV change it
 # the key is read from the environment variable you name, never from a flag
+aos listen --mic="sim:what time is it" --until=silence   # no microphone or server needed: a simulated one says the words (see `aos listen simulate`)
 # --json events: {"event":"partial|final|end","text":"…"}; nothing is sent when nobody spoke
+```
+
+### `aos listen simulate`
+
+Try the talk shortcut with no microphone, speech server or keys: simulated speech, heard, shown and acted on
+
+```bash
+aos listen simulate <words...> [--type] [--no-caption] [--json] [-- <command...>]
+aos listen simulate "what time is it"                   # the whole flow in one line: Listening, the words, done
+aos listen simulate "what time is it" -- echo            # ...and hands the words to a program, as --hold does
+aos listen simulate "hello from aos" --type              # ...or types them where the cursor is
+# The pieces, for tests and other programs (all work with no microphone, on every OS):
+aos listen --mic="sim:open slack" --until=silence        # a simulated microphone that says the words; --mic=sim:memo.wav plays a file
+AOS_LISTEN_SIM="open slack" aos listen --until=silence   # the same, switched on from outside
+AOS_HOLD_SIM="wait 300ms, hold 2s" aos listen --hold=ctrl+alt --mic="sim:first | second" -- echo   # scripted keys; ends with the script
+# sim:a | b says one phrase per recording. AOS_SIM_SPEED=20 runs the simulation 20 times faster.
+# Words from the simulated microphone need no speech server unless --base-url is given.
+```
+
+### `aos listen sim-server`
+
+Run a stand-in speech server on this machine (OpenAI transcription API) for testing
+
+```bash
+aos listen sim-server [--port=8178] [--text=<what to answer>]
+aos listen sim-server                      # http://127.0.0.1:8178/v1, the default server of `aos listen`
+aos listen sim-server --port=0             # any free port; the URL is printed on stdout
+aos listen sim-server --text="hello there" # what it answers for sound that is not from the simulated microphone
+# Sound from --mic=sim:<words> is answered with those words. Only 127.0.0.1 can reach it. Ctrl+C stops it.
 ```
 
 

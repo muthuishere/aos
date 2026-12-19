@@ -33,7 +33,9 @@ var hostTable = map[string]bool{
 	"watch camera": true, "watch mic": true,
 	// The microphone the person speaks into.
 	"listen": true,
-	"launch": true, "open": true, "webapp": true, "app": true,
+	// A stand-in speech server for tests runs where it is started.
+	"listen sim-server": false,
+	"launch":            true, "open": true, "webapp": true, "app": true,
 	"remote": true, "audio": true, "permission": true, "font": true, "menu": true, "shortcuts": true, "bluetooth": true, "media": true, "focus": true, "appearance": true, "notify": true,
 	// Devices plugged into the machine the person sits at.
 	"watch device": true,

@@ -76,6 +76,25 @@ aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPEN
   environment variable you name; a key is never a flag.
 - When nobody spoke, nothing is sent anywhere and the final text is empty.
 
+### Try or test it with nothing set up: the voice simulator
+
+No microphone, no speech server, no keys, the same on macOS, Windows and Linux. Everything it prints says SIMULATED.
+
+```bash
+aos listen simulate "what time is it"              # the whole talk-shortcut flow in one line: Listening, the words, done
+aos listen simulate "what time is it" -- spot ask  # ...and the words go to a program; --type types them instead
+aos listen --mic="sim:open slack" --until=silence  # a simulated microphone says the words; --mic=sim:memo.wav plays a file
+AOS_LISTEN_SIM="open slack" aos listen --until=silence   # the same, switched on from outside (a parent program)
+AOS_HOLD_SIM="wait 300ms, hold 2s, wait 1s, hold 2s" aos listen --hold=ctrl+alt --mic="sim:first | second" -- echo
+aos listen sim-server --port=8178                  # a stand-in speech server (OpenAI transcription API) on 127.0.0.1
+```
+
+- Words from the simulated microphone are turned back into text in-process; no server is contacted unless `--base-url` is given. Let go early (a short `hold`) and only the words said so far are heard, as with a real voice.
+- `sim:a | b` says one phrase per recording. `AOS_HOLD_SIM` scripts the `--hold` keys with `hold <duration>` and `wait <duration>`; the command ends when the script does.
+- `AOS_SIM_SPEED=20` runs the simulation 20 times faster (tests).
+- `aos listen sim-server` answers sound from the simulated microphone with its words, and any other sound with `--text` (it does not understand speech). It prints its URL on stdout; `--port=0` picks a free port.
+- `listen simulate` prints each caption on stderr too, so the flow shows on a machine with no display.
+
 ### A talk shortcut: `aos listen --hold=<keys>`
 
 ```bash

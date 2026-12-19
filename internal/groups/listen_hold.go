@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -105,7 +104,9 @@ type holdDeps struct {
 	// caption shows a line on screen for at most secs seconds; "" removes it.
 	caption func(text string, secs float64)
 	// heard reports each finished utterance (stdout).
-	heard    func(text string)
+	heard func(text string)
+	// done, when set, ends the loop once it is idle (a scripted keyboard ran out).
+	done     func() bool
 	tick     time.Duration // how often the keys are read
 	debounce time.Duration // how long the keys must be down before recording starts
 }
@@ -151,6 +152,9 @@ func holdLoop(ctx context.Context, want holdKeys, d holdDeps) error {
 		down, extra, err := held()
 		if err != nil {
 			return err
+		}
+		if !down && d.done != nil && d.done() {
+			break
 		}
 		if !down || extra { // not held, or a bigger shortcut that only contains ours
 			since = time.Time{}
@@ -284,18 +288,24 @@ func readingSeconds(s string) float64 {
 }
 
 func runListenHold(c *cli.Ctx, o listenOpts) error {
-	if _, _, err := holdState(o.Hold.Key); err != nil {
+	state := func() (uint8, bool, error) { return holdState(o.Hold.Key) }
+	tick, debounce := holdTick, holdDebounce
+	var done func() bool
+	if s := o.HoldSim; s != nil { // a scripted keyboard, the same on every OS
+		s.start = time.Now()
+		state = func() (uint8, bool, error) { return s.state(o.Hold) }
+		done = s.done
+		tick = max(time.Duration(float64(tick)/s.speed), time.Millisecond)
+		debounce = time.Duration(float64(debounce) / s.speed)
+	} else if _, _, err := state(); err != nil {
 		return &cli.ExitError{Code: 2, Message: err.Error()}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var mu sync.Mutex
-	say := func(ctx context.Context, wav []byte) (string, error) {
-		return transcribe(ctx, http.DefaultClient, o, wav)
-	}
+	say := sayWith(o)
 	d := holdDeps{
-		tick: holdTick, debounce: holdDebounce,
-		state: func() (uint8, bool, error) { return holdState(o.Hold.Key) },
+		tick: tick, debounce: debounce, state: state, done: done,
 		record: func(ctx context.Context, partial func(string)) (string, error) {
 			return recordMic(ctx, c, o, say, func(e listenEvent) {
 				if e.Event != "partial" {
@@ -320,21 +330,29 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 		},
 		caption: func(string, float64) {},
 	}
-	if o.Caption {
-		d.caption = func(text string, secs float64) {
-			if text == "" {
-				cli.Invoke(c, []string{"subtitle", "stop"}, "")
-				return
-			}
-			cli.Invoke(c, captionArgs(text, secs), "")
+	// A caption that cannot be shown (no display) never fails the run.
+	show := func(text string, secs float64) {
+		if !o.Caption || c.Registry == nil {
+			return
 		}
+		if text == "" {
+			cli.Invoke(c, []string{"subtitle", "stop"}, "")
+			return
+		}
+		cli.Invoke(c, captionArgs(text, secs), "")
+	}
+	d.caption = func(text string, secs float64) {
+		if o.Echo && text != "" {
+			fmt.Fprintln(c.Stderr, "  [caption] "+text)
+		}
+		show(text, secs)
 	}
 	switch {
 	case o.Type:
 		d.act = func(ctx context.Context, text string) (string, error) {
 			// The shortcut's own keys must be up, or the text arrives as shortcuts.
 			for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(holdTick) {
-				if mods, key, err := holdState(o.Hold.Key); err != nil || mods == 0 && !key {
+				if mods, key, err := state(); err != nil || mods == 0 && !key {
 					break
 				}
 			}
@@ -352,7 +370,14 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 	} else if len(o.Command) > 0 {
 		what = "runs `" + strings.Join(o.Command, " ") + " <what it hears>`"
 	}
-	fmt.Fprintf(c.Stderr, "aos listen: hold %s and speak; it %s. Ctrl+C to quit.\n", o.Hold.Text, what)
+	if o.Sim != nil && !o.Echo {
+		fmt.Fprintln(c.Stderr, "aos listen: SIMULATED microphone; nothing is recorded.")
+	}
+	if o.HoldSim != nil {
+		fmt.Fprintf(c.Stderr, "aos listen: SIMULATED keys (%s) hold %s; it %s, and ends with the script.\n", o.HoldSim.Text, o.Hold.Text, what)
+	} else {
+		fmt.Fprintf(c.Stderr, "aos listen: hold %s and speak; it %s. Ctrl+C to quit.\n", o.Hold.Text, what)
+	}
 	return holdLoop(ctx, o.Hold, d)
 }
 

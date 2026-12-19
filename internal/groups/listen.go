@@ -47,7 +47,7 @@ func init() {
 		r.Add(&cli.Command{
 			Group: "listen", Name: "",
 			Summary: "Listen to the microphone and print the words (speech to text)",
-			Args: "[--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--mic=<name>] [--language=<code>] " +
+			Args: "[--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] " +
 				"[--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> [--type] [--no-caption] [-- <command...>]",
 			Examples: []string{
 				"aos listen --until=silence                 # speak; it stops when you stop",
@@ -63,6 +63,7 @@ func init() {
 				"aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY",
 				"# default server: " + listenDefaultURL + " (a Whisper server on this machine); AOS_LISTEN_URL / AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV change it",
 				"# the key is read from the environment variable you name, never from a flag",
+				"aos listen --mic=\"sim:what time is it\" --until=silence   # no microphone or server needed: a simulated one says the words (see `aos listen simulate`)",
 				"# --json events: {\"event\":\"partial|final|end\",\"text\":\"…\"}; nothing is sent when nobody spoke",
 			},
 			Run: runListen,
@@ -87,6 +88,11 @@ type listenOpts struct {
 	Type     bool     // type what was heard where the cursor is
 	Caption  bool     // show what is happening on screen (hold mode)
 	Command  []string // after `--`: run this with the heard text as its last argument
+
+	Sim      *simMic     // a simulated microphone (--mic=sim:… or AOS_LISTEN_SIM)
+	SimLocal bool        // its words are read back in-process: no speech server
+	HoldSim  *holdScript // simulated keys for --hold (AOS_HOLD_SIM)
+	Echo     bool        // also print each caption on stderr (listen simulate)
 }
 
 func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
@@ -112,6 +118,21 @@ func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
 	o := listenOpts{Until: strings.ToLower(set.String("until", "signal")), Max: listenDefaultMax, Mic: set.String("mic", ""),
 		Language: set.String("language", ""), BaseURL: set.String("base-url", env("AOS_LISTEN_URL", listenDefaultURL)),
 		Model: set.String("model", env("AOS_LISTEN_MODEL", "whisper-1")), File: set.String("file", ""), JSON: set.Has("json")}
+	sim, isSim := strings.CutPrefix(o.Mic, "sim:")
+	if !isSim && !set.Has("mic") {
+		sim = env("AOS_LISTEN_SIM", "")
+		isSim = sim != ""
+	}
+	if isSim {
+		speed, err := simSpeed(c.Env)
+		if err != nil {
+			return o, err
+		}
+		if o.Sim, err = parseSimMic(sim, speed); err != nil {
+			return o, err
+		}
+		o.SimLocal = o.Sim.words() && !set.Has("base-url")
+	}
 	switch o.Until {
 	case "signal", "stdin", "silence":
 	default:
@@ -141,6 +162,15 @@ func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
 			return o, errors.New("--hold records while the shortcut is held; it does not go with --until or --file")
 		}
 		o.Until, o.Caption = "signal", !set.Has("no-caption")
+		if v := env("AOS_HOLD_SIM", ""); v != "" {
+			speed, err := simSpeed(c.Env)
+			if err != nil {
+				return o, err
+			}
+			if o.HoldSim, err = parseHoldScript(v, speed); err != nil {
+				return o, err
+			}
+		}
 		if o.Partial == 0 {
 			o.Partial = 1500 * time.Millisecond // the words show on screen while you speak
 		}
@@ -218,8 +248,11 @@ func runListen(c *cli.Ctx, args []string) error {
 	if !o.Hold.empty() {
 		return runListenHold(c, o)
 	}
-	if u, _ := url.Parse(o.BaseURL); u != nil && !localHost(u) {
+	if u, _ := url.Parse(o.BaseURL); u != nil && !localHost(u) && !o.SimLocal {
 		fmt.Fprintf(c.Stderr, "aos listen: the audio is sent to %s\n", u.Host)
+	}
+	if o.Sim != nil && o.File == "" {
+		fmt.Fprintln(c.Stderr, "aos listen: SIMULATED microphone; nothing is recorded.")
 	}
 	var mu sync.Mutex
 	emit := func(e listenEvent) {
@@ -232,9 +265,7 @@ func runListen(c *cli.Ctx, args []string) error {
 			c.Println(e.Text)
 		}
 	}
-	say := func(ctx context.Context, wav []byte) (string, error) {
-		return transcribe(ctx, http.DefaultClient, o, wav)
-	}
+	say := sayWith(o)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -267,6 +298,9 @@ func runListen(c *cli.Ctx, args []string) error {
 // recordMic records the microphone until its stop condition (or ctx ends) and
 // returns what was said; "" when nobody spoke.
 func recordMic(ctx context.Context, c *cli.Ctx, o listenOpts, say func(context.Context, []byte) (string, error), emit func(listenEvent)) (string, error) {
+	if o.Sim != nil { // no microphone, no ffmpeg: the sound is made here
+		return listenLoop(ctx, o.Sim.reader(ctx), o, say, emit)
+	}
 	ffmpeg, err := ffmpegPath(c.GOOS)
 	if err != nil {
 		return "", err
