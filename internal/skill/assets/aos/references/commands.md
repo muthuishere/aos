@@ -1261,6 +1261,106 @@ aos launch Slack --or-focus   # raise Slack's window if it is open, else start i
 ```
 
 
+## listen
+
+Hear the microphone and print what was said
+
+### `aos listen`
+
+Listen to the microphone and print the words (speech to text)
+
+```bash
+aos listen [--engine=os|whisper|http] [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--no-stream] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> | --tap=<keys> [--silence=<duration>] [--timeout=<duration>] [--type] [--indicator=icon|text|off] [-- <command...>]
+aos listen --until=silence                 # speak; it stops when you stop
+aos listen                                 # until Ctrl+C (push to talk: the caller ends it)
+aos listen --until=stdin --json            # ends when stdin closes; one JSON event per line
+aos listen --until=10s --partial=1500ms    # words so far every 1.5 s (the first after half a second of speech), then the final text
+# With --partial (and with --hold) speech is streamed: it is cut at short pauses, each finished piece is sent once,
+# and only the piece still being spoken is sent again. So the words come fast and the wait at the end is one short request.
+# --partial can be as low as 300ms. --no-stream: the old way, the whole recording is sent again for every partial.
+aos listen --file=memo.wav                 # transcribe a recording instead of the microphone
+aos listen --hold=ctrl+alt --type          # a talk shortcut: hold Ctrl+Alt, speak, let go; the words are typed where the cursor is
+aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its last argument; its answer shows on screen
+aos listen --tap=ctrl+alt -- spot ask      # tap to talk: press Ctrl+Alt once and speak; it stops when you stop
+# --tap ends after a pause of --silence (1.5s) once you have spoken, or when nothing is said for --timeout (8s): it shows
+# `Heard nothing` and waits for the next press. Press the keys again while it listens to end at once with the words so far.
+# --hold and --tap keep running until Ctrl+C. An indicator at the bottom of the screen shows a microphone and Listening
+# (with --tap: the seconds left to start speaking), your words as you say them, Working and the result.
+# --indicator=text: the words without the drawn icon; --indicator=off (or --no-caption): nothing on screen.
+# Press the same keys again to stop the program. Keys: ctrl alt/option shift cmd/win fn, plus at most one of a-z 0-9 space f1-f12.
+# The keys are not taken from other apps: modifier keys alone (ctrl+alt, ctrl+win, ctrl+option) are the safe choice.
+aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY
+# no --engine: the speech recognition built into the computer, else Whisper run by aos (`aos listen whisper install`), else a speech server; see `aos listen engines`
+# speech server (--engine=http): http://127.0.0.1:8178/v1 unless --base-url / AOS_LISTEN_URL names another; AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV go with it
+# the key is read from the environment variable you name, never from a flag
+aos listen --mic="sim:what time is it" --until=silence   # no microphone or server needed: a simulated one says the words (see `aos listen simulate`)
+# --json events: {"event":"partial|final|end","text":"…"}; nothing is sent when nobody spoke
+# streaming adds {"event":"segment","text":"…"} when a piece is finished (the same words are in the next partial and in final)
+```
+
+### `aos listen engines`
+
+Which speech recognition this machine can use, and which one `aos listen` picks
+
+```bash
+aos listen engines [--json]
+aos listen engines --json     # {"os":{"available":…,"note":"…"},"whisper":{"installed":…},"default":"os|whisper|http"}
+aos listen --engine=os        # the recognition built into the computer (nothing to install)
+aos listen --engine=whisper   # Whisper run by aos on this machine: `aos listen whisper install` first
+aos listen --engine=http --base-url=http://127.0.0.1:8178/v1   # a speech server you run
+# not given: os where available, else whisper when installed, else http. AOS_LISTEN_ENGINE sets it.
+```
+
+### `aos listen simulate`
+
+Try the talk shortcut with no microphone, speech server or keys: simulated speech, heard, shown and acted on
+
+```bash
+aos listen simulate <words...> [--tap] [--timeout=<duration>] [--silence=<duration>] [--type] [--indicator=icon|text|off] [--json] [-- <command...>]
+aos listen simulate "what time is it"                   # the whole flow in one line: Listening, the words, done
+aos listen simulate "what time is it" -- echo            # ...and hands the words to a program, as --hold does
+aos listen simulate "hello from aos" --type              # ...or types them where the cursor is
+aos listen simulate "open slack and reply to priya" --tap -- echo   # tap to talk: one press, it stops when the words stop
+aos listen simulate "..." --tap --timeout=4s           # nobody speaks: the countdown runs out, `Heard nothing`
+AOS_HOLD_SIM="wait 300ms, tap, wait 6s" aos listen --tap=ctrl+alt --mic="sim:open slack" -- echo   # a scripted tap
+# The pieces, for tests and other programs (all work with no microphone, on every OS):
+aos listen --mic="sim:open slack" --until=silence        # a simulated microphone that says the words; --mic=sim:memo.wav plays a file
+AOS_LISTEN_SIM="open slack" aos listen --until=silence   # the same, switched on from outside
+AOS_HOLD_SIM="wait 300ms, hold 2s" aos listen --hold=ctrl+alt --mic="sim:first | second" -- echo   # scripted keys; ends with the script
+# sim:a | b says one phrase per recording. AOS_SIM_SPEED=20 runs the simulation 20 times faster.
+# `...` between words is a pause ("open slack ... and reply"). AOS_SIM_STT_DELAY=150ms makes the simulated speech to text answer as slowly as a real server.
+# Words from the simulated microphone need no speech server unless --base-url is given.
+```
+
+### `aos listen sim-server`
+
+Run a stand-in speech server on this machine (OpenAI transcription API) for testing
+
+```bash
+aos listen sim-server [--port=8178] [--text=<what to answer>]
+aos listen sim-server                      # http://127.0.0.1:8178/v1, the default server of `aos listen`
+aos listen sim-server --port=0             # any free port; the URL is printed on stdout
+aos listen sim-server --text="hello there" # what it answers for sound that is not from the simulated microphone
+# Sound from --mic=sim:<words> is answered with those words (any piece of it: just the words in that piece). Only 127.0.0.1 can reach it. Ctrl+C stops it.
+# AOS_SIM_STT_DELAY=150ms: each answer takes that long, like a real server.
+```
+
+### `aos listen whisper`
+
+Speech recognition that aos downloads and runs itself (Whisper, on this machine)
+
+```bash
+aos listen whisper status|install|start|stop|remove [--model=tiny.en|base.en|small] [--json]
+aos listen whisper install                 # downloads Whisper and the base.en model (about 150 MB), once
+aos listen whisper install --model=small   # a larger, more accurate model that also hears other languages (466 MB)
+aos listen whisper status --json           # {"installed":…,"running":…,"model":…,"size_mb":…,"url":…,"models":[…]}
+aos listen --engine=whisper --until=silence # starts it when needed; it stops itself after 10 idle minutes
+aos listen whisper stop                    # stop it now
+aos listen whisper remove                  # stop it and delete what was downloaded
+# install --json prints one line per step: {"event":"progress","pct":37,"note":"downloading model"} … {"event":"done"}
+```
+
+
 ## media
 
 What is playing, and play / pause / skip
@@ -1369,9 +1469,10 @@ Click, optionally moving to a point first
 *display*
 
 ```bash
-aos mouse click [<x> <y>] [--button=left|right|middle] [--double] [--monitor=<n>] | --app=<name>|--title=<s> --find=<text> [--role=<r>] [--focus] [--json] [--force]
+aos mouse click [<x> <y>] [--button=left|right|middle] [--double] [--monitor=<n>] | --app=<name>|--title=<s> (--find=<text> [--role=<r>] | --ref=<ref>) [--focus] [--json] [--force]
 aos mouse click
 aos mouse click --app=Calculator --find=7 --role=button   # AXPress / UIA Invoke: no pointer, no focus
+aos mouse click --app=Calculator --ref=b3f9a              # a ref from "aos window elements Calculator"
 aos mouse click 400 300 --double
 aos mouse click --button=right
 ```
@@ -2085,12 +2186,13 @@ Show a film-style caption over everything (or over one app's window) for a few s
 *display*
 
 ```bash
-aos subtitle show <text...> [--seconds=<n>] [--app=<name> | --title=<s> | --monitor=<n> | --rect=<x,y,w,h>] [--position=bottom-center|top-center|center|left|right|top-left|top-right|bottom-left|bottom-right] [--margin=<px|N%>] [--offset=<dx,dy>] [--size=S|M|L|XL|<px>] [--color=<text colour>] [--bg=auto|none|<colour>] [--font=<name>] [--weight=regular|bold] [--align=left|center|right] [--max-width=<px|N%>] [--say] [--detach] [--wait] [--preview=<out.png>] [--json]
+aos subtitle show <text...> [--seconds=<n>] [--app=<name> | --title=<s> | --monitor=<n> | --rect=<x,y,w,h>] [--position=bottom-center|top-center|center|left|right|top-left|top-right|bottom-left|bottom-right] [--margin=<px|N%>] [--offset=<dx,dy>] [--size=S|M|L|XL|<px>] [--color=<text colour>] [--bg=auto|none|<colour>] [--font=<name>] [--weight=regular|bold] [--align=left|center|right] [--max-width=<px|N%>] [--icon=mic|working|done|problem] [--say] [--detach] [--wait] [--preview=<out.png>] [--json]
 aos subtitle show "installing dependencies"
 aos subtitle show "Now I'm opening Safari" --app=Safari --position=bottom
 aos subtitle show "running the migration" --seconds=30 --position=top
 aos subtitle show "step 1 of 3" --seconds=4 --wait
 aos subtitle show "Saving the report" --say   # show it and say it
+aos subtitle show "Listening · 6s" --icon=mic   # a drawn mark left of the words: mic, working, done, problem
 aos subtitle stop
 # white on a translucent dark pill, bottom-center, 8% up; a new caption replaces the last
 ```
@@ -2720,6 +2822,22 @@ aos window save <layout.json> [--app=<name>] [--monitor=<n>]
 aos window save ~/.config/aos/layouts/work.json
 aos window save ~/work.json --app=Chrome
 aos window save ~/second-screen.json --monitor=2
+```
+
+### `aos window elements`
+
+List a window's controls (buttons, links, tabs, fields…) with a short ref each; --since gives only what changed
+
+*display*
+
+```bash
+aos window elements (<app> | --app=<name> | --title=<substring> | --id=<window id> | --focused) [--all] [--since=<token>] [--json]
+aos window elements Mail
+aos window elements --app=Mail --json
+aos window elements --app=Mail --since=3f9a1c22b07e   # only what was added, removed or changed since that listing
+aos mouse click --app=Mail --ref=b3f9a                # press one by its ref: no pointer, no focus change
+# reads the accessibility tree only: the window is never raised and no pixels are read
+# --all also lists plain text and images. exit 3 when no window matches
 ```
 
 ### `aos window text`

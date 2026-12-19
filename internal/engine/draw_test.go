@@ -239,8 +239,11 @@ func TestSignTextFallsBackForMissingGlyphs(t *testing.T) {
 	primary, _ := opentype.Parse(goregular.TTF)
 	st := layoutText(primary, "a\U0001F600b", 40, 2000)
 	runs := st.runs("a\U0001F600b")
-	if len(runs) != 3 || runs[1].face != st.fallback || runs[0].face != st.face {
-		t.Fatalf("runs = %d, want primary/fallback/primary split", len(runs))
+	// The middle run comes from whichever font has the glyph: a system symbol
+	// font where one is installed (DejaVu Sans on Linux covers this rune), else
+	// the embedded fallback. Either way it must not be the sign font.
+	if len(runs) != 3 || runs[1].face == st.face || runs[0].face != st.face || runs[2].face != st.face {
+		t.Fatalf("runs = %d, want the sign font / another font / the sign font", len(runs))
 	}
 	if r := st.runs("plain text"); len(r) != 1 {
 		t.Errorf("covered text should be one run, got %d", len(r))

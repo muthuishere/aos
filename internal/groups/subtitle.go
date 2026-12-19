@@ -2,6 +2,7 @@ package groups
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -36,7 +37,7 @@ const subtitleTag = "subtitle"
 
 var subtitleValueFlags = []string{
 	"seconds", "position", "size", "color", "bg", "font", "font-scale", "align", "weight",
-	"margin", "max-width", "offset", "app", "title", "monitor", "rect", "at", "preview",
+	"margin", "max-width", "offset", "app", "title", "monitor", "rect", "at", "preview", "icon",
 }
 
 func init() {
@@ -49,13 +50,14 @@ func init() {
 				Args: "<text...> [--seconds=<n>] [--app=<name> | --title=<s> | --monitor=<n> | --rect=<x,y,w,h>] " +
 					"[--position=bottom-center|top-center|center|left|right|top-left|top-right|bottom-left|bottom-right] [--margin=<px|N%>] [--offset=<dx,dy>] " +
 					"[--size=S|M|L|XL|<px>] [--color=<text colour>] [--bg=auto|none|<colour>] [--font=<name>] [--weight=regular|bold] [--align=left|center|right] " +
-					"[--max-width=<px|N%>] [--say] [--detach] [--wait] [--preview=<out.png>] [--json]",
+					"[--max-width=<px|N%>] [--icon=mic|working|done|problem] [--say] [--detach] [--wait] [--preview=<out.png>] [--json]",
 				Examples: []string{
 					`aos subtitle show "installing dependencies"`,
 					`aos subtitle show "Now I'm opening Safari" --app=Safari --position=bottom`,
 					`aos subtitle show "running the migration" --seconds=30 --position=top`,
 					`aos subtitle show "step 1 of 3" --seconds=4 --wait`,
 					`aos subtitle show "Saving the report" --say   # show it and say it`,
+					`aos subtitle show "Listening · 6s" --icon=mic   # a drawn mark left of the words: mic, working, done, problem`,
 					"aos subtitle stop",
 					"# white on a translucent dark pill, bottom-center, 8% up; a new caption replaces the last",
 				},
@@ -102,6 +104,7 @@ func subtitleOptions(args []string) (engine.DrawOptions, *argSet, float64, error
 	opts.MaxWidth = set.String("max-width", "")
 	opts.Weight = set.String("weight", "")
 	opts.Font = set.String("font", "")
+	opts.Icon = strings.ToLower(set.String("icon", "")) // a drawn mark left of the words
 	opts.NoConfig = set.Has("no-config")
 	if raw := set.String("color", ""); raw != "" {
 		col, err := engine.ParseColor(raw)
@@ -182,6 +185,10 @@ func runSubtitleShow(c *cli.Ctx, args []string) error {
 	}
 	// The detached child: show it here until it times out or is stopped.
 	if engine.IsDrawChild() {
+		if runtime.GOOS == "linux" {
+			// it replaces the caption on screen, so it need not avoid it.
+			opts.Avoid = engine.LiveDrawingSignsExcept(subtitleTag)
+		}
 		return showDraw(c, []string{"subtitle", "show"}, args, opts, set)
 	}
 
@@ -195,17 +202,23 @@ func runSubtitleShow(c *cli.Ctx, args []string) error {
 	}
 
 	// One caption at a time, like film subtitles: the new one replaces the last.
-	engine.StopDrawingsTagged(subtitleTag)
+	// On Linux the old one goes once the new one is up (no flicker while the
+	// words grow); elsewhere it goes first, as it always has.
+	spawn := engine.SpawnDetachedDrawReplacing
+	if runtime.GOOS != "linux" {
+		engine.StopDrawingsTagged(subtitleTag)
+		spawn = engine.SpawnDetachedDrawTagged
+	}
 	mode := "overlay"
-	if runtime.GOOS == "linux" {
-		// the engine has no linux overlay yet; keep the original backend there.
-		mode, err = showSubtitle(legacySubtitle(opts, secs))
-	} else if _, derr := engine.SpawnDetachedDrawTagged(
+	if _, derr := spawn(
 		append([]string{"subtitle", "show"}, withoutFlag(withoutDetach(args), "wait")...), subtitleTag); derr != nil {
 		// Be loud about the downgrade: the original backend may only manage
 		// a notification, and the caller must know what is on screen.
 		fmt.Fprintf(os.Stderr, "aos subtitle: overlay failed (%v); using the fallback\n", derr)
-		mode, err = showSubtitle(legacySubtitle(opts, secs))
+		if mode, err = showSubtitle(legacySubtitle(opts, secs)); errors.Is(err, errUnsupported) {
+			// no fallback either: the overlay's own reason is the useful one.
+			err = fmt.Errorf("cannot show a caption: %v", derr)
+		}
 	}
 	if err != nil {
 		return err

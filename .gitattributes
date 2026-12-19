@@ -1,2 +1,4 @@
 scripts/live-test.cmd text eol=crlf
 install.cmd -text
+*.md text eol=lf
+internal/skill/assets/** text eol=lf

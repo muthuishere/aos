@@ -3,7 +3,8 @@
 When the human must do something themselves (click Allow, pick a menu item),
 draw a big arrow with a sign instead of describing where to look. Click-through,
 never steals focus, ends by itself, needs no admin rights and no macOS
-permission. macOS and Windows; on Linux only `--preview` works.
+permission. macOS and Windows. On Linux it draws on X11 or XWayland (needs
+`DISPLAY`), without the animation; `draw cover` is not built there.
 
 ```bash
 aos draw --at=760,500 --text="Click Allow"                   # point; blocks 8 s

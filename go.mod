@@ -5,6 +5,7 @@ go 1.26
 require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/godbus/dbus/v5 v5.1.0
+	github.com/jezek/xgb v1.3.1
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/mark3labs/mcp-go v0.48.0
 	github.com/muthuishere/clicodemode v0.8.0

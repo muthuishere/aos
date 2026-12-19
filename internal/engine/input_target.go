@@ -408,11 +408,17 @@ func clickFoundWith(a Adapter, find FindOptions, focus bool) (ClickResult, error
 	if err != nil {
 		return ClickResult{}, err
 	}
-	w, err := matchStamped(a, find.Match)
+	return clickHit(a, find.Match, hits[0], focus)
+}
+
+// clickHit presses one found control: the accessibility action when there is
+// one and focus is not asked for, else a real click with focus and pointer
+// handed back.
+func clickHit(a Adapter, match Match, hit FoundText, focus bool) (ClickResult, error) {
+	w, err := matchStamped(a, match)
 	if err != nil {
 		return ClickResult{}, err
 	}
-	hit := hits[0]
 	res := ClickResult{Window: w, Found: hit}
 	if p, ok := a.(core.ElementPresser); ok && !focus {
 		guard := guardForeground(a, w)
@@ -430,7 +436,7 @@ func clickFoundWith(a Adapter, find FindOptions, focus bool) (ClickResult, error
 	}
 	back := takeFocus(a, w.ID)
 	defer back()
-	if err := ensureFocused(a, find.Match); err != nil {
+	if err := ensureFocused(a, match); err != nil {
 		return res, err
 	}
 	res.Route = "click"
