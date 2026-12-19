@@ -69,9 +69,11 @@ aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPEN
   (`POST <base-url>/audio/transcriptions`).
 - Which speech recognition is used (`--engine=os|whisper|http`, or `AOS_LISTEN_ENGINE`;
   `aos listen engines --json` shows what this machine has and the default):
-  - `os`: the recognition built into the computer; nothing to install. macOS only
-    so far, and only when aos already has (or can ask for) the Speech Recognition
-    and Microphone permissions; not on Windows or Linux yet. `--file` is not for it.
+  - `os`: the recognition built into the computer; nothing to install. On macOS
+    only when aos already has (or can ask for) the Speech Recognition and
+    Microphone permissions. On Windows it is the desktop recogniser (SAPI
+    dictation, offline, for the languages Windows has one installed for; written
+    but not yet run on a real machine). Not on Linux. `--file` is not for it.
   - `whisper`: Whisper, downloaded and run by aos on this machine.
     `aos listen whisper install [--model=tiny.en|base.en|small]` once (about 150 MB
     for base.en; `--json` prints `{"event":"progress","pct":37,"note":"…"}` lines,
