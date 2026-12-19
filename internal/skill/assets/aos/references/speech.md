@@ -110,7 +110,7 @@ aos listen sim-server --port=8178                  # a stand-in speech server (O
 - Words from the simulated microphone are turned back into text in-process; no server is contacted unless `--base-url` is given. Let go early (a short `hold`) and only the words said so far are heard, as with a real voice.
 - `sim:a | b` says one phrase per recording. `AOS_HOLD_SIM` scripts the `--hold` keys with `hold <duration>` and `wait <duration>`; the command ends when the script does.
 - `AOS_SIM_SPEED=20` runs the simulation 20 times faster (tests).
-- `...` between words is a pause of 0.7 s (`"open slack ... and reply to priya"`): streaming speech makes it two pieces. `AOS_SIM_STT_DELAY=150ms` makes the simulated speech to text (in-process and `sim-server`) take that long for each answer, like a real server.
+- `...` between words is a pause of 0.7 s (`"open slack ... and reply to priya"`): streaming speech asks for the words so far at the pause; the utterance stays one piece. `AOS_SIM_STT_DELAY=150ms` makes the simulated speech to text (in-process and `sim-server`) take that long for each answer, like a real server.
 - `aos listen sim-server` answers sound from the simulated microphone with its words (for a piece of the sound: the words in that piece), and any other sound with `--text` (it does not understand speech). It prints its URL on stdout; `--port=0` picks a free port.
 - `listen simulate` prints each caption on stderr too, so the flow shows on a machine with no display.
 - `listen simulate --json`: stdout is one event per line and nothing else: `listening`, `partial`, `final`, `working`, `result` (text = the program's output) or `error`, then `end`. `listen --hold --json` gives the same events (plus `stopped`).
@@ -171,14 +171,21 @@ aos listen simulate "..." --tap --timeout=4s                        # nobody spe
   With `--tap` the simulated microphone goes quiet after its words instead of ending, as a real one does.
   `--mic="sim:..."` (only pauses) is a microphone nobody speaks into.
 - `--silence` also sets the pause for `aos listen --until=silence` (default there 1.2s).
-- Streaming speech (on with `--partial`, and always with `--hold`): the sound is cut at
-  short pauses (about a third of a second) and, in long phrases, at a gap between words.
-  A finished piece is sent to the speech server once and never again; only the piece
-  still being spoken is sent again for partials. So the first words show after about
-  half a second of speech plus one answer from the server, the wait after you stop is
-  one short request (often none), and the sound sent is about 2 to 3 times the recording
-  however long it is. What was said before goes along as the `prompt` field.
-  `--json` adds `{"event":"segment","text":"…"}` when a piece is finished.
+- Streaming speech (on with `--partial`, and always with `--hold`): the final text is
+  ONE request over the whole utterance (the quiet before and after cut away), so it is
+  as good as the whole recording sent at once. Only an utterance longer than 28 s is
+  split, at its longest pause; the pieces are joined with a space (what was said before
+  goes along as the `prompt` field). Partials are for the eye: after a second of speech
+  the sound so far is sent again at the `--partial` interval and once at each pause,
+  one request at a time, a late answer dropped. When you stop after a pause, the last
+  partial already is the final text: no more waiting. Sound with almost no speech is
+  never sent, and a model's notes for sound that is not speech (`(upbeat music)`,
+  `[BLANK_AUDIO]`, `♪`) are taken out. Cost: each partial carries the utterance so
+  far (at most 28 s), so a long utterance uploads many times its length; raise
+  `--partial` for a slow or paid server. `--json` adds `{"event":"segment","text":"…"}`
+  when a piece is finished (once, for an utterance under 28 s).
+  Checked against a real Whisper model (tiny.en) on a real recording (11 s): the
+  streamed final text has the same words as the whole file sent at once.
 - `--partial` minimum is 300ms; a slow server never gets a second request while one
   is running. `--no-stream`: the old way (the whole recording is sent again for every
   partial, and once more at the end). Without `--partial` it is one request at the end.

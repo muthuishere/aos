@@ -3,37 +3,44 @@ package groups
 import (
 	"context"
 	"io"
-	"math"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
-// Streaming speech: the words appear while the person speaks, and the wait
-// after they stop is one short request.
+// Streaming speech: the words appear while the person speaks, and the final
+// text is as good as the whole recording sent at once.
 //
-// The sound is cut at short pauses into segments. A finished segment is sent
-// to the speech server once and its text is committed; it is never sent
-// again. Only the segment still being spoken is sent again for partials, so a
-// request carries at most the current phrase, however long the recording is.
+// The final text of an utterance is ONE request over all of it (the quiet
+// before and after cut away), as long as it fits the window a Whisper model
+// hears at once. Whisper needs the whole sentence to hear it right: short
+// pieces lose words at the cuts. Only a longer utterance is split, and only
+// at a real pause.
+//
+// Partials are for the eye only: the sound so far is sent again at the
+// --partial interval, one request in flight, a late answer dropped. A partial
+// that heard exactly the sound of the final text is the final text: no second
+// request for the same sound.
+//
+// Sound with almost no speech in it is never sent, and what a model writes
+// for sound that is not speech ("(upbeat music)", "[BLANK_AUDIO]") is taken out.
 // It works with any plain transcription API: no websocket, no special server.
-//
-// One request is in flight at a time. A partial that comes back after its
-// segment was finished is dropped. A partial that already heard a whole
-// segment is its text: no second request for the same sound.
 
 const (
-	segPause        = 360 * time.Millisecond // a pause this long ends a segment
-	segPreRoll      = 150 * time.Millisecond // quiet kept around a segment
-	segFirstPartial = 450 * time.Millisecond // speech before the first partial of a segment
-	segHardCap      = 12 * time.Second       // the longest one request ever carries
-	segMerge        = 25 * time.Second       // finished segments that wait are sent as one, up to this
-	promptMax       = 300                    // bytes of earlier text given to the server as context
+	segPause        = 360 * time.Millisecond  // a real pause: a long utterance is split only here, and the words so far are asked for
+	segPreRoll      = 150 * time.Millisecond  // quiet kept around the speech
+	segFirstPartial = 1000 * time.Millisecond // speech before the first partial: a shorter clip is heard wrong
+	segWindow       = 28 * time.Second        // the longest one request carries (a Whisper model hears 30 s at once)
+	segMinPiece     = 5 * time.Second         // a long utterance is not split before this
+	segKeepQuiet    = 2 * time.Second         // a longer quiet inside an utterance is not kept
+	segTailSpeech   = 300 * time.Millisecond  // a last piece with less speech than this is not sent
+	promptMax       = 300                     // bytes of earlier text given to the server as context
 )
 
 type promptKey struct{}
 
-// withPrompt carries what was said before a segment to the transcription call.
+// withPrompt carries what was said before a piece to the transcription call.
 func withPrompt(ctx context.Context, said string) context.Context {
 	if said == "" {
 		return ctx
@@ -52,14 +59,48 @@ func promptOf(ctx context.Context) string {
 	return s
 }
 
-// segSoftCap is how long a segment may grow before it is cut at the next gap
-// between words: three partials' worth, so the sound sent stays about three
-// times the sound recorded whatever the partial interval is.
-func segSoftCap(partial time.Duration) time.Duration {
-	return min(max(3*partial, 1500*time.Millisecond), 6*time.Second)
-}
-
 func framesOf(d time.Duration) int { return int(d / (frameMS * time.Millisecond)) }
+
+// cleanSpeech takes out what a speech model writes for sound that is not
+// speech: "(upbeat music)", "[BLANK_AUDIO]", "[Music]", a cut-off "(upbeat" at
+// the end, and the music note. Brackets around anything but plain words (a
+// phone number) stay.
+func cleanSpeech(text string) string {
+	text = strings.ReplaceAll(text, "♪", " ")
+	var out strings.Builder
+	for i := 0; i < len(text); {
+		c := text[i]
+		if c != '(' && c != '[' || i > 0 && text[i-1] != ' ' { // "f(x)" is not a note
+			out.WriteByte(c)
+			i++
+			continue
+		}
+		closer := byte(')')
+		if c == '[' {
+			closer = ']'
+		}
+		j := i + 1
+		for j < len(text) && text[j] != closer && text[j] != '(' && text[j] != '[' {
+			j++
+		}
+		note := j > i+1 || j == len(text) // "(…)" and "(… cut off at the end"
+		for _, r := range text[i+1 : j] {
+			if !unicode.IsLetter(r) && r != ' ' && r != '_' && r != '-' && r != '.' && r != '\'' {
+				note = false
+			}
+		}
+		switch {
+		case note && j < len(text) && text[j] == closer:
+			i = j + 1
+		case note && j == len(text):
+			i = j
+		default:
+			out.WriteByte(c)
+			i++
+		}
+	}
+	return strings.Join(strings.Fields(out.String()), " ")
+}
 
 type streamJob struct {
 	seg    int // which segment
@@ -136,10 +177,9 @@ func (s *speechStream) wantPartial(pcm []byte) {
 	s.kick()
 }
 
-// finish ends the open segment. speechEnd is how much of the segment a
-// partial must have carried to have heard all of it (0: no partial can
-// stand in for it).
-func (s *speechStream) finish(pcm []byte, speechEnd int) {
+// finish ends the open segment. whole: this is all the speech of the
+// utterance so far, so a partial that carried exactly this sound is its text.
+func (s *speechStream) finish(pcm []byte, whole bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	seg := s.open
@@ -147,13 +187,10 @@ func (s *speechStream) finish(pcm []byte, speechEnd int) {
 	s.partial = nil
 	job := streamJob{seg: seg, pcm: pcm, commit: true}
 	switch {
-	case speechEnd > 0 && s.last.seg == seg && s.last.n >= speechEnd:
+	case whole && s.last.seg == seg && s.last.n == len(pcm):
 		s.commit(s.last.text) // a partial already heard all of it
-	case speechEnd > 0 && s.flying != nil && !s.flying.commit && s.flying.seg == seg && len(s.flying.pcm) >= speechEnd:
+	case whole && s.flying != nil && !s.flying.commit && s.flying.seg == seg && len(s.flying.pcm) == len(pcm):
 		s.promote = &job // the request in flight carries all of it
-	case len(s.queue) > 0 && len(s.queue[len(s.queue)-1].pcm)+len(pcm) <= listenRate*2*int(segMerge/time.Second):
-		last := &s.queue[len(s.queue)-1] // the server is behind: what waits goes as one request
-		last.pcm = append(last.pcm, pcm...)
 	default:
 		s.queue = append(s.queue, job)
 	}
@@ -201,8 +238,12 @@ func (s *speechStream) run() {
 		said := s.text("")
 		s.mu.Unlock()
 
+		if !j.commit {
+			said = "" // a partial is the sound so far: it needs no context
+		}
 		text, err := s.say(withPrompt(ctx, said), wavBytes(j.pcm))
 		done()
+		text = cleanSpeech(text)
 
 		s.mu.Lock()
 		s.flying = nil
@@ -238,8 +279,8 @@ func listenStream(ctx context.Context, pcm io.Reader, o listenOpts, say func(con
 	maxBytes := int(o.Max.Seconds() * listenRate * 2)
 	forBytes := int(o.For.Seconds() * listenRate * 2)
 	partialBytes := framesOf(o.Partial) * fb
-	softCap := framesOf(segSoftCap(o.Partial)) * fb
-	pauseFrames, preRoll := framesOf(segPause), framesOf(segPreRoll)
+	pauseFrames, preRoll, keepQuiet := framesOf(segPause), framesOf(segPreRoll), framesOf(segKeepQuiet)
+	window, minPiece := framesOf(segWindow), framesOf(segMinPiece)
 
 	base := context.WithoutCancel(ctx) // the stop signal that ends the recording must not end the hearing
 	pctx, cancel := context.WithCancel(base)
@@ -273,23 +314,22 @@ func listenStream(ctx context.Context, pcm io.Reader, o listenOpts, say func(con
 		}
 	}()
 
-	// The open segment: its samples, and whether each of its frames was speech.
+	// The open piece (the whole utterance, unless it is longer than the
+	// window): its samples, and whether each of its frames was speech.
 	var open []byte
 	var loud []bool
-	total, heard, still := 0, false, 0  // still: quiet frames in a row, whatever the segments
-	speech, speechEnd, quiet := 0, 0, 0 // speech frames; bytes up to the last of them; quiet frames since
-	nextPartial, lastSnap := 0, 0
-	// drop forgets the first n frames of the open segment and counts the rest again.
+	total, heard, still := 0, false, 0  // still: quiet frames in a row
+	speech, speechEnd, quiet := 0, 0, 0 // speech frames in the open piece; bytes up to the last of them; quiet frames since
+	pieces := 0                         // pieces of a long utterance already sent
+	firstPartial, nextPartial := -1, 0  // on the clock of total
+	snapLen, snapSpeech := 0, 0         // the last partial: its bytes, and the speech it had
+	// drop forgets the first n frames of the open piece and counts the rest again.
 	drop := func(n int) {
 		open = append(open[:0], open[n*fb:]...)
 		loud = append(loud[:0], loud[n:]...)
-		speech, speechEnd, quiet, lastSnap = 0, 0, 0, 0
-		nextPartial = math.MaxInt
+		speech, speechEnd, quiet, snapLen, snapSpeech = 0, 0, 0, 0, 0
 		for i, l := range loud {
 			if l {
-				if speech == 0 {
-					nextPartial = i*fb + framesOf(segFirstPartial)*fb
-				}
 				speech++
 				speechEnd, quiet = (i+1)*fb, 0
 			} else {
@@ -297,11 +337,8 @@ func listenStream(ctx context.Context, pcm io.Reader, o listenOpts, say func(con
 			}
 		}
 	}
-	// cut finishes the open segment after its first n frames.
-	cut := func(n, cover int) {
-		st.finish(append([]byte(nil), open[:n*fb]...), cover)
-		drop(n)
-	}
+	// ends is the open piece without the quiet after its speech.
+	ends := func() int { return min(len(open), speechEnd+preRoll*fb) }
 loop:
 	for {
 		var ch chunk
@@ -310,16 +347,15 @@ loop:
 			break loop
 		case ch = <-reads:
 		}
-		if ch.n > 0 {
-			total += ch.n
-			open = append(open, frame[:ch.n]...)
-			if frameRMS(frame[:ch.n]) >= speechRMS {
-				if speech == 0 {
-					nextPartial = len(open) - ch.n + framesOf(segFirstPartial)*fb
+		total += ch.n
+		if ch.n == fb { // a last piece of a frame (under 30 ms) is not kept
+			if frameRMS(frame) >= speechRMS {
+				if speech == 0 && firstPartial < 0 {
+					firstPartial = total + framesOf(segFirstPartial)*fb
 				}
 				speech++
+				open, loud = append(open, frame...), append(loud, true)
 				speechEnd, quiet, still = len(open), 0, 0
-				loud = append(loud, true)
 				if speech >= minSpeechFrames {
 					if !heard && o.onSpeech != nil {
 						o.onSpeech()
@@ -329,7 +365,9 @@ loop:
 			} else {
 				quiet++
 				still++
-				loud = append(loud, false)
+				if speech == 0 || quiet <= keepQuiet { // a long quiet inside an utterance is not kept
+					open, loud = append(open, frame...), append(loud, false)
+				}
 			}
 		}
 		if ch.err != nil {
@@ -349,38 +387,49 @@ loop:
 			if len(loud) > preRoll { // quiet before anyone speaks is not kept
 				drop(len(loud) - preRoll)
 			}
-		case speech < minSpeechFrames:
+		case speech < minSpeechFrames && pieces == 0:
 			if quiet >= pauseFrames { // a click, not speech
 				drop(len(loud) - preRoll)
+				firstPartial = -1
 			}
-		case quiet >= pauseFrames, len(open) >= softCap && quiet >= 2:
-			// a pause; or a gap between words once the segment is long enough
-			cut(speechEnd/fb+min(quiet/2, preRoll), speechEnd)
-		case len(open) >= framesOf(segHardCap)*fb:
-			at := len(loud) // speech with no gap at all: cut at the last quiet frame, or here
-			for i := len(loud) - 1; i >= len(loud)-100; i-- {
-				if !loud[i] {
-					at = i + 1
-					break
+		case len(loud) >= window:
+			// Longer than one request may carry: what was said up to the longest
+			// pause is finished; speech with no gap at all is cut where it is.
+			at, best := len(loud), 2
+			for i := minPiece; i < len(loud); {
+				j := i
+				for j < len(loud) && !loud[j] {
+					j++
 				}
+				if n := j - i; n >= best {
+					at, best = i+n/2, n // the middle of the longest pause (the last of them): where a sentence ends
+				}
+				i = j + 1
 			}
-			cut(at, 0)
+			st.finish(append([]byte(nil), open[:at*fb]...), false)
+			pieces++
+			drop(at)
+			nextPartial = total
 		}
-		// A partial: soon after a segment starts, then at the interval; only
-		// when there is new speech, and not when the segment is about to be cut.
-		if speech >= minSpeechFrames && len(open) >= nextPartial && speechEnd > lastSnap &&
-			!(len(open) >= softCap && len(open) < softCap+partialBytes) {
-			nextPartial, lastSnap = len(open)+partialBytes, len(open)
-			st.wantPartial(append([]byte(nil), open...))
+		// A partial: after a second of speech, then at the interval when there
+		// is new speech; and once at a pause, so the words catch up with the
+		// speaker (and are the final text if nothing more is said).
+		if partialBytes > 0 && speech >= minSpeechFrames && firstPartial >= 0 && total >= firstPartial {
+			n := ends()
+			if total >= nextPartial && speechEnd > snapSpeech || quiet == pauseFrames && n > snapLen {
+				nextPartial, snapLen, snapSpeech = total+partialBytes, n, speechEnd
+				st.wantPartial(append([]byte(nil), open[:n]...))
+			}
 		}
 	}
 	if total == 0 {
 		cancel()
 		return "", errNoAudio
 	}
-	if speech >= minSpeechFrames {
-		n := min(len(open), speechEnd+preRoll*fb)
-		st.finish(append([]byte(nil), open[:n]...), speechEnd)
+	// The last piece. After a split, a tail with almost no speech is not sent:
+	// a model makes words up for it.
+	if speech >= minSpeechFrames && (pieces == 0 || speech >= framesOf(segTailSpeech)) {
+		st.finish(append([]byte(nil), open[:ends()]...), true)
 	}
 	return st.end() // "" when nobody spoke: nothing was sent anywhere
 }

@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // meter is a speech server that counts: requests, sound sent, how many at once.
@@ -109,50 +112,56 @@ func runStream(t *testing.T, phrase string, speed float64, delay, hold time.Dura
 	return r
 }
 
-// The latency budget of streaming speech, measured against the old way
-// (the whole recording sent again for every partial).
+// The budgets of streaming speech, with a speech server that takes 150 ms plus
+// 40 ms per second of sound:
+//
+//	(a) first partial: one second of speech, then one answer
+//	(b) final text: ONE answer over the whole utterance after the key is let go
+//	(c) never two requests at once
+//	(d) requests: no more than recording/interval + 2
+//	(e) no request carries more than the window (28 s)
 func TestListenStreamLatencyBudget(t *testing.T) {
 	const speed, delay = 4.0, 150 * time.Millisecond
+	const interval = 500 * time.Millisecond
 	hold := 50 * time.Millisecond // the key is let go right after the last word
-	short, long := "open the report", manyWords(40)
-	type res struct{ stream, old streamRun }
-	out := map[string]*res{"3 words": {}, "40 words": {}}
+	phrases := map[string]string{"3 words": "open the report", "40 words": manyWords(40)}
+	out := map[string]*streamRun{"3 words": {}, "40 words": {}}
 	var wg sync.WaitGroup
-	for name, phrase := range map[string]string{"3 words": short, "40 words": long} {
-		wg.Add(2)
+	for name, phrase := range phrases {
+		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out[name].stream = runStream(t, phrase, speed, delay, hold, listenOpts{Partial: 500 * time.Millisecond})
-		}()
-		go func() {
-			defer wg.Done()
-			out[name].old = runStream(t, phrase, speed, delay, hold, listenOpts{Partial: 500 * time.Millisecond, NoStream: true})
+			*out[name] = runStream(t, phrase, speed, delay, hold, listenOpts{Partial: interval})
 		}()
 	}
 	wg.Wait()
 	for _, name := range []string{"3 words", "40 words"} {
-		s, old := out[name].stream, out[name].old
-		t.Logf("%-8s (%.1f s of sound, mic x%.0f, speech server %v + 40ms per second of sound): first partial %v after the first word began (old way %v); "+
-			"final text %v after the key was let go (old way %v); %d requests, at most %d at once, biggest %.1f s (old way %d requests, biggest %.1f s)",
-			name, s.recorded, speed, delay, s.firstPartial.Round(time.Millisecond), old.firstPartial.Round(time.Millisecond),
-			s.finalWait.Round(time.Millisecond), old.finalWait.Round(time.Millisecond),
-			s.m.requests, s.m.most.Load(), secs(s.m.biggest), old.m.requests, secs(old.m.biggest))
-		want := simWords(map[string]string{"3 words": short, "40 words": long}[name])
+		s := *out[name]
+		whole := delay + time.Duration(s.recorded*float64(40*time.Millisecond)) // one answer over all of it
+		t.Logf("%-8s (%.1f s of sound, mic x%.0f, speech server %v + 40ms per second of sound): first partial %v after the first word began; "+
+			"final text %v after the key was let go (one answer over all of it: %v); %d requests, at most %d at once, biggest %.1f s, sent %.1f s",
+			name, s.recorded, speed, delay, s.firstPartial.Round(time.Millisecond), s.finalWait.Round(time.Millisecond), whole,
+			s.m.requests, s.m.most.Load(), secs(s.m.biggest), secs(s.m.sent))
+		want := simWords(phrases[name])
 		if s.text != want {
 			t.Errorf("%s: final %q, want %q", name, s.text, want)
 		}
-		// (a) the first words: half a second of speech (at the mic's speed), one answer from the server, and some slack
-		if budget := time.Duration(float64(500*time.Millisecond)/speed) + delay + 20*time.Millisecond + 100*time.Millisecond; s.firstPartial < 0 || s.firstPartial > budget {
-			t.Errorf("%s: first partial after %v, budget %v", name, s.firstPartial, budget)
+		if name == "40 words" { // (a); 3 words are said in under a second at this speed: no partial is needed
+			if budget := time.Duration(float64(segFirstPartial)/speed) + delay + 40*time.Millisecond + 120*time.Millisecond; s.firstPartial < 0 || s.firstPartial > budget {
+				t.Errorf("%s: first partial after %v, budget %v", name, s.firstPartial, budget)
+			}
 		}
-		// (b) the final text: one answer from the server, however long the recording was
-		// (the server here needs 150ms + 40ms per second of sound: a 2 s segment is 230ms)
-		if budget := delay + 80*time.Millisecond + 100*time.Millisecond; s.finalWait > budget {
+		if budget := whole + 120*time.Millisecond; s.finalWait > budget { // (b)
 			t.Errorf("%s: the final text came %v after the key was let go, budget %v", name, s.finalWait, budget)
 		}
-		// (d) never two requests at once
-		if s.m.most.Load() != 1 {
+		if s.m.most.Load() != 1 { // (c)
 			t.Errorf("%s: %d requests in flight at once", name, s.m.most.Load())
+		}
+		if most := int(s.recorded/interval.Seconds()) + 2; s.m.requests > most { // (d)
+			t.Errorf("%s: %d requests, budget %d", name, s.m.requests, most)
+		}
+		if secs(s.m.biggest) > segWindow.Seconds() { // (e)
+			t.Errorf("%s: one request carried %.1f s of sound", name, secs(s.m.biggest))
 		}
 		for i, p := range s.partials {
 			if !strings.HasPrefix(want, p) || i > 0 && len(p) < len(s.partials[i-1]) {
@@ -160,44 +169,38 @@ func TestListenStreamLatencyBudget(t *testing.T) {
 			}
 		}
 	}
-	if a, b := out["3 words"].stream.finalWait, out["40 words"].stream.finalWait; b > a+100*time.Millisecond {
-		t.Errorf("the wait for the final text grew with the recording: %v for 3 words, %v for 40", a, b)
-	}
-	if b := secs(out["40 words"].stream.m.biggest); b > 6 {
-		t.Errorf("one request carried %.1f s of sound", b)
-	}
 }
 
-// (c) The sound sent grows with the recording, not with its square. A server
-// that answers at once gets every partial, so this is the most that is sent.
-func TestListenStreamSendsLinearSound(t *testing.T) {
+// The sound sent, at its most: a server that answers at once gets every
+// partial. Each partial is the utterance so far, so the sound sent is about
+// recording*recording/(2*interval) while the utterance fits the window; the
+// number of requests stays recording/interval + 2 and none is over the window.
+func TestListenStreamUploadBudget(t *testing.T) {
 	const speed = 20.0
-	var lines []string
+	const interval = 500 * time.Millisecond
 	for _, words := range []int{10, 40} {
 		phrase := manyWords(words)
-		s := runStream(t, phrase, speed, 0, 20*time.Millisecond, listenOpts{Partial: 500 * time.Millisecond})
-		old := runStream(t, phrase, speed, 0, 20*time.Millisecond, listenOpts{Partial: 500 * time.Millisecond, NoStream: true})
-		ratio, oldRatio := secs(s.m.sent)/s.recorded, secs(old.m.sent)/old.recorded
-		lines = append(lines, fmt.Sprintf("%d words, %.1f s recorded, partial every 500ms: sent %.1f s in %d requests = %.1fx the recording (old way: %.1f s in %d requests = %.1fx)",
-			words, s.recorded, secs(s.m.sent), s.m.requests, ratio, secs(old.m.sent), old.m.requests, oldRatio))
+		s := runStream(t, phrase, speed, 0, 20*time.Millisecond, listenOpts{Partial: interval})
+		t.Logf("%d words, %.1f s recorded, partial every %v: %d requests, sent %.1f s, biggest %.1f s",
+			words, s.recorded, interval, s.m.requests, secs(s.m.sent), secs(s.m.biggest))
 		if s.text != phrase {
 			t.Errorf("final %q", s.text)
 		}
-		if ratio > 3.2 {
-			t.Errorf("%d words: sent %.1fx the recording, budget about 3x", words, ratio)
+		if most := int(s.recorded/interval.Seconds()) + 2; s.m.requests > most {
+			t.Errorf("%d words: %d requests, budget %d", words, s.m.requests, most)
+		}
+		if budget := s.recorded*s.recorded/(2*interval.Seconds()) + 2*s.recorded; secs(s.m.sent) > budget {
+			t.Errorf("%d words: sent %.1f s, budget %.1f s", words, secs(s.m.sent), budget)
 		}
 		if s.m.most.Load() != 1 {
 			t.Errorf("%d requests at once", s.m.most.Load())
 		}
 	}
-	for _, l := range lines {
-		t.Log(l)
-	}
 }
 
-// (e) Speech with pauses is several segments; the text is still the phrase,
-// each segment is heard once, and what was said before goes along as context.
-func TestListenStreamPausesMakeSegments(t *testing.T) {
+// Pauses do not cut a short utterance: the final text is one request over all
+// of it, with no context to go along.
+func TestListenStreamPausesDoNotCutAShortUtterance(t *testing.T) {
 	const phrase = "open slack ... and reply to priya ... then book a room for friday"
 	want := simWords(phrase)
 	m := &meter{}
@@ -213,17 +216,171 @@ func TestListenStreamPausesMakeSegments(t *testing.T) {
 			segs = append(segs, e.Text)
 		}
 	}
-	if strings.Join(segs, " | ") != "open slack | and reply to priya | then book a room for friday" {
+	if len(segs) != 1 || segs[0] != want {
 		t.Fatalf("segments %q", segs)
 	}
-	if got := m.prompts[len(m.prompts)-1]; got != "open slack and reply to priya" {
-		t.Fatalf("the last segment went with the context %q", got)
+	for _, p := range m.prompts {
+		if p != "" {
+			t.Fatalf("a request went with the context %q", p)
+		}
 	}
 	// the simulated speech server gives a piece of sound just that piece's words
 	pcm := simSpeech(phrase)
 	if got, ok := simTranscribe(wavBytes(pcm[len(pcm)/2&^1:])); !ok || !strings.HasSuffix(want, got) || got == want || got == "" {
 		t.Fatalf("the second half of the sound gave %q", got)
 	}
+}
+
+// An utterance longer than the window is split, and only at a real pause;
+// with no pause at all, at a gap between words. No request is over the window.
+func TestListenStreamLongUtteranceIsSplitAtPauses(t *testing.T) {
+	block := manyWords(30) // about 13 s
+	for name, phrase := range map[string]string{
+		"pauses":    strings.Join([]string{block, block, block, block, block}, " ... "),
+		"no pauses": manyWords(150),
+	} {
+		want := simWords(phrase)
+		m := &meter{}
+		var evs []listenEvent
+		text, err := listenLoop(context.Background(), bytes.NewReader(simSpeech(phrase)),
+			listenOpts{Until: "silence", Max: 10 * time.Minute, Partial: 2 * time.Second}, m.say, events(&evs))
+		if err != nil || text != want {
+			t.Fatalf("%s: err %v text %q", name, err, text)
+		}
+		var segs []string
+		for _, e := range evs {
+			if e.Event == "segment" {
+				segs = append(segs, e.Text)
+			}
+		}
+		t.Logf("%s: %.0f s of sound in %d pieces, %d requests, biggest %.1f s", name, secs(len(simSpeech(phrase))), len(segs), m.requests, secs(m.biggest))
+		if len(segs) < 3 || secs(m.biggest) > segWindow.Seconds()+0.1 {
+			t.Fatalf("%s: %d pieces, biggest request %.1f s", name, len(segs), secs(m.biggest))
+		}
+		if name == "pauses" {
+			for _, sg := range segs { // every piece is whole blocks: the cuts were at the pauses
+				if n := len(strings.Fields(sg)); n%30 != 0 {
+					t.Fatalf("a piece of %d words: not cut at a pause", n)
+				}
+			}
+		}
+	}
+}
+
+func TestCleanSpeech(t *testing.T) {
+	for in, want := range map[string]string{
+		"(upbeat music)":                       "",
+		"[BLANK_AUDIO]":                        "",
+		"[Music]":                              "",
+		"(silence)":                            "",
+		" [ Silence ] ":                        "",
+		"(upbeat":                              "",
+		"[BLANK_":                              "",
+		"♪♪":                                   "",
+		"♪ la la ♪":                            "la la",
+		"for your country. (upbeat":            "for your country.",
+		"for your country. (upbeat music)":     "for your country.",
+		"Hello [laughter] there.":              "Hello there.",
+		"[Music] Open the report (applause)":   "Open the report",
+		"Call (555) 123 4567":                  "Call (555) 123 4567",
+		"the value f(x) is 3":                  "the value f(x) is 3",
+		"an open bracket ( then 3 words":       "an open bracket ( then 3 words",
+		"And so my fellow Americans, ask not.": "And so my fellow Americans, ask not.",
+		"  two   spaces ":                      "two spaces",
+		"":                                     "",
+		"(wind blowing) [door closes] ♪ (music": "",
+	} {
+		if got := cleanSpeech(in); got != want {
+			t.Errorf("cleanSpeech(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A model's words for sound that is not speech never reach the person, in
+// partials or in the final text.
+func TestListenStreamDropsNonSpeechNotes(t *testing.T) {
+	n := 0
+	say := func(ctx context.Context, wav []byte) (string, error) {
+		n++
+		text, _ := simTranscribe(wav)
+		return text + " (upbeat", nil
+	}
+	var evs []listenEvent
+	text, err := listenLoop(context.Background(), bytes.NewReader(simSpeech(manyWords(8))),
+		listenOpts{Until: "silence", Max: time.Minute, Partial: 500 * time.Millisecond}, say, events(&evs))
+	if err != nil || text != manyWords(8) {
+		t.Fatalf("text %q err %v", text, err)
+	}
+	for _, e := range evs {
+		if strings.ContainsAny(e.Text, "([") {
+			t.Fatalf("event %+v", e)
+		}
+	}
+}
+
+// Against a real speech server, only when asked:
+//
+//	AOS_TEST_STT_URL=http://127.0.0.1:8178/v1 AOS_TEST_STT_WAV=/path/jfk.wav go test ./internal/groups/ -run RealServer -v
+//
+// The recording (16 kHz mono WAV) goes through the simulated microphone at
+// real speed. The streamed final text must have the words of the whole file
+// sent at once, and no partial may carry a note for sound that is not speech.
+func TestListenStreamRealServer(t *testing.T) {
+	base, file := os.Getenv("AOS_TEST_STT_URL"), os.Getenv("AOS_TEST_STT_WAV")
+	if base == "" || file == "" {
+		t.Skip("set AOS_TEST_STT_URL (…/v1) and AOS_TEST_STT_WAV (a 16 kHz mono WAV of speech) to run against a real speech server")
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pcm, err := wavToPCM(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := listenOpts{BaseURL: base, Model: "whisper-1", Until: "silence", Max: 5 * time.Minute, Partial: 500 * time.Millisecond}
+	if m := os.Getenv("AOS_TEST_STT_MODEL"); m != "" {
+		o.Model = m
+	}
+	requests := 0
+	say := func(ctx context.Context, wav []byte) (string, error) {
+		requests++
+		return transcribe(ctx, http.DefaultClient, o, wav)
+	}
+	want, err := say(context.Background(), wavBytes(pcm))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests = 0
+	mic := &simMic{PCM: append(pcm, hush(2*time.Second)...), Speed: 1}
+	var evs []listenEvent
+	start := time.Now()
+	got, err := listenLoop(context.Background(), mic.reader(context.Background()), o, say, events(&evs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%.1f s of sound, %d requests, final after %v: %q", secs(len(pcm)), requests, time.Since(start).Round(time.Millisecond), got)
+	for _, e := range evs {
+		if e.Event == "partial" {
+			t.Logf("partial %q", e.Text)
+		}
+		if strings.ContainsAny(e.Text, "([♪") {
+			t.Errorf("a note for sound that is not speech got through: %q", e.Text)
+		}
+	}
+	if got != want {
+		t.Logf("not the same letter for letter (a small model writes a comma or not as the quiet at the end changes):\nstreamed   %q\nwhole file %q", got, want)
+	}
+	if words(got) != words(want) {
+		t.Errorf("streamed %q\nwhole file %q", got, want)
+	}
+}
+
+// words is a text's words alone: no capitals, no punctuation.
+func words(s string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
+	}), " ")
 }
 
 func TestListenStreamSilenceAndClicksSendNothing(t *testing.T) {
@@ -269,7 +426,7 @@ func TestSimDelayAndPartialFlags(t *testing.T) {
 }
 
 // The talk shortcut asks for the words every 1.5 s. The first ones still come
-// after half a second of speech, not after the first interval.
+// after a second of speech, not after the first interval.
 func TestListenStreamFirstWordsDoNotWaitForTheInterval(t *testing.T) {
 	const speed, delay = 4.0, 150 * time.Millisecond
 	phrase := manyWords(12)
@@ -287,7 +444,7 @@ func TestListenStreamFirstWordsDoNotWaitForTheInterval(t *testing.T) {
 	wg.Wait()
 	t.Logf("12 words, partial every 1.5 s, mic x%.0f: first partial %v after the first word began (old way %v); final text %v after the key was let go (old way %v)",
 		speed, s.firstPartial.Round(time.Millisecond), old.firstPartial.Round(time.Millisecond), s.finalWait.Round(time.Millisecond), old.finalWait.Round(time.Millisecond))
-	if budget := time.Duration(float64(500*time.Millisecond)/speed) + delay + 120*time.Millisecond; s.firstPartial < 0 || s.firstPartial > budget {
+	if budget := time.Duration(float64(segFirstPartial)/speed) + delay + 40*time.Millisecond + 120*time.Millisecond; s.firstPartial < 0 || s.firstPartial > budget {
 		t.Errorf("first partial after %v, budget %v", s.firstPartial, budget)
 	}
 	if s.text != phrase {
