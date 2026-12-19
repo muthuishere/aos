@@ -8,7 +8,9 @@ package linux
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -54,6 +56,14 @@ func (a *Adapter) ListWindows() ([]core.Window, error) {
 func (a *Adapter) ListMonitors() ([]core.Monitor, error) {
 	out, err := exec.Command("xrandr", "--listmonitors").Output()
 	if err != nil {
+		// no xrandr (a bare Xvfb box): the X screen itself is the monitor.
+		ms, xerr := x11Monitors()
+		if xerr == nil {
+			return ms, nil
+		}
+		if os.Getenv("DISPLAY") == "" || errors.Is(err, exec.ErrNotFound) {
+			return nil, xerr // the display is the problem, not xrandr
+		}
 		return nil, fmt.Errorf("xrandr --listmonitors: %w", err)
 	}
 	var ms []core.Monitor

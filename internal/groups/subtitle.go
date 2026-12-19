@@ -2,6 +2,7 @@ package groups
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -182,6 +183,10 @@ func runSubtitleShow(c *cli.Ctx, args []string) error {
 	}
 	// The detached child: show it here until it times out or is stopped.
 	if engine.IsDrawChild() {
+		if runtime.GOOS == "linux" {
+			// it replaces the caption on screen, so it need not avoid it.
+			opts.Avoid = engine.LiveDrawingSignsExcept(subtitleTag)
+		}
 		return showDraw(c, []string{"subtitle", "show"}, args, opts, set)
 	}
 
@@ -195,17 +200,23 @@ func runSubtitleShow(c *cli.Ctx, args []string) error {
 	}
 
 	// One caption at a time, like film subtitles: the new one replaces the last.
-	engine.StopDrawingsTagged(subtitleTag)
+	// On Linux the old one goes once the new one is up (no flicker while the
+	// words grow); elsewhere it goes first, as it always has.
+	spawn := engine.SpawnDetachedDrawReplacing
+	if runtime.GOOS != "linux" {
+		engine.StopDrawingsTagged(subtitleTag)
+		spawn = engine.SpawnDetachedDrawTagged
+	}
 	mode := "overlay"
-	if runtime.GOOS == "linux" {
-		// the engine has no linux overlay yet; keep the original backend there.
-		mode, err = showSubtitle(legacySubtitle(opts, secs))
-	} else if _, derr := engine.SpawnDetachedDrawTagged(
+	if _, derr := spawn(
 		append([]string{"subtitle", "show"}, withoutFlag(withoutDetach(args), "wait")...), subtitleTag); derr != nil {
 		// Be loud about the downgrade: the original backend may only manage
 		// a notification, and the caller must know what is on screen.
 		fmt.Fprintf(os.Stderr, "aos subtitle: overlay failed (%v); using the fallback\n", derr)
-		mode, err = showSubtitle(legacySubtitle(opts, secs))
+		if mode, err = showSubtitle(legacySubtitle(opts, secs)); errors.Is(err, errUnsupported) {
+			// no fallback either: the overlay's own reason is the useful one.
+			err = fmt.Errorf("cannot show a caption: %v", derr)
+		}
 	}
 	if err != nil {
 		return err

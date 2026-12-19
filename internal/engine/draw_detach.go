@@ -104,6 +104,35 @@ func LiveDrawingSigns() []Rect {
 	return out
 }
 
+// LiveDrawingSignsExcept is LiveDrawingSigns without the drawings tagged
+// tag: a drawing that replaces those need not keep clear of them. Never nil.
+func LiveDrawingSignsExcept(tag string) []Rect {
+	out := []Rect{}
+	for _, e := range liveDrawings() {
+		if e.Cover == nil && e.Tag != tag {
+			out = append(out, e.Result.Sign)
+		}
+	}
+	return out
+}
+
+// SpawnDetachedDrawReplacing is SpawnDetachedDrawTagged that ends the other
+// drawings with this tag once the new one is on screen, so there is no
+// moment with neither. If the new one fails the old ones are ended too.
+func SpawnDetachedDrawReplacing(args []string, tag string) (DrawResult, error) {
+	old := liveDrawings()
+	// A drawing registers just before its window opens; give it a moment to
+	// open (or to fail, e.g. no display) before the old one goes.
+	e, err := spawnDetached(args, tag, 150*time.Millisecond)
+	for _, o := range old {
+		if o.Tag == tag && o.PID != e.PID {
+			_ = stopProcess(o.PID)
+			_ = os.Remove(drawEntryPath(o.PID))
+		}
+	}
+	return e.Result, err
+}
+
 // StopDrawings ends every live drawing and returns how many it stopped.
 func StopDrawings() int { return StopDrawingsTagged("") }
 
@@ -134,14 +163,14 @@ func SpawnDetachedDraw(args []string) (DrawResult, error) {
 // SpawnDetachedDrawTagged is SpawnDetachedDraw with a tag recorded in the
 // registry, so StopDrawingsTagged can end just that kind of drawing.
 func SpawnDetachedDrawTagged(args []string, tag string) (DrawResult, error) {
-	e, err := spawnDetached(args, tag)
+	e, err := spawnDetached(args, tag, 0)
 	return e.Result, err
 }
 
 // SpawnDetachedCover is SpawnDetachedDraw for `draw cover`: the child
 // calls RegisterCover, and its first placement comes back.
 func SpawnDetachedCover(args []string) (CoverResult, int, error) {
-	e, err := spawnDetached(args, CoverTag)
+	e, err := spawnDetached(args, CoverTag, 0)
 	if err != nil {
 		return CoverResult{}, 0, err
 	}
@@ -151,7 +180,9 @@ func SpawnDetachedCover(args []string) (CoverResult, int, error) {
 	return *e.Cover, e.PID, nil
 }
 
-func spawnDetached(args []string, tag string) (drawEntry, error) {
+// spawnDetached starts the child and waits until it registers. With settle,
+// it then watches it that long, and a child that ends meanwhile is a failure.
+func spawnDetached(args []string, tag string, settle time.Duration) (drawEntry, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return drawEntry{}, err
@@ -178,6 +209,15 @@ func spawnDetached(args []string, tag string) (drawEntry, error) {
 		if b, err := os.ReadFile(drawEntryPath(cmd.Process.Pid)); err == nil {
 			var e drawEntry
 			if json.Unmarshal(b, &e) == nil {
+				if settle > 0 {
+					select {
+					case <-exited:
+						msg, _ := os.ReadFile(errPath)
+						_ = os.Remove(drawEntryPath(e.PID))
+						return drawEntry{}, fmt.Errorf("drawing failed: %s", strings.TrimSpace(string(msg)))
+					case <-time.After(settle):
+					}
+				}
 				return e, nil
 			}
 		}
