@@ -105,10 +105,20 @@ func processUsage(pid uint32) (float64, uint64) {
 }
 
 func killProcess(pid int, force bool) error {
-	args := []string{"/PID", strconv.Itoa(pid)}
+	pidStr := strconv.Itoa(pid)
+	args := []string{"/PID", pidStr}
 	if force {
 		args = append(args, "/F")
 	}
 	_, err := sys.Output("taskkill", args...)
+	if err != nil && !force {
+		// On Windows, taskkill without /F only sends WM_CLOSE to GUI windows
+		// and refuses console/headless processes ("can only be terminated
+		// forcefully (with /F option)"). Fall back to /F for those.
+		msg := strings.ToLower(err.Error())
+		if strings.Contains(msg, "/f") || strings.Contains(msg, "forcefully") {
+			_, err = sys.Output("taskkill", "/PID", pidStr, "/F")
+		}
+	}
 	return err
 }

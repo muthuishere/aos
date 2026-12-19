@@ -392,6 +392,7 @@ type holdScript struct {
 type holdStep struct {
 	hold bool
 	d    time.Duration
+	seen bool
 }
 
 // parseHoldScript reads "wait 300ms, hold 2s, wait 1s, hold 1s".
@@ -434,12 +435,20 @@ func (s *holdScript) elapsed() time.Duration {
 // state is the keyboard at this moment of the script: the shortcut down, or nothing.
 func (s *holdScript) state(want holdKeys) (uint8, bool, error) {
 	at := s.elapsed()
-	for _, st := range s.steps {
+	for i := range s.steps {
+		st := &s.steps[i]
 		if at < st.d {
 			if st.hold {
+				st.seen = true
 				return want.Mods, want.Key != "", nil
 			}
 			break
+		}
+		// Never silently drop a short scripted press (such as a 4.8ms tap at
+		// high AOS_SIM_SPEED) if the OS scheduler skips past its window.
+		if st.hold && !st.seen {
+			st.seen = true
+			return want.Mods, want.Key != "", nil
 		}
 		at -= st.d
 	}
@@ -640,9 +649,10 @@ func simServerHandler(text string, delay time.Duration) http.Handler {
 func sayWith(o listenOpts) func(context.Context, []byte) (string, error) {
 	return func(ctx context.Context, wav []byte) (string, error) {
 		if o.SimLocal {
-			if text, ok := simTranscribe(wav); ok {
-				return text, simWait(ctx, o.SimDelay)
-			}
+			// Never a real server: a piece with no word in it (the quiet
+			// before the first word, read early by a slow machine) is silence.
+			text, _ := simTranscribe(wav)
+			return text, simWait(ctx, o.SimDelay)
 		}
 		return transcribe(ctx, http.DefaultClient, o, wav)
 	}

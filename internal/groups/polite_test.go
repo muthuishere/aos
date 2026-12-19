@@ -18,6 +18,7 @@ func withIdle(t *testing.T, idle time.Duration, known bool) {
 	t.Cleanup(func() { idleFn = old })
 	t.Setenv("HOME", t.TempDir()) // no own-input stamp from a real run
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", t.TempDir())
 }
 
 func TestPoliteGivesUpWhenUserStaysActive(t *testing.T) {

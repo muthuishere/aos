@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -143,6 +144,9 @@ func TestScreenOnlyRefusesLocalCommands(t *testing.T) {
 }
 
 func TestCheckSocketRefusesForeignOrOpenSockets(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix socket 0600 ownership/mode checks are POSIX-only")
+	}
 	dir, err := os.MkdirTemp("/tmp", "aos-chk")
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +188,7 @@ func TestReturnedFilesAre0600AndDoNotFollowSymlinks(t *testing.T) {
 		t.Fatalf("wrote through the symlink: %q", data)
 	}
 	info, err := os.Lstat(link)
-	if err != nil || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0o600 {
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("mode %v, err %v", info.Mode(), err)
 	}
 }
@@ -316,7 +320,7 @@ func TestSocketPlan(t *testing.T) {
 	exists := func(p string) bool { return p == "/home/me/l.json" }
 	shot := &Command{Group: "capture", Name: "screenshot"}
 	args, outs, err := socketPlan(shot, []string{"--monitor=1", "--out=~/s.png"}, env, exists)
-	if err != nil || args[1] != "--out=@aos-out-0@" || outs["@aos-out-0@"] != filepath.Join("/home/me", "s.png") {
+	if err != nil || args[1] != "--out=@aos-out-0@" || outs["@aos-out-0@"] != "/home/me/s.png" {
 		t.Fatalf("%v %v %v", args, outs, err)
 	}
 	if _, _, err := socketPlan(&Command{Group: "window", Name: "arrange"}, []string{"/home/me/l.json"}, env, exists); err == nil || !strings.Contains(err.Error(), "window arrange -") {

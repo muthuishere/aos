@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -53,7 +54,7 @@ var ErrNoInterop = errors.New("Windows programs cannot be started from here")
 // FindAOS locates aos.exe from inside WSL: cached (when it still exists), then
 // %LOCALAPPDATA%\aos (where install.sh puts it), %LOCALAPPDATA%\Programs\aos
 // (install.cmd's default), then PATH. On failure tried lists where it looked.
-func FindAOS(d Deps, cached string) (path string, tried []string, err error) {
+func FindAOS(d Deps, cached string) (foundPath string, tried []string, err error) {
 	if cached != "" && d.Exists(cached) {
 		return cached, nil, nil
 	}
@@ -64,8 +65,8 @@ func FindAOS(d Deps, cached string) (path string, tried []string, err error) {
 	}
 	if dir, err := d.Output("", "wslpath", "-u", local); err == nil && dir != "" {
 		for _, candidate := range []string{
-			filepath.Join(dir, "aos", "aos.exe"),
-			filepath.Join(dir, "Programs", "aos", "aos.exe"),
+			path.Join(dir, "aos", "aos.exe"),
+			path.Join(dir, "Programs", "aos", "aos.exe"),
 		} {
 			tried = append(tried, candidate)
 			if d.Exists(candidate) {
@@ -84,16 +85,18 @@ func FindAOS(d Deps, cached string) (path string, tried []string, err error) {
 // wslpath only converts paths that exist, so the parent is converted and the
 // file name appended.
 func ToWindows(d Deps, p string) (string, error) {
-	if abs, err := filepath.Abs(p); err == nil {
-		p = abs
+	if !strings.HasPrefix(p, "/") {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
 	}
 	if d.Exists(p) {
 		if win, err := d.Output("", "wslpath", "-w", p); err == nil && win != "" {
 			return win, nil
 		}
 	}
-	dir, base := filepath.Split(p)
-	win, err := d.Output("", "wslpath", "-w", filepath.Clean(dir))
+	dir, base := path.Split(p)
+	win, err := d.Output("", "wslpath", "-w", path.Clean(dir))
 	if err != nil || win == "" {
 		return "", fmt.Errorf("cannot translate %s for Windows (wslpath: %v); does the folder exist?", p, err)
 	}

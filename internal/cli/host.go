@@ -7,6 +7,7 @@ import (
 	"github.com/muthuishere/aos/internal/wslhost"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -299,6 +300,9 @@ func expandHome(env func(string) string, p string) string {
 		home := env("HOME")
 		if home == "" {
 			home, _ = os.UserHomeDir()
+		}
+		if strings.HasPrefix(home, "/") {
+			return path.Join(home, strings.TrimPrefix(p, "~"))
 		}
 		return filepath.Join(home, strings.TrimPrefix(p, "~"))
 	}

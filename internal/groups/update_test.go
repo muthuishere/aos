@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -65,8 +66,10 @@ func TestUpdateDownloadsVerifiesAndSwaps(t *testing.T) {
 	if got, _ := os.ReadFile(old); string(got) != "OLD" {
 		t.Fatalf("old binary = %q at %s", got, old)
 	}
-	if st, _ := os.Stat(exe); st.Mode().Perm()&0o100 == 0 {
-		t.Fatal("new binary is not executable")
+	if runtime.GOOS != "windows" {
+		if st, _ := os.Stat(exe); st.Mode().Perm()&0o100 == 0 {
+			t.Fatal("new binary is not executable")
+		}
 	}
 }
 
