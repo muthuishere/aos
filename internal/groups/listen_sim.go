@@ -76,6 +76,9 @@ func parseSimMic(v string, speed float64) (*simMic, error) {
 			if len(p) > simMaxPhrase {
 				return nil, fmt.Errorf("a simulated phrase can be at most %d bytes", simMaxPhrase)
 			}
+			if simWords(p) == "" {
+				continue
+			}
 			m.Phrases = append(m.Phrases, p)
 		}
 	}
@@ -140,70 +143,93 @@ func (r *pacedReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// simWordSpans gives where each word starts and ends, in samples after the lead.
-func simWordSpans(words []string) (starts, ends []int) {
-	at := 0
-	for _, w := range words {
-		ms := min(140+45*len([]rune(w)), 600)
-		starts = append(starts, at)
-		at += listenRate * ms / 1000
-		ends = append(ends, at)
-		at += listenRate * 90 / 1000
+// simPause is the token that is a pause, not a word: "open slack ... and reply".
+const simPauseFor = 700 * time.Millisecond
+
+func simIsPause(w string) bool { return w == "..." || w == "…" }
+
+// simWords is what a phrase is heard as: its words, without the pauses.
+func simWords(phrase string) string {
+	var out []string
+	for _, w := range strings.Fields(phrase) {
+		if !simIsPause(w) {
+			out = append(out, w)
+		}
 	}
-	return starts, ends
+	return strings.Join(out, " ")
+}
+
+func simWordSamples(w string) int { return listenRate * min(140+45*len([]rune(w)), 600) / 1000 }
+
+// simSpan is one word in the sound: its tone from start to end (in samples),
+// with a label (the word itself, far below the loudness of speech) right
+// before the tone.
+type simSpan struct {
+	word       string
+	start, end int
+}
+
+func simLabelLen(w string) int { return len(simMagic) + 2 + len(w) }
+
+// simLayout places the words of a phrase in time and gives where the speech ends.
+func simLayout(phrase string) ([]simSpan, int) {
+	var spans []simSpan
+	at, prevEnd := simLead, 0
+	for _, w := range strings.Fields(phrase) {
+		if simIsPause(w) {
+			at += listenRate * int(simPauseFor/time.Millisecond) / 1000
+			continue
+		}
+		start := max(at, prevEnd+simLabelLen(w))
+		end := start + simWordSamples(w)
+		spans = append(spans, simSpan{w, start, end})
+		prevEnd, at = end, end+listenRate*90/1000
+	}
+	return spans, max(prevEnd, simLead)
 }
 
 // simSpeechDuration is how long a phrase takes to say, without the quiet after it.
 func simSpeechDuration(phrase string) time.Duration {
-	words := strings.Fields(phrase)
-	_, ends := simWordSpans(words)
-	n := len(simMagic) + 2 + len(strings.Join(words, " ")) + simLead
-	if len(ends) > 0 {
-		n += ends[len(ends)-1]
-	}
-	return time.Duration(n) * time.Second / listenRate
+	_, end := simLayout(phrase)
+	return time.Duration(end) * time.Second / listenRate
 }
 
-// simSpeech makes the sound of a phrase: a tone burst per word, short gaps,
-// then quiet. The first samples carry the words themselves (far below the
-// loudness of speech), so a simulated speech server can give them back.
+// simSpeech makes the sound of a phrase: a tone burst per word, short gaps
+// (`...` is a longer pause), then quiet. Each word carries its own label just
+// before its tone, so any piece of the sound (a segment of streaming speech)
+// can be read back by a simulated speech server.
 func simSpeech(phrase string) []byte {
-	words := strings.Fields(phrase)
-	text := strings.Join(words, " ")
-	starts, ends := simWordSpans(words)
-	head := len(simMagic) + 2 + len(text)
-	total := head + simLead + int(simTail.Seconds()*listenRate)
-	if len(ends) > 0 {
-		total += ends[len(ends)-1]
-	}
-	b := make([]byte, 2*total)
+	spans, end := simLayout(phrase)
+	b := make([]byte, 2*(end+int(simTail.Seconds()*listenRate)))
 	put := func(i int, v int16) { binary.LittleEndian.PutUint16(b[2*i:], uint16(v)) }
-	for i := 0; i < len(simMagic); i++ {
-		put(i, int16(simMagic[i]))
-	}
-	put(len(simMagic), int16(len(text)&0xff))
-	put(len(simMagic)+1, int16(len(text)>>8))
-	for i := 0; i < len(text); i++ {
-		put(len(simMagic)+2+i, int16(text[i]))
-	}
 	ramp := listenRate / 100
-	for w := range words {
+	for w, sp := range spans {
+		at := sp.start - simLabelLen(sp.word)
+		for i := 0; i < len(simMagic); i++ {
+			put(at+i, int16(simMagic[i]))
+		}
+		put(at+len(simMagic), int16(len(sp.word)&0xff))
+		put(at+len(simMagic)+1, int16(len(sp.word)>>8))
+		for i := 0; i < len(sp.word); i++ {
+			put(at+len(simMagic)+2+i, int16(sp.word[i]))
+		}
 		hz := float64(180 + 40*(w%5))
-		n := ends[w] - starts[w]
+		n := sp.end - sp.start
 		for i := 0; i < n; i++ {
 			amp := 9000.0
 			if edge := min(i, n-1-i); edge < ramp {
 				amp *= float64(edge) / float64(ramp)
 			}
-			put(head+simLead+starts[w]+i, int16(amp*math.Sin(2*math.Pi*hz*float64(i)/listenRate)))
+			put(sp.start+i, int16(amp*math.Sin(2*math.Pi*hz*float64(i)/listenRate)))
 		}
 	}
 	return b
 }
 
-// simTranscribe reads the words back from sound made by simSpeech: as many
-// words as have been said so far, so partials grow as real ones do. ok is
-// false for any other sound.
+// simTranscribe reads the words back from sound made by simSpeech, or from
+// any piece of it: every word whose label is there and that was at least half
+// said, so partials grow as real ones do and a segment gives just its own
+// words. ok is false for sound with no word of the simulated microphone in it.
 func simTranscribe(audio []byte) (string, bool) {
 	pcm := audio
 	if len(audio) >= 12 && string(audio[:4]) == "RIFF" {
@@ -214,36 +240,69 @@ func simTranscribe(audio []byte) (string, bool) {
 	}
 	at := func(i int) int { return int(int16(binary.LittleEndian.Uint16(pcm[2*i:]))) }
 	n := len(pcm) / 2
-	if n < len(simMagic)+2 {
-		return "", false
-	}
-	for i := 0; i < len(simMagic); i++ {
-		if at(i) != int(simMagic[i]) {
-			return "", false
+	var words []string
+	found := false
+scan:
+	for i := 0; i+len(simMagic)+2 <= n; i++ {
+		if at(i) != int(simMagic[0]) {
+			continue
 		}
-	}
-	size := at(len(simMagic)) | at(len(simMagic)+1)<<8
-	head := len(simMagic) + 2 + size
-	if size < 0 || size > simMaxPhrase || n < head {
-		return "", false
-	}
-	text := make([]byte, size)
-	for i := range text {
-		v := at(len(simMagic) + 2 + i)
-		if v < 0 || v > 255 {
-			return "", false
+		for k := 1; k < len(simMagic); k++ {
+			if at(i+k) != int(simMagic[k]) {
+				continue scan
+			}
 		}
-		text[i] = byte(v)
-	}
-	words := strings.Fields(string(text))
-	starts, ends := simWordSpans(words)
-	said := 0
-	for i := range words {
-		if n-head-simLead >= (starts[i]+ends[i])/2 { // at least half the word was said
-			said = i + 1
+		lo, hi := at(i+len(simMagic)), at(i+len(simMagic)+1)
+		size := lo | hi<<8
+		start := i + len(simMagic) + 2 + size
+		if lo < 0 || lo > 255 || hi < 0 || hi > 255 || size == 0 || size > simMaxPhrase || start > n {
+			continue
 		}
+		word := make([]byte, size)
+		for k := range word {
+			v := at(i + len(simMagic) + 2 + k)
+			if v < 0 || v > 255 {
+				continue scan
+			}
+			word[k] = byte(v)
+		}
+		found = true
+		if n >= start+simWordSamples(string(word))/2 { // at least half the word was said
+			words = append(words, string(word))
+		}
+		i = start - 1
 	}
-	return strings.Join(words[:said], " "), true
+	return strings.Join(words, " "), found
+}
+
+// simDelay reads AOS_SIM_STT_DELAY: how long the simulated speech to text
+// takes to answer, to stand in for a real server.
+func simDelay(env func(string) string) (time.Duration, error) {
+	if env == nil {
+		return 0, nil
+	}
+	v := strings.TrimSpace(env("AOS_SIM_STT_DELAY"))
+	if v == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 || d > time.Minute {
+		return 0, fmt.Errorf("AOS_SIM_STT_DELAY must be a duration like 150ms, got %q", v)
+	}
+	return d, nil
+}
+
+// simWait waits d, or less when ctx ends.
+func simWait(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
 }
 
 // wavToPCM turns a 16-bit PCM WAV file into 16 kHz mono samples.
@@ -386,6 +445,7 @@ func init() {
 				"AOS_LISTEN_SIM=\"open slack\" aos listen --until=silence   # the same, switched on from outside",
 				"AOS_HOLD_SIM=\"wait 300ms, hold 2s\" aos listen --hold=ctrl+alt --mic=\"sim:first | second\" -- echo   # scripted keys; ends with the script",
 				"# sim:a | b says one phrase per recording. AOS_SIM_SPEED=20 runs the simulation 20 times faster.",
+				"# `...` between words is a pause (\"open slack ... and reply\"). AOS_SIM_STT_DELAY=150ms makes the simulated speech to text answer as slowly as a real server.",
 				"# Words from the simulated microphone need no speech server unless --base-url is given.",
 			},
 			Run: runListenSimulate,
@@ -397,7 +457,8 @@ func init() {
 				"aos listen sim-server                      # http://127.0.0.1:8178/v1, the default server of `aos listen`",
 				"aos listen sim-server --port=0             # any free port; the URL is printed on stdout",
 				"aos listen sim-server --text=\"hello there\" # what it answers for sound that is not from the simulated microphone",
-				"# Sound from --mic=sim:<words> is answered with those words. Only 127.0.0.1 can reach it. Ctrl+C stops it.",
+				"# Sound from --mic=sim:<words> is answered with those words (any piece of it: just the words in that piece). Only 127.0.0.1 can reach it. Ctrl+C stops it.",
+				"# AOS_SIM_STT_DELAY=150ms: each answer takes that long, like a real server.",
 			},
 			Run: runListenSimServer,
 		})
@@ -443,7 +504,7 @@ func runListenSimulate(c *cli.Ctx, args []string) error {
 		return err
 	}
 	o.Echo = true
-	fmt.Fprintf(c.Stderr, "aos listen: SIMULATION. No microphone, no speech server, no keys: aos says %q itself, as if you held the shortcut and spoke.\n", words)
+	fmt.Fprintf(c.Stderr, "aos listen: SIMULATION. No microphone, no speech server, no keys: aos says %q itself, as if you held the shortcut and spoke.\n", simWords(words))
 	return runListenHold(c, o)
 }
 
@@ -469,7 +530,11 @@ func runListenSimServer(c *cli.Ctx, args []string) error {
 	base := fmt.Sprintf("http://%s/v1", ln.Addr())
 	fmt.Fprintf(c.Stderr, "aos listen sim-server: a SIMULATED speech server; it does not understand speech. Use it with: aos listen --base-url=%s\n", base)
 	c.Println(base)
-	srv := &http.Server{Handler: simServerHandler(set.String("text", "")), ReadHeaderTimeout: 10 * time.Second}
+	delay, err := simDelay(c.Env)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: simServerHandler(set.String("text", ""), delay), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
@@ -486,7 +551,7 @@ func runListenSimServer(c *cli.Ctx, args []string) error {
 
 // simServerHandler speaks the OpenAI transcription API: sound from the
 // simulated microphone is answered with its words, anything else with text.
-func simServerHandler(text string) http.Handler {
+func simServerHandler(text string, delay time.Duration) http.Handler {
 	if strings.TrimSpace(text) == "" {
 		text = simFallback
 	}
@@ -507,6 +572,9 @@ func simServerHandler(text string) http.Handler {
 		if !ok {
 			answer = text
 		}
+		if simWait(r.Context(), delay) != nil {
+			return
+		}
 		if r.FormValue("response_format") == "text" {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			fmt.Fprintln(w, answer)
@@ -523,7 +591,7 @@ func sayWith(o listenOpts) func(context.Context, []byte) (string, error) {
 	return func(ctx context.Context, wav []byte) (string, error) {
 		if o.SimLocal {
 			if text, ok := simTranscribe(wav); ok {
-				return text, nil
+				return text, simWait(ctx, o.SimDelay)
 			}
 		}
 		return transcribe(ctx, http.DefaultClient, o, wav)

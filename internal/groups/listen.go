@@ -47,13 +47,16 @@ func init() {
 		r.Add(&cli.Command{
 			Group: "listen", Name: "",
 			Summary: "Listen to the microphone and print the words (speech to text)",
-			Args: "[--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] " +
+			Args: "[--engine=os|whisper|http] [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--no-stream] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] " +
 				"[--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> [--type] [--no-caption] [-- <command...>]",
 			Examples: []string{
 				"aos listen --until=silence                 # speak; it stops when you stop",
 				"aos listen                                 # until Ctrl+C (push to talk: the caller ends it)",
 				"aos listen --until=stdin --json            # ends when stdin closes; one JSON event per line",
-				"aos listen --until=10s --partial=1500ms    # words so far every 1.5 s, then the final text",
+				"aos listen --until=10s --partial=1500ms    # words so far every 1.5 s (the first after half a second of speech), then the final text",
+				"# With --partial (and with --hold) speech is streamed: it is cut at short pauses, each finished piece is sent once,",
+				"# and only the piece still being spoken is sent again. So the words come fast and the wait at the end is one short request.",
+				"# --partial can be as low as 300ms. --no-stream: the old way, the whole recording is sent again for every partial.",
 				"aos listen --file=memo.wav                 # transcribe a recording instead of the microphone",
 				"aos listen --hold=ctrl+alt --type          # a talk shortcut: hold Ctrl+Alt, speak, let go; the words are typed where the cursor is",
 				"aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its last argument; its answer shows on screen",
@@ -61,10 +64,12 @@ func init() {
 				"# Hold the same keys again to stop the program. Keys: ctrl alt/option shift cmd/win fn, plus at most one of a-z 0-9 space f1-f12.",
 				"# The keys are not taken from other apps: modifier keys alone (ctrl+alt, ctrl+win, ctrl+option) are the safe choice.",
 				"aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY",
-				"# default server: " + listenDefaultURL + " (a Whisper server on this machine); AOS_LISTEN_URL / AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV change it",
+				"# no --engine: the speech recognition built into the computer, else Whisper run by aos (`aos listen whisper install`), else a speech server; see `aos listen engines`",
+				"# speech server (--engine=http): " + listenDefaultURL + " unless --base-url / AOS_LISTEN_URL names another; AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV go with it",
 				"# the key is read from the environment variable you name, never from a flag",
 				"aos listen --mic=\"sim:what time is it\" --until=silence   # no microphone or server needed: a simulated one says the words (see `aos listen simulate`)",
 				"# --json events: {\"event\":\"partial|final|end\",\"text\":\"…\"}; nothing is sent when nobody spoke",
+				"# streaming adds {\"event\":\"segment\",\"text\":\"…\"} when a piece is finished (the same words are in the next partial and in final)",
 			},
 			Run: runListen,
 		})
@@ -93,15 +98,22 @@ type listenOpts struct {
 	SimLocal bool        // its words are read back in-process: no speech server
 	HoldSim  *holdScript // simulated keys for --hold (AOS_HOLD_SIM)
 	Echo     bool        // also print each caption on stderr (listen simulate)
+
+	Engine string // os | whisper | http; "" picks (listen_engine.go)
+	URLSet bool   // the person named a speech server (--base-url, AOS_LISTEN_URL)
+	noOS   bool   // the built-in engine could not start in this run
+
+	NoStream bool          // partials re-send the whole recording (the old way), not segments
+	SimDelay time.Duration // how long the in-process simulated speech to text takes (AOS_SIM_STT_DELAY)
 }
 
 func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
-	valued := []string{"until", "max", "partial", "mic", "language", "base-url", "model", "key-env", "file", "hold"}
+	valued := []string{"until", "max", "partial", "mic", "language", "base-url", "model", "key-env", "file", "hold", "engine"}
 	set, err := parseArgs(args, valued...)
 	if err != nil {
 		return listenOpts{}, err
 	}
-	if err := set.Reject(append(valued, "json", "type", "no-caption")...); err != nil {
+	if err := set.Reject(append(valued, "json", "type", "no-caption", "no-stream")...); err != nil {
 		return listenOpts{}, err
 	}
 	if len(set.Rest) > 0 {
@@ -118,6 +130,13 @@ func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
 	o := listenOpts{Until: strings.ToLower(set.String("until", "signal")), Max: listenDefaultMax, Mic: set.String("mic", ""),
 		Language: set.String("language", ""), BaseURL: set.String("base-url", env("AOS_LISTEN_URL", listenDefaultURL)),
 		Model: set.String("model", env("AOS_LISTEN_MODEL", "whisper-1")), File: set.String("file", ""), JSON: set.Has("json")}
+	if o.Engine, err = parseEngine(strings.ToLower(set.String("engine", env("AOS_LISTEN_ENGINE", "")))); err != nil {
+		return o, err
+	}
+	o.URLSet = set.Has("base-url") || env("AOS_LISTEN_URL", "") != ""
+	if o.Engine == "" && o.URLSet {
+		o.Engine = engineHTTP // naming a server chooses it
+	}
 	sim, isSim := strings.CutPrefix(o.Mic, "sim:")
 	if !isSim && !set.Has("mic") {
 		sim = env("AOS_LISTEN_SIM", "")
@@ -132,6 +151,9 @@ func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
 			return o, err
 		}
 		o.SimLocal = o.Sim.words() && !set.Has("base-url")
+		if o.SimDelay, err = simDelay(c.Env); err != nil {
+			return o, err
+		}
 	}
 	switch o.Until {
 	case "signal", "stdin", "silence":
@@ -151,9 +173,10 @@ func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
 			*dst = d
 		}
 	}
-	if o.Partial > 0 && o.Partial < 500*time.Millisecond {
-		return o, errors.New("--partial must be at least 500ms: each one is a request to the speech server")
+	if o.Partial > 0 && o.Partial < 300*time.Millisecond {
+		return o, errors.New("--partial must be at least 300ms: each one is a request to the speech server")
 	}
+	o.NoStream = set.Has("no-stream")
 	if v := set.String("hold", ""); v != "" {
 		if o.Hold, err = parseHoldKeys(v, c.GOOS); err != nil {
 			return o, err
@@ -274,6 +297,9 @@ func runListen(c *cli.Ctx, args []string) error {
 		if err != nil {
 			return err
 		}
+		if _, err := listenEngine(ctx, c, &o); err != nil {
+			return err
+		}
 		text, err := transcribeFile(ctx, http.DefaultClient, o, b, o.File)
 		if err != nil {
 			return err
@@ -298,6 +324,13 @@ func runListen(c *cli.Ctx, args []string) error {
 // recordMic records the microphone until its stop condition (or ctx ends) and
 // returns what was said; "" when nobody spoke.
 func recordMic(ctx context.Context, c *cli.Ctx, o listenOpts, say func(context.Context, []byte) (string, error), emit func(listenEvent)) (string, error) {
+	if eng, err := listenEngine(ctx, c, &o); err != nil {
+		return "", err
+	} else if eng != nil {
+		return eng.Listen(ctx, o, emit) // the built-in engine records and recognises by itself
+	} else if o.Engine != engineHTTP && (o.Sim == nil || o.Engine == engineWhisper) {
+		say = sayWith(o) // the server was chosen just now
+	}
 	if o.Sim != nil { // no microphone, no ffmpeg: the sound is made here
 		return listenLoop(ctx, o.Sim.reader(ctx), o, say, emit)
 	}
@@ -409,6 +442,9 @@ func frameRMS(b []byte) float64 {
 // text. It calls say for partials (when asked) and once at the end, and never
 // when nobody spoke.
 func listenLoop(ctx context.Context, pcm io.Reader, o listenOpts, say func(context.Context, []byte) (string, error), emit func(listenEvent)) (string, error) {
+	if o.Partial > 0 && !o.NoStream {
+		return listenStream(ctx, pcm, o, say, emit) // streaming speech: listen_stream.go
+	}
 	frame := make([]byte, listenRate*2*frameMS/1000)
 	var all []byte
 	speech, quiet, heard := 0, 0, false
@@ -544,6 +580,9 @@ func transcribeFile(ctx context.Context, hc *http.Client, o listenOpts, audio []
 	_ = w.WriteField("response_format", "json")
 	if o.Language != "" && o.Language != "auto" {
 		_ = w.WriteField("language", o.Language)
+	}
+	if p := promptOf(ctx); p != "" {
+		_ = w.WriteField("prompt", p) // what was said before this segment: keeps context and casing
 	}
 	part, err := w.CreateFormFile("file", baseName(name))
 	if err != nil {

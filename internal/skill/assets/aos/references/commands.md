@@ -1270,11 +1270,14 @@ Hear the microphone and print what was said
 Listen to the microphone and print the words (speech to text)
 
 ```bash
-aos listen [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> [--type] [--no-caption] [-- <command...>]
+aos listen [--engine=os|whisper|http] [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--no-stream] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> [--type] [--no-caption] [-- <command...>]
 aos listen --until=silence                 # speak; it stops when you stop
 aos listen                                 # until Ctrl+C (push to talk: the caller ends it)
 aos listen --until=stdin --json            # ends when stdin closes; one JSON event per line
-aos listen --until=10s --partial=1500ms    # words so far every 1.5 s, then the final text
+aos listen --until=10s --partial=1500ms    # words so far every 1.5 s (the first after half a second of speech), then the final text
+# With --partial (and with --hold) speech is streamed: it is cut at short pauses, each finished piece is sent once,
+# and only the piece still being spoken is sent again. So the words come fast and the wait at the end is one short request.
+# --partial can be as low as 300ms. --no-stream: the old way, the whole recording is sent again for every partial.
 aos listen --file=memo.wav                 # transcribe a recording instead of the microphone
 aos listen --hold=ctrl+alt --type          # a talk shortcut: hold Ctrl+Alt, speak, let go; the words are typed where the cursor is
 aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its last argument; its answer shows on screen
@@ -1282,10 +1285,25 @@ aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its la
 # Hold the same keys again to stop the program. Keys: ctrl alt/option shift cmd/win fn, plus at most one of a-z 0-9 space f1-f12.
 # The keys are not taken from other apps: modifier keys alone (ctrl+alt, ctrl+win, ctrl+option) are the safe choice.
 aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY
-# default server: http://127.0.0.1:8178/v1 (a Whisper server on this machine); AOS_LISTEN_URL / AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV change it
+# no --engine: the speech recognition built into the computer, else Whisper run by aos (`aos listen whisper install`), else a speech server; see `aos listen engines`
+# speech server (--engine=http): http://127.0.0.1:8178/v1 unless --base-url / AOS_LISTEN_URL names another; AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV go with it
 # the key is read from the environment variable you name, never from a flag
 aos listen --mic="sim:what time is it" --until=silence   # no microphone or server needed: a simulated one says the words (see `aos listen simulate`)
 # --json events: {"event":"partial|final|end","text":"…"}; nothing is sent when nobody spoke
+# streaming adds {"event":"segment","text":"…"} when a piece is finished (the same words are in the next partial and in final)
+```
+
+### `aos listen engines`
+
+Which speech recognition this machine can use, and which one `aos listen` picks
+
+```bash
+aos listen engines [--json]
+aos listen engines --json     # {"os":{"available":…,"note":"…"},"whisper":{"installed":…},"default":"os|whisper|http"}
+aos listen --engine=os        # the recognition built into the computer (nothing to install)
+aos listen --engine=whisper   # Whisper run by aos on this machine: `aos listen whisper install` first
+aos listen --engine=http --base-url=http://127.0.0.1:8178/v1   # a speech server you run
+# not given: os where available, else whisper when installed, else http. AOS_LISTEN_ENGINE sets it.
 ```
 
 ### `aos listen simulate`
@@ -1302,6 +1320,7 @@ aos listen --mic="sim:open slack" --until=silence        # a simulated microphon
 AOS_LISTEN_SIM="open slack" aos listen --until=silence   # the same, switched on from outside
 AOS_HOLD_SIM="wait 300ms, hold 2s" aos listen --hold=ctrl+alt --mic="sim:first | second" -- echo   # scripted keys; ends with the script
 # sim:a | b says one phrase per recording. AOS_SIM_SPEED=20 runs the simulation 20 times faster.
+# `...` between words is a pause ("open slack ... and reply"). AOS_SIM_STT_DELAY=150ms makes the simulated speech to text answer as slowly as a real server.
 # Words from the simulated microphone need no speech server unless --base-url is given.
 ```
 
@@ -1314,7 +1333,23 @@ aos listen sim-server [--port=8178] [--text=<what to answer>]
 aos listen sim-server                      # http://127.0.0.1:8178/v1, the default server of `aos listen`
 aos listen sim-server --port=0             # any free port; the URL is printed on stdout
 aos listen sim-server --text="hello there" # what it answers for sound that is not from the simulated microphone
-# Sound from --mic=sim:<words> is answered with those words. Only 127.0.0.1 can reach it. Ctrl+C stops it.
+# Sound from --mic=sim:<words> is answered with those words (any piece of it: just the words in that piece). Only 127.0.0.1 can reach it. Ctrl+C stops it.
+# AOS_SIM_STT_DELAY=150ms: each answer takes that long, like a real server.
+```
+
+### `aos listen whisper`
+
+Speech recognition that aos downloads and runs itself (Whisper, on this machine)
+
+```bash
+aos listen whisper status|install|start|stop|remove [--model=tiny.en|base.en|small] [--json]
+aos listen whisper install                 # downloads Whisper and the base.en model (about 150 MB), once
+aos listen whisper install --model=small   # a larger, more accurate model that also hears other languages (466 MB)
+aos listen whisper status --json           # {"installed":…,"running":…,"model":…,"size_mb":…,"url":…,"models":[…]}
+aos listen --engine=whisper --until=silence # starts it when needed; it stops itself after 10 idle minutes
+aos listen whisper stop                    # stop it now
+aos listen whisper remove                  # stop it and delete what was downloaded
+# install --json prints one line per step: {"event":"progress","pct":37,"note":"downloading model"} … {"event":"done"}
 ```
 
 

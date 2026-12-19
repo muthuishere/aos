@@ -36,7 +36,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `headless` |  | `status`, `start`, `stop`, `run` |
 | `key` | `type`, `press` |  |
 | `launch` | `aos launch` |  |
-| `listen` | `aos listen`, `simulate` | `sim-server` |
+| `listen` | `aos listen`, `engines`, `simulate`, `whisper` | `sim-server` |
 | `media` | `now`, `play`, `pause`, `toggle`, `next`, `prev` |  |
 | `menu` | `list`, `run` |  |
 | `mouse` | `move`, `click`, `position` |  |

@@ -58,7 +58,7 @@ aos subtitle show "Saving the report" --say           # a caption that speaks (p
 aos listen --until=silence                 # speak; it stops when you pause for ~1.2 s, then prints the words
 aos listen                                 # until Ctrl+C: push to talk, the caller ends it
 aos listen --until=stdin --json            # ends when stdin closes; {"event":"partial|final|end","text":"…"} per line
-aos listen --until=10s --partial=1500ms    # the words so far every 1.5 s, then the final text
+aos listen --until=10s --partial=1500ms    # the words so far every 1.5 s (first after ~0.5 s of speech), then the final text
 aos listen --file=memo.wav                 # transcribe a recording
 aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY
 ```
@@ -67,10 +67,26 @@ aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPEN
   picks a device from `aos capture video devices`). Turning audio into words is a
   server's job: anything that speaks the OpenAI transcription API
   (`POST <base-url>/audio/transcriptions`).
-- Default server: `http://127.0.0.1:8178/v1`, meant for a Whisper server on this
-  machine, so nothing leaves it. `AOS_LISTEN_URL`, `AOS_LISTEN_MODEL` and
-  `AOS_LISTEN_KEY_ENV` change the defaults. aos does not start or download that
-  server; with none running the command exits 2 and says so.
+- Which speech recognition is used (`--engine=os|whisper|http`, or `AOS_LISTEN_ENGINE`;
+  `aos listen engines --json` shows what this machine has and the default):
+  - `os`: the recognition built into the computer; nothing to install. macOS only
+    so far, and only when aos already has (or can ask for) the Speech Recognition
+    and Microphone permissions; not on Windows or Linux yet. `--file` is not for it.
+  - `whisper`: Whisper, downloaded and run by aos on this machine.
+    `aos listen whisper install [--model=tiny.en|base.en|small]` once (about 150 MB
+    for base.en; `--json` prints `{"event":"progress","pct":37,"note":"…"}` lines,
+    then `{"event":"done"}` or `{"event":"error","text":"…"}`). aos starts it when
+    needed, keeps it loaded, and stops it after 10 idle minutes.
+    `aos listen whisper status|start|stop|remove`. On Windows the install is a
+    download; on macOS it uses `whisper-server` from `brew install whisper-cpp`,
+    and on Linux (or a Mac without it) it builds it, which needs git, cmake and a
+    C++ compiler.
+  - `http`: a speech server by URL: `--base-url` (which implies it), default
+    `http://127.0.0.1:8178/v1`; `AOS_LISTEN_URL`, `AOS_LISTEN_MODEL` and
+    `AOS_LISTEN_KEY_ENV` change the defaults.
+  - Not given: `os` where available, else `whisper` when installed, else `http`.
+    When the first cannot start, the next is used and stderr says which. With
+    nothing usable it exits 2: `no speech engine: run "aos listen whisper install" (about 150 MB)`.
 - Another server is allowed over https only (plain http only to this machine),
   and the command prints where the audio is sent. The key is read from the
   environment variable you name; a key is never a flag.
@@ -92,7 +108,8 @@ aos listen sim-server --port=8178                  # a stand-in speech server (O
 - Words from the simulated microphone are turned back into text in-process; no server is contacted unless `--base-url` is given. Let go early (a short `hold`) and only the words said so far are heard, as with a real voice.
 - `sim:a | b` says one phrase per recording. `AOS_HOLD_SIM` scripts the `--hold` keys with `hold <duration>` and `wait <duration>`; the command ends when the script does.
 - `AOS_SIM_SPEED=20` runs the simulation 20 times faster (tests).
-- `aos listen sim-server` answers sound from the simulated microphone with its words, and any other sound with `--text` (it does not understand speech). It prints its URL on stdout; `--port=0` picks a free port.
+- `...` between words is a pause of 0.7 s (`"open slack ... and reply to priya"`): streaming speech makes it two pieces. `AOS_SIM_STT_DELAY=150ms` makes the simulated speech to text (in-process and `sim-server`) take that long for each answer, like a real server.
+- `aos listen sim-server` answers sound from the simulated microphone with its words (for a piece of the sound: the words in that piece), and any other sound with `--text` (it does not understand speech). It prints its URL on stdout; `--port=0` picks a free port.
 - `listen simulate` prints each caption on stderr too, so the flow shows on a machine with no display.
 - `listen simulate --json`: stdout is one event per line and nothing else: `listening`, `partial`, `final`, `working`, `result` (text = the program's output) or `error`, then `end`. `listen --hold --json` gives the same events (plus `stopped`).
 - A simulated or scripted run (`listen simulate`, `AOS_HOLD_SIM`) is a check: if the program exits non-zero, typing fails, listening fails, or (`simulate`) nothing was heard, it exits 1 with the reason on stderr. A normal `--hold` session shows the failure and keeps running.
@@ -120,7 +137,16 @@ aos listen --hold=ctrl+win                 # ...or just printed, one line each t
 - The heard words are one argument, never a shell line. aos does not decide what
   they mean: the program after `--` does.
 - macOS and Windows. Not on Linux.
-- `--partial` costs one request each time; the minimum is 500ms and a slow
-  server never gets a second request while one is running.
+- Streaming speech (on with `--partial`, and always with `--hold`): the sound is cut at
+  short pauses (about a third of a second) and, in long phrases, at a gap between words.
+  A finished piece is sent to the speech server once and never again; only the piece
+  still being spoken is sent again for partials. So the first words show after about
+  half a second of speech plus one answer from the server, the wait after you stop is
+  one short request (often none), and the sound sent is about 2 to 3 times the recording
+  however long it is. What was said before goes along as the `prompt` field.
+  `--json` adds `{"event":"segment","text":"…"}` when a piece is finished.
+- `--partial` minimum is 300ms; a slow server never gets a second request while one
+  is running. `--no-stream`: the old way (the whole recording is sent again for every
+  partial, and once more at the end). Without `--partial` it is one request at the end.
 - `--max` (default 120s) ends any recording. Exit 2: no ffmpeg, no microphone, no server.
 

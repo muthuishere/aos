@@ -54,7 +54,11 @@ func TestSimMicGivesPartialsThenTheWholePhrase(t *testing.T) {
 		t.Fatalf("%+v: words from the simulated microphone need no server", o)
 	}
 	var evs []listenEvent
-	text, err := recordMic(context.Background(), c, o, sayWith(o), events(&evs))
+	text, err := recordMic(context.Background(), c, o, sayWith(o), func(e listenEvent) {
+		if e.Event == "partial" {
+			evs = append(evs, e)
+		}
+	})
 	if err != nil || text != phrase {
 		t.Fatalf("text %q err %v", text, err)
 	}
@@ -119,7 +123,7 @@ func TestWavFileIsPlayedAsTheMicrophone(t *testing.T) {
 	if err := os.WriteFile(path, w, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(simServerHandler("from a file"))
+	srv := httptest.NewServer(simServerHandler("from a file", 0))
 	defer srv.Close()
 	c := &cli.Ctx{GOOS: "darwin", Env: simEnv()}
 	o, err := parseListen(c, []string{"--mic=sim:" + path, "--base-url=" + srv.URL + "/v1"})
@@ -141,7 +145,7 @@ func TestWavFileIsPlayedAsTheMicrophone(t *testing.T) {
 }
 
 func TestSimServerAnswersTheRealTranscribeCall(t *testing.T) {
-	srv := httptest.NewServer(simServerHandler(""))
+	srv := httptest.NewServer(simServerHandler("", 0))
 	defer srv.Close()
 	o := listenOpts{BaseURL: srv.URL + "/v1", Model: "whisper-1"}
 	got, err := transcribe(context.Background(), http.DefaultClient, o, wavBytes(simSpeech("turn the lights off")))
