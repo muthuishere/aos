@@ -515,6 +515,11 @@ func listenLoop(ctx context.Context, pcm io.Reader, o listenOpts, say func(conte
 	if o.Partial > 0 && !o.NoStream {
 		return listenStream(ctx, pcm, o, say, emit) // streaming speech: listen_stream.go
 	}
+	raw := say
+	say = func(ctx context.Context, wav []byte) (string, error) {
+		text, err := raw(ctx, wav)
+		return cleanSpeech(text), err // drop notes such as "[BLANK_AUDIO]" here too
+	}
 	frame := make([]byte, listenRate*2*frameMS/1000)
 	var all []byte
 	speech, quiet, heard := 0, 0, false

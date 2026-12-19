@@ -192,7 +192,9 @@ func TestHoldScript(t *testing.T) {
 func TestScriptedKeysRunTheWholeHoldLoopTwice(t *testing.T) {
 	var out, errOut lockedBuf
 	c := &cli.Ctx{GOOS: "linux", Stdout: &out, Stderr: &errOut,
-		Env: simEnv("AOS_HOLD_SIM", "wait 300ms, hold 3s, wait 1s, hold 4s")}
+		// 5 times real time, not 25: starting a program is slow on Windows, and
+		// the scripted keys do not wait for it.
+		Env: simEnv("AOS_HOLD_SIM", "wait 300ms, hold 3s, wait 2s, hold 4s", "AOS_SIM_SPEED", "5")}
 	done := make(chan error, 1)
 	go func() {
 		done <- runListen(c, []string{"--hold=ctrl+alt", "--mic=sim:what time is it | open the door please", "--no-caption", "--", "printf", "[%s]"})

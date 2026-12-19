@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -92,7 +93,8 @@ func TestWindowElementsSinceGivesOnlyChanges(t *testing.T) {
 	ents, _ := os.ReadDir(dir)
 	for _, e := range ents {
 		i, _ := e.Info()
-		if i.Mode().Perm() != 0o600 || filepath.Ext(e.Name()) != ".json" {
+		private := i.Mode().Perm() == 0o600 || runtime.GOOS == "windows" // Windows has no mode bits; the folder's access list decides
+		if !private || filepath.Ext(e.Name()) != ".json" {
 			t.Fatalf("%s mode %v", e.Name(), i.Mode())
 		}
 	}
