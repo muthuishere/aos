@@ -75,6 +75,28 @@ aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPEN
   and the command prints where the audio is sent. The key is read from the
   environment variable you name; a key is never a flag.
 - When nobody spoke, nothing is sent anywhere and the final text is empty.
+
+### A talk shortcut: `aos listen --hold=<keys>`
+
+```bash
+aos listen --hold=ctrl+alt --type          # hold Ctrl+Alt, speak, let go: the words are typed where the cursor is
+aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its last argument
+aos listen --hold=ctrl+win                 # ...or just printed, one line each time (--json: events)
+```
+
+- It keeps running until Ctrl+C. The microphone is open only while the keys are held.
+- A caption on screen (the `subtitle` overlay) follows along: `Listening…`, the
+  words as they are heard, `Working: <words>` while the program runs, then the
+  first of its output, `Done`, `Heard nothing` or `Did not work: <reason>`.
+  `--no-caption` turns it off.
+- Hold the keys again while the program runs to stop it.
+- Keys: `ctrl`, `alt`/`option`, `shift`, `cmd`/`win`, `fn` (macOS), plus at most one
+  of `a-z`, `0-9`, `space`, `f1`-`f12`. aos only reads whether the keys are down:
+  nothing is taken from other apps, so modifier keys alone are the safe choice.
+  A tap shorter than ~0.2 s, or the keys as part of a bigger shortcut, records nothing.
+- The heard words are one argument, never a shell line. aos does not decide what
+  they mean: the program after `--` does.
+- macOS and Windows. Not on Linux.
 - `--partial` costs one request each time; the minimum is 500ms and a slow
   server never gets a second request while one is running.
 - `--max` (default 120s) ends any recording. Exit 2: no ffmpeg, no microphone, no server.

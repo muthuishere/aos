@@ -48,13 +48,18 @@ func init() {
 			Group: "listen", Name: "",
 			Summary: "Listen to the microphone and print the words (speech to text)",
 			Args: "[--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--mic=<name>] [--language=<code>] " +
-				"[--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json]",
+				"[--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> [--type] [--no-caption] [-- <command...>]",
 			Examples: []string{
 				"aos listen --until=silence                 # speak; it stops when you stop",
 				"aos listen                                 # until Ctrl+C (push to talk: the caller ends it)",
 				"aos listen --until=stdin --json            # ends when stdin closes; one JSON event per line",
 				"aos listen --until=10s --partial=1500ms    # words so far every 1.5 s, then the final text",
 				"aos listen --file=memo.wav                 # transcribe a recording instead of the microphone",
+				"aos listen --hold=ctrl+alt --type          # a talk shortcut: hold Ctrl+Alt, speak, let go; the words are typed where the cursor is",
+				"aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its last argument; its answer shows on screen",
+				"# --hold keeps running until Ctrl+C. A caption shows Listening, your words, Working and the result (--no-caption: off).",
+				"# Hold the same keys again to stop the program. Keys: ctrl alt/option shift cmd/win fn, plus at most one of a-z 0-9 space f1-f12.",
+				"# The keys are not taken from other apps: modifier keys alone (ctrl+alt, ctrl+win, ctrl+option) are the safe choice.",
 				"aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY",
 				"# default server: " + listenDefaultURL + " (a Whisper server on this machine); AOS_LISTEN_URL / AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV change it",
 				"# the key is read from the environment variable you name, never from a flag",
@@ -78,15 +83,19 @@ type listenOpts struct {
 	Key      string
 	File     string
 	JSON     bool
+	Hold     holdKeys // --hold: the shortcut to hold while speaking
+	Type     bool     // type what was heard where the cursor is
+	Caption  bool     // show what is happening on screen (hold mode)
+	Command  []string // after `--`: run this with the heard text as its last argument
 }
 
 func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
-	valued := []string{"until", "max", "partial", "mic", "language", "base-url", "model", "key-env", "file"}
+	valued := []string{"until", "max", "partial", "mic", "language", "base-url", "model", "key-env", "file", "hold"}
 	set, err := parseArgs(args, valued...)
 	if err != nil {
 		return listenOpts{}, err
 	}
-	if err := set.Reject(append(valued, "json")...); err != nil {
+	if err := set.Reject(append(valued, "json", "type", "no-caption")...); err != nil {
 		return listenOpts{}, err
 	}
 	if len(set.Rest) > 0 {
@@ -124,6 +133,21 @@ func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
 	if o.Partial > 0 && o.Partial < 500*time.Millisecond {
 		return o, errors.New("--partial must be at least 500ms: each one is a request to the speech server")
 	}
+	if v := set.String("hold", ""); v != "" {
+		if o.Hold, err = parseHoldKeys(v, c.GOOS); err != nil {
+			return o, err
+		}
+		if o.File != "" || set.Has("until") {
+			return o, errors.New("--hold records while the shortcut is held; it does not go with --until or --file")
+		}
+		o.Until, o.Caption = "signal", !set.Has("no-caption")
+		if o.Partial == 0 {
+			o.Partial = 1500 * time.Millisecond // the words show on screen while you speak
+		}
+	} else if set.Has("type") || set.Has("no-caption") {
+		return o, errors.New("--type and --no-caption go with --hold=<keys>")
+	}
+	o.Type = set.Has("type")
 	if err := checkListenURL(o.BaseURL); err != nil {
 		return o, err
 	}
@@ -174,9 +198,25 @@ type listenEvent struct {
 }
 
 func runListen(c *cli.Ctx, args []string) error {
+	var command []string
+	if own, cmd, ok := splitDashDash(args); ok {
+		args, command = own, cmd
+	}
 	o, err := parseListen(c, args)
 	if err != nil {
 		return err
+	}
+	if len(command) > 0 {
+		if o.Hold.empty() {
+			return errors.New("a command after `--` goes with --hold=<keys>")
+		}
+		if o.Type {
+			return errors.New("choose one: --type, or a command after `--`")
+		}
+		o.Command = command
+	}
+	if !o.Hold.empty() {
+		return runListenHold(c, o)
 	}
 	if u, _ := url.Parse(o.BaseURL); u != nil && !localHost(u) {
 		fmt.Fprintf(c.Stderr, "aos listen: the audio is sent to %s\n", u.Host)
@@ -212,28 +252,43 @@ func runListen(c *cli.Ctx, args []string) error {
 		return nil
 	}
 
-	ffmpeg, err := ffmpegPath(c.GOOS)
+	if o.Until == "stdin" {
+		go func() { _, _ = io.Copy(io.Discard, c.Stdin); stop() }()
+	}
+	text, err := recordMic(ctx, c, o, say, emit)
 	if err != nil {
 		return err
 	}
+	emit(listenEvent{Event: "final", Text: text})
+	emit(listenEvent{Event: "end"})
+	return nil
+}
+
+// recordMic records the microphone until its stop condition (or ctx ends) and
+// returns what was said; "" when nobody spoke.
+func recordMic(ctx context.Context, c *cli.Ctx, o listenOpts, say func(context.Context, []byte) (string, error), emit func(listenEvent)) (string, error) {
+	ffmpeg, err := ffmpegPath(c.GOOS)
+	if err != nil {
+		return "", err
+	}
 	in, err := micInput(c.GOOS, o.Mic, ffmpeg)
 	if err != nil {
-		return setupExit(err)
+		return "", setupExit(err)
 	}
 	cmd := exec.Command(ffmpeg, listenFFmpegArgs(in)...)
 	hideChild(cmd)
 	ffIn, err := cmd.StdinPipe()
 	if err != nil {
-		return err
+		return "", err
 	}
 	pcm, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return "", err
 	}
 	var ffErr bytes.Buffer
 	cmd.Stderr = &ffErr
 	if err := cmd.Start(); err != nil {
-		return err
+		return "", err
 	}
 	// The recording ends when the loop says so: ffmpeg is asked to quit, then stopped.
 	done := make(chan struct{})
@@ -246,21 +301,16 @@ func runListen(c *cli.Ctx, args []string) error {
 		_ = ffIn.Close()
 		time.AfterFunc(800*time.Millisecond, func() { _ = cmd.Process.Kill() })
 	}()
-	if o.Until == "stdin" {
-		go func() { _, _ = io.Copy(io.Discard, c.Stdin); stop() }()
-	}
 	text, lerr := listenLoop(ctx, pcm, o, say, emit)
 	close(done)
 	_ = cmd.Wait()
 	if lerr != nil {
 		if msg := lastLine(ffErr.String()); msg != "" && errors.Is(lerr, errNoAudio) {
-			return &cli.ExitError{Code: 2, Message: "the microphone gave no audio: " + msg}
+			return "", &cli.ExitError{Code: 2, Message: "the microphone gave no audio: " + msg}
 		}
-		return lerr
+		return "", lerr
 	}
-	emit(listenEvent{Event: "final", Text: text})
-	emit(listenEvent{Event: "end"})
-	return nil
+	return text, nil
 }
 
 func lastLine(s string) string {

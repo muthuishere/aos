@@ -1270,12 +1270,17 @@ Hear the microphone and print what was said
 Listen to the microphone and print the words (speech to text)
 
 ```bash
-aos listen [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--mic=<name>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json]
+aos listen [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--mic=<name>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> [--type] [--no-caption] [-- <command...>]
 aos listen --until=silence                 # speak; it stops when you stop
 aos listen                                 # until Ctrl+C (push to talk: the caller ends it)
 aos listen --until=stdin --json            # ends when stdin closes; one JSON event per line
 aos listen --until=10s --partial=1500ms    # words so far every 1.5 s, then the final text
 aos listen --file=memo.wav                 # transcribe a recording instead of the microphone
+aos listen --hold=ctrl+alt --type          # a talk shortcut: hold Ctrl+Alt, speak, let go; the words are typed where the cursor is
+aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its last argument; its answer shows on screen
+# --hold keeps running until Ctrl+C. A caption shows Listening, your words, Working and the result (--no-caption: off).
+# Hold the same keys again to stop the program. Keys: ctrl alt/option shift cmd/win fn, plus at most one of a-z 0-9 space f1-f12.
+# The keys are not taken from other apps: modifier keys alone (ctrl+alt, ctrl+win, ctrl+option) are the safe choice.
 aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY
 # default server: http://127.0.0.1:8178/v1 (a Whisper server on this machine); AOS_LISTEN_URL / AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV change it
 # the key is read from the environment variable you name, never from a flag
