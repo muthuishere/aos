@@ -127,10 +127,15 @@ aos listen --hold=ctrl+win                 # ...or just printed, one line each t
 ```
 
 - It keeps running until Ctrl+C. The microphone is open only while the keys are held.
-- A caption on screen (the `subtitle` overlay) follows along: `Listening…`, the
-  words as they are heard, `Working: <words>` while the program runs, then the
-  first of its output, `Done`, `Heard nothing` or `Did not work: <reason>`.
-  `--no-caption` turns it off.
+- An indicator at the bottom centre of the screen (the `subtitle` overlay; it never
+  takes focus) follows along, each step with its own drawn icon: a red microphone
+  and `Listening…`, then the words as they are heard; an amber ring and
+  `Working: <words>` while the program runs; a green tick and the first of its
+  output or `Done`; an amber `!` for `Heard nothing`, `Stopped` or `Did not work: <reason>`.
+  `--indicator=text` shows the words without the icon; `--indicator=off`
+  (or `--no-caption`) shows nothing. The icons are drawn, not font glyphs, so they
+  look the same on macOS, Windows and Linux. Any caption can carry one:
+  `aos subtitle show "Listening" --icon=mic|working|done|problem`.
 - Hold the keys again while the program runs to stop it.
 - Keys: `ctrl`, `alt`/`option`, `shift`, `cmd`/`win`, `fn` (macOS), plus at most one
   of `a-z`, `0-9`, `space`, `f1`-`f12`. aos only reads whether the keys are down:
@@ -139,6 +144,33 @@ aos listen --hold=ctrl+win                 # ...or just printed, one line each t
 - The heard words are one argument, never a shell line. aos does not decide what
   they mean: the program after `--` does.
 - macOS and Windows. Not on Linux.
+
+### Tap to talk: `aos listen --tap=<keys>`
+
+```bash
+aos listen --tap=ctrl+alt -- spot ask      # press Ctrl+Alt once (no holding) and speak; it stops when you stop
+aos listen --tap=ctrl+alt --type --silence=2s --timeout=5s
+aos listen simulate "open slack and reply to priya" --tap -- echo   # the whole flow with nothing set up
+aos listen simulate "..." --tap --timeout=4s                        # nobody speaks: the countdown runs out
+```
+
+- One press and release starts listening. It ends by itself after a pause of
+  `--silence` (default 1.5s) once you have spoken, and never runs longer than `--max` (120s).
+- If nothing is said within `--timeout` (default 8s) it shows `Heard nothing` and
+  goes back to waiting for the next press. The indicator counts this down, once a
+  second: `Listening · 8s`, `Listening · 7s`, ... As soon as speech starts the
+  countdown goes and the words show.
+- Press the keys again while it listens: it ends at once and uses the words so far.
+  Press them while the program runs: the program is stopped.
+- Same keys, same actions (`--type`, `-- <command>`, print, `--json`) and same
+  indicator as `--hold`. `--hold` and `--tap` do not go together.
+- `--json` adds `{"event":"listening","timeout_s":8}`, a `countdown` event with
+  `timeout_s` for each second that passes before speech, and `timeout` (instead of
+  `result`) when nothing was heard.
+- Scripted keys: `AOS_HOLD_SIM="wait 300ms, tap, wait 6s"` (`tap` is a quick press and release).
+  With `--tap` the simulated microphone goes quiet after its words instead of ending, as a real one does.
+  `--mic="sim:..."` (only pauses) is a microphone nobody speaks into.
+- `--silence` also sets the pause for `aos listen --until=silence` (default there 1.2s).
 - Streaming speech (on with `--partial`, and always with `--hold`): the sound is cut at
   short pauses (about a third of a second) and, in long phrases, at a gap between words.
   A finished piece is sent to the speech server once and never again; only the piece

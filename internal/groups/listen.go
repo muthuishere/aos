@@ -39,6 +39,8 @@ const (
 	listenRate       = 16000 // samples per second, mono, 16-bit: what Whisper expects
 	listenDefaultURL = "http://127.0.0.1:8178/v1"
 	listenDefaultMax = 120 * time.Second
+	tapSilence       = 1500 * time.Millisecond // --tap: this long a pause after speech ends the listening
+	tapTimeout       = 8 * time.Second         // --tap: nothing said for this long ends it too
 )
 
 func init() {
@@ -48,7 +50,7 @@ func init() {
 			Group: "listen", Name: "",
 			Summary: "Listen to the microphone and print the words (speech to text)",
 			Args: "[--engine=os|whisper|http] [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--no-stream] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] " +
-				"[--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> [--type] [--no-caption] [-- <command...>]",
+				"[--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> | --tap=<keys> [--silence=<duration>] [--timeout=<duration>] [--type] [--indicator=icon|text|off] [-- <command...>]",
 			Examples: []string{
 				"aos listen --until=silence                 # speak; it stops when you stop",
 				"aos listen                                 # until Ctrl+C (push to talk: the caller ends it)",
@@ -60,8 +62,13 @@ func init() {
 				"aos listen --file=memo.wav                 # transcribe a recording instead of the microphone",
 				"aos listen --hold=ctrl+alt --type          # a talk shortcut: hold Ctrl+Alt, speak, let go; the words are typed where the cursor is",
 				"aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its last argument; its answer shows on screen",
-				"# --hold keeps running until Ctrl+C. A caption shows Listening, your words, Working and the result (--no-caption: off).",
-				"# Hold the same keys again to stop the program. Keys: ctrl alt/option shift cmd/win fn, plus at most one of a-z 0-9 space f1-f12.",
+				"aos listen --tap=ctrl+alt -- spot ask      # tap to talk: press Ctrl+Alt once and speak; it stops when you stop",
+				"# --tap ends after a pause of --silence (1.5s) once you have spoken, or when nothing is said for --timeout (8s): it shows",
+				"# `Heard nothing` and waits for the next press. Press the keys again while it listens to end at once with the words so far.",
+				"# --hold and --tap keep running until Ctrl+C. An indicator at the bottom of the screen shows a microphone and Listening",
+				"# (with --tap: the seconds left to start speaking), your words as you say them, Working and the result.",
+				"# --indicator=text: the words without the drawn icon; --indicator=off (or --no-caption): nothing on screen.",
+				"# Press the same keys again to stop the program. Keys: ctrl alt/option shift cmd/win fn, plus at most one of a-z 0-9 space f1-f12.",
 				"# The keys are not taken from other apps: modifier keys alone (ctrl+alt, ctrl+win, ctrl+option) are the safe choice.",
 				"aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY",
 				"# no --engine: the speech recognition built into the computer, else Whisper run by aos (`aos listen whisper install`), else a speech server; see `aos listen engines`",
@@ -92,12 +99,21 @@ type listenOpts struct {
 	Hold     holdKeys // --hold: the shortcut to hold while speaking
 	Type     bool     // type what was heard where the cursor is
 	Caption  bool     // show what is happening on screen (hold mode)
-	Command  []string // after `--`: run this with the heard text as its last argument
+	// --tap: the shortcut is pressed once, not held (Hold has the keys);
+	// listening ends by itself.
+	Tap       bool
+	Timeout   time.Duration // tap: give up when nothing is said for this long
+	Silence   time.Duration // a pause this long after speech ends the listening (0: silenceToStop)
+	Indicator string        // icon | text | off: what shows on screen in hold and tap mode
+	onSpeech  func()        // told once when speech starts (the countdown stops)
+	Command   []string      // after `--`: run this with the heard text as its last argument
 
 	Sim      *simMic     // a simulated microphone (--mic=sim:… or AOS_LISTEN_SIM)
 	SimLocal bool        // its words are read back in-process: no speech server
 	HoldSim  *holdScript // simulated keys for --hold (AOS_HOLD_SIM)
 	Echo     bool        // also print each caption on stderr (listen simulate)
+	// ExpectNothing: the simulated phrase is only pauses, so hearing nothing is the right result.
+	ExpectNothing bool
 
 	Engine string // os | whisper | http; "" picks (listen_engine.go)
 	URLSet bool   // the person named a speech server (--base-url, AOS_LISTEN_URL)
@@ -108,7 +124,7 @@ type listenOpts struct {
 }
 
 func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
-	valued := []string{"until", "max", "partial", "mic", "language", "base-url", "model", "key-env", "file", "hold", "engine"}
+	valued := []string{"until", "max", "partial", "mic", "language", "base-url", "model", "key-env", "file", "hold", "engine", "tap", "silence", "timeout", "indicator"}
 	set, err := parseArgs(args, valued...)
 	if err != nil {
 		return listenOpts{}, err
@@ -164,7 +180,7 @@ func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
 		}
 		o.Until, o.For = "duration", d
 	}
-	for flag, dst := range map[string]*time.Duration{"max": &o.Max, "partial": &o.Partial} {
+	for flag, dst := range map[string]*time.Duration{"max": &o.Max, "partial": &o.Partial, "silence": &o.Silence, "timeout": &o.Timeout} {
 		if v := set.String(flag, ""); v != "" {
 			d, err := time.ParseDuration(v)
 			if err != nil || d <= 0 {
@@ -177,14 +193,59 @@ func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
 		return o, errors.New("--partial must be at least 300ms: each one is a request to the speech server")
 	}
 	o.NoStream = set.Has("no-stream")
-	if v := set.String("hold", ""); v != "" {
+	hold, tap := set.String("hold", ""), set.String("tap", "")
+	if hold != "" && tap != "" {
+		return o, errors.New("choose one: --hold=<keys> (speak while the keys are held) or --tap=<keys> (press once, it stops when you stop)")
+	}
+	if set.Has("timeout") && tap == "" {
+		return o, errors.New("--timeout goes with --tap=<keys>: how long it waits for you to start speaking")
+	}
+	if set.Has("silence") && tap == "" && o.Until != "silence" {
+		return o, errors.New("--silence goes with --tap=<keys> or --until=silence: the pause that ends the listening")
+	}
+	if o.Silence > 0 && o.Silence < 300*time.Millisecond {
+		return o, errors.New("--silence must be at least 300ms, or the gaps between words end the listening")
+	}
+	if v := firstNonEmpty(hold, tap); v != "" {
+		flag := "--hold"
+		if o.Tap = tap != ""; o.Tap {
+			flag = "--tap"
+		}
 		if o.Hold, err = parseHoldKeys(v, c.GOOS); err != nil {
+			if o.Tap {
+				err = errors.New(strings.Replace(err.Error(), "--hold", "--tap", 1))
+			}
 			return o, err
 		}
 		if o.File != "" || set.Has("until") {
-			return o, errors.New("--hold records while the shortcut is held; it does not go with --until or --file")
+			return o, errors.New(flag + " listens on the shortcut; it does not go with --until or --file")
 		}
-		o.Until, o.Caption = "signal", !set.Has("no-caption")
+		o.Until = "signal"
+		if o.Tap { // it ends by itself: a pause after speech, or nothing said in time
+			o.Until = "silence"
+			if o.Silence == 0 {
+				o.Silence = tapSilence
+			}
+			if o.Timeout == 0 {
+				o.Timeout = tapTimeout
+			}
+			if o.Sim != nil {
+				o.Sim.Endless = true // a microphone never runs out: quiet follows the words
+			}
+		}
+		o.Indicator = strings.ToLower(set.String("indicator", indicatorIcon))
+		switch o.Indicator {
+		case indicatorIcon, indicatorText, indicatorOff:
+		default:
+			return o, fmt.Errorf("--indicator must be icon, text or off, got %q", o.Indicator)
+		}
+		if set.Has("no-caption") {
+			if set.Has("indicator") && o.Indicator != indicatorOff {
+				return o, errors.New("--no-caption is --indicator=off; give one of them")
+			}
+			o.Indicator = indicatorOff
+		}
+		o.Caption = o.Indicator != indicatorOff
 		if v := env("AOS_HOLD_SIM", ""); v != "" {
 			speed, err := simSpeed(c.Env)
 			if err != nil {
@@ -197,8 +258,8 @@ func parseListen(c *cli.Ctx, args []string) (listenOpts, error) {
 		if o.Partial == 0 {
 			o.Partial = 1500 * time.Millisecond // the words show on screen while you speak
 		}
-	} else if set.Has("type") || set.Has("no-caption") {
-		return o, errors.New("--type and --no-caption go with --hold=<keys>")
+	} else if set.Has("type") || set.Has("no-caption") || set.Has("indicator") {
+		return o, errors.New("--type, --indicator and --no-caption go with --hold=<keys> or --tap=<keys>")
 	}
 	o.Type = set.Has("type")
 	if err := checkListenURL(o.BaseURL); err != nil {
@@ -246,8 +307,9 @@ func checkListenURL(raw string) error {
 }
 
 type listenEvent struct {
-	Event string `json:"event"`
-	Text  string `json:"text,omitempty"`
+	Event    string `json:"event"`
+	Text     string `json:"text,omitempty"`
+	TimeoutS int    `json:"timeout_s,omitempty"` // listening, countdown: seconds left to start speaking
 }
 
 func runListen(c *cli.Ctx, args []string) error {
@@ -261,7 +323,7 @@ func runListen(c *cli.Ctx, args []string) error {
 	}
 	if len(command) > 0 {
 		if o.Hold.empty() {
-			return errors.New("a command after `--` goes with --hold=<keys>")
+			return errors.New("a command after `--` goes with --hold=<keys> or --tap=<keys>")
 		}
 		if o.Type {
 			return errors.New("choose one: --type, or a command after `--`")
@@ -319,6 +381,14 @@ func runListen(c *cli.Ctx, args []string) error {
 	emit(listenEvent{Event: "final", Text: text})
 	emit(listenEvent{Event: "end"})
 	return nil
+}
+
+// silenceFor is the pause after speech that ends --until=silence.
+func (o listenOpts) silenceFor() time.Duration {
+	if o.Silence > 0 {
+		return o.Silence
+	}
+	return silenceToStop
 }
 
 // recordMic records the microphone until its stop condition (or ctx ends) and
@@ -496,6 +566,9 @@ loop:
 				speech++
 				quiet = 0
 				if speech >= minSpeechFrames {
+					if !heard && o.onSpeech != nil {
+						o.onSpeech()
+					}
 					heard = true
 				}
 			} else {
@@ -511,7 +584,7 @@ loop:
 			break loop
 		case o.Until == "duration" && len(all) >= forBytes:
 			break loop
-		case o.Until == "silence" && heard && time.Duration(quiet*frameMS)*time.Millisecond >= silenceToStop:
+		case o.Until == "silence" && heard && time.Duration(quiet*frameMS)*time.Millisecond >= o.silenceFor():
 			break loop
 		}
 		if partialBytes > 0 && heard && len(all) >= nextPartial {

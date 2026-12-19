@@ -89,6 +89,8 @@ type textScene struct {
 	radius  float64
 	shadow  bool
 	ui      float64
+	icon    string // a drawn mark in iconBox, left of the words
+	iconBox frect
 	// pic, when set, makes this a picture: box holds it (premultiplied,
 	// box x PixelScale pixels) and the text fields are unused.
 	pic *image.RGBA
@@ -379,6 +381,15 @@ func planTextScene(a Adapter, opts DrawOptions, sizeGiven bool) (*drawScene, err
 		return nil, err
 	}
 	padX, padY := 0.6*size, 0.32*size
+	// An icon is a square one line high, left of the words.
+	iconW := 0.0
+	if opts.Icon != "" {
+		if !drawIconKnown(opts.Icon) {
+			return nil, fmt.Errorf("draw: --icon must be one of %s, got %q", strings.Join(DrawIcons, ", "), opts.Icon)
+		}
+		iconW = 1.5 * size
+		maxW = math.Max(80*ui, maxW-iconW)
+	}
 	maxLines := opts.MaxLines
 	if maxLines <= 0 {
 		maxLines = textMaxLines
@@ -398,7 +409,7 @@ func planTextScene(a Adapter, opts DrawOptions, sizeGiven bool) (*drawScene, err
 	if bg == nil {
 		padX, padY = 0.15*size, 0.1*size
 	}
-	w := math.Ceil(st.w/px + 2*padX)
+	w := math.Ceil(st.w/px + 2*padX + iconW)
 	h := math.Ceil(st.h/px + 2*padY)
 
 	box := pl.placeBox(opts.Position, w, h, mx, my, opts.Offset)
@@ -414,6 +425,13 @@ func planTextScene(a Adapter, opts DrawOptions, sizeGiven bool) (*drawScene, err
 	}
 	if opts.TextColor != nil {
 		ts.fg = *opts.TextColor
+	}
+	if iconW > 0 {
+		side := 1.1 * size
+		ts.icon = opts.Icon
+		ts.iconBox = frect{box.X + padX, box.Y + (box.H-side)/2, side, side}
+		ts.content.X += iconW
+		ts.content.W -= iconW
 	}
 	anchor := box.center()
 	if isPoint {
@@ -462,6 +480,11 @@ func renderTextPose(cv *canvas, t *textScene, pose drawPose) {
 		}
 	}
 	art.textAligned(t.st, content, t.align, t.fg)
+	if t.icon != "" {
+		ib := t.iconBox
+		ib.Y += pose.signDY
+		art.icon(t.icon, ib, t.fg)
+	}
 	if t.shadow {
 		shadow(cv, art, t.ui)
 	}

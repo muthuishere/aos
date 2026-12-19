@@ -340,7 +340,7 @@ func TestCaptionTextIsNeverReadAsAFlag(t *testing.T) {
 		"-- seconds 900":                     "seconds 900",
 		"Working: open slack":                "Working: open slack",
 	} {
-		opts, _, secs, err := subtitleOptions(captionArgs(in, 3)[2:])
+		opts, _, secs, err := subtitleOptions(captionArgs(indicatorIcon, "mic", in, 3)[2:])
 		if err != nil {
 			t.Fatalf("%q: %v", in, err)
 		}

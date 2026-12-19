@@ -321,6 +321,9 @@ loop:
 				speechEnd, quiet, still = len(open), 0, 0
 				loud = append(loud, true)
 				if speech >= minSpeechFrames {
+					if !heard && o.onSpeech != nil {
+						o.onSpeech()
+					}
 					heard = true
 				}
 			} else {
@@ -338,7 +341,7 @@ loop:
 			break loop
 		case o.Until == "duration" && total >= forBytes:
 			break loop
-		case o.Until == "silence" && heard && time.Duration(still*frameMS)*time.Millisecond >= silenceToStop:
+		case o.Until == "silence" && heard && time.Duration(still*frameMS)*time.Millisecond >= o.silenceFor():
 			break loop
 		}
 		switch {

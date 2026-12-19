@@ -206,7 +206,7 @@ func runOSSession(ctx context.Context, o listenOpts, s osSession, emit func(list
 			return last, nil
 		case o.Max > 0 && time.Since(start) >= o.Max,
 			o.Until == "duration" && time.Since(start) >= o.For,
-			o.Until == "silence" && last != "" && time.Since(lastChange) >= silenceToStop:
+			o.Until == "silence" && last != "" && time.Since(lastChange) >= o.silenceFor():
 			ended = true
 		}
 	}

@@ -85,6 +85,9 @@ type DrawOptions struct {
 	// Subtitle uses the "subtitle" config defaults and sizes the font
 	// from the container height (film-subtitle look).
 	Subtitle bool
+	// Icon, for a text drawing, is a small drawn mark left of the words:
+	// mic | working | done | problem. Drawn, not a glyph: no font needed.
+	Icon string
 
 	Color       *Color // default red
 	TextColor   *Color // default: readable contrast of Color

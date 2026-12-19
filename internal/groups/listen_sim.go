@@ -47,6 +47,7 @@ type simMic struct {
 	Phrases []string // spoken in turn, one per recording
 	PCM     []byte   // or a file, played as it is
 	Speed   float64  // 1 = real time
+	Endless bool     // quiet goes on after the sound, as a real microphone's does
 	n       atomic.Int32
 }
 
@@ -77,6 +78,9 @@ func parseSimMic(v string, speed float64) (*simMic, error) {
 				return nil, fmt.Errorf("a simulated phrase can be at most %d bytes", simMaxPhrase)
 			}
 			if simWords(p) == "" {
+				if !strings.Contains(v, "|") { // only pauses: nobody speaks
+					m.Phrases = append(m.Phrases, p)
+				}
 				continue
 			}
 			m.Phrases = append(m.Phrases, p)
@@ -115,7 +119,7 @@ func (m *simMic) next() []byte {
 
 // reader plays one recording at the speed a microphone would give it.
 func (m *simMic) reader(ctx context.Context) io.Reader {
-	return &pacedReader{ctx: ctx, pcm: m.next(), speed: m.Speed, start: time.Now()}
+	return &pacedReader{ctx: ctx, pcm: m.next(), speed: m.Speed, start: time.Now(), endless: m.Endless}
 }
 
 type pacedReader struct {
@@ -124,13 +128,21 @@ type pacedReader struct {
 	pos   int
 	speed float64
 	start time.Time
+
+	endless bool // after the sound: quiet, until ctx ends
 }
 
 func (r *pacedReader) Read(p []byte) (int, error) {
-	if r.pos >= len(r.pcm) {
+	var n int
+	switch {
+	case r.pos < len(r.pcm):
+		n = copy(p, r.pcm[r.pos:])
+	case !r.endless || r.ctx.Err() != nil:
 		return 0, io.EOF
+	default:
+		n = min(len(p), listenRate*2*frameMS/1000)
+		clear(p[:n])
 	}
-	n := copy(p, r.pcm[r.pos:])
 	r.pos += n
 	due := time.Duration(float64(r.pos) / (listenRate * 2) / r.speed * float64(time.Second))
 	if wait := due - time.Since(r.start); wait > 0 {
@@ -142,6 +154,9 @@ func (r *pacedReader) Read(p []byte) (int, error) {
 	}
 	return n, nil
 }
+
+// simTapFor is how long the scripted `tap` keeps the shortcut down.
+const simTapFor = 120 * time.Millisecond
 
 // simPause is the token that is a pause, not a word: "open slack ... and reply".
 const simPauseFor = 700 * time.Millisecond
@@ -387,7 +402,12 @@ func parseHoldScript(v string, speed float64) (*holdScript, error) {
 		if len(f) == 0 {
 			continue
 		}
-		bad := fmt.Errorf("AOS_HOLD_SIM: %q is not `hold <duration>` or `wait <duration>` (example: \"wait 300ms, hold 2s\")", strings.TrimSpace(part))
+		bad := fmt.Errorf("AOS_HOLD_SIM: %q is not `hold <duration>`, `wait <duration>` or `tap` (example: \"wait 300ms, hold 2s\", or \"wait 300ms, tap, wait 6s\" with --tap)", strings.TrimSpace(part))
+		if len(f) == 1 && f[0] == "tap" { // a quick press and release
+			s.steps = append(s.steps, holdStep{hold: true, d: simTapFor})
+			s.total += simTapFor
+			continue
+		}
 		if len(f) != 2 || f[0] != "hold" && f[0] != "wait" {
 			return nil, bad
 		}
@@ -435,11 +455,14 @@ func init() {
 		r.Add(&cli.Command{
 			Group: "listen", Name: "simulate",
 			Summary: "Try the talk shortcut with no microphone, speech server or keys: simulated speech, heard, shown and acted on",
-			Args:    "<words...> [--type] [--no-caption] [--json] [-- <command...>]",
+			Args:    "<words...> [--tap] [--timeout=<duration>] [--silence=<duration>] [--type] [--indicator=icon|text|off] [--json] [-- <command...>]",
 			Examples: []string{
 				"aos listen simulate \"what time is it\"                   # the whole flow in one line: Listening, the words, done",
 				"aos listen simulate \"what time is it\" -- echo            # ...and hands the words to a program, as --hold does",
 				"aos listen simulate \"hello from aos\" --type              # ...or types them where the cursor is",
+				"aos listen simulate \"open slack and reply to priya\" --tap -- echo   # tap to talk: one press, it stops when the words stop",
+				"aos listen simulate \"...\" --tap --timeout=4s           # nobody speaks: the countdown runs out, `Heard nothing`",
+				"AOS_HOLD_SIM=\"wait 300ms, tap, wait 6s\" aos listen --tap=ctrl+alt --mic=\"sim:open slack\" -- echo   # a scripted tap",
 				"# The pieces, for tests and other programs (all work with no microphone, on every OS):",
 				"aos listen --mic=\"sim:open slack\" --until=silence        # a simulated microphone that says the words; --mic=sim:memo.wav plays a file",
 				"AOS_LISTEN_SIM=\"open slack\" aos listen --until=silence   # the same, switched on from outside",
@@ -470,13 +493,14 @@ func runListenSimulate(c *cli.Ctx, args []string) error {
 	if own, cmd, ok := splitDashDash(args); ok {
 		args, command = own, cmd
 	}
-	set, err := parseArgs(args)
+	set, err := parseArgs(args, "timeout", "silence", "indicator")
 	if err != nil {
 		return err
 	}
-	if err := set.Reject("type", "no-caption", "json"); err != nil {
+	if err := set.Reject("type", "no-caption", "json", "tap", "timeout", "silence", "indicator"); err != nil {
 		return err
 	}
+	tap := set.Has("tap")
 	words := strings.Join(strings.Fields(strings.Join(set.Rest, " ")), " ")
 	if words == "" {
 		return errors.New("say what to simulate: aos listen simulate \"what time is it\"")
@@ -487,10 +511,21 @@ func runListenSimulate(c *cli.Ctx, args []string) error {
 	if set.Has("type") && len(command) > 0 {
 		return errors.New("choose one: --type, or a command after `--`")
 	}
+	if tap && simWords(words) != "" {
+		words = "... ... " + words // a moment before the first word, as a person takes: the countdown shows
+	}
 	largs := []string{"--hold=ctrl+alt", "--mic=sim:" + words, "--partial=500ms"}
+	if tap {
+		largs[0] = "--tap=ctrl+alt"
+	}
 	for _, f := range []string{"type", "no-caption", "json"} {
 		if set.Has(f) {
 			largs = append(largs, "--"+f)
+		}
+	}
+	for _, f := range []string{"timeout", "silence", "indicator"} {
+		if v := set.String(f, ""); v != "" {
+			largs = append(largs, "--"+f+"="+v)
 		}
 	}
 	o, err := parseListen(c, largs)
@@ -500,11 +535,26 @@ func runListenSimulate(c *cli.Ctx, args []string) error {
 	o.Command = command
 	o.BaseURL, o.SimLocal = listenDefaultURL, true // never a real server, whatever the environment says
 	hold := holdDebounce + simSpeechDuration(words) + 400*time.Millisecond
-	if o.HoldSim, err = parseHoldScript(fmt.Sprintf("wait 300ms, hold %s", hold.Round(10*time.Millisecond)), o.Sim.Speed); err != nil {
+	script := fmt.Sprintf("wait 300ms, hold %s", hold.Round(10*time.Millisecond))
+	if tap { // one press; the script lasts until the listening has ended by itself
+		wait := simSpeechDuration(words) + o.Silence + 500*time.Millisecond
+		if simWords(words) == "" {
+			wait = o.Timeout + 500*time.Millisecond
+		}
+		script = fmt.Sprintf("wait 300ms, tap, wait %s", wait.Round(10*time.Millisecond))
+	}
+	if o.HoldSim, err = parseHoldScript(script, o.Sim.Speed); err != nil {
 		return err
 	}
 	o.Echo = true
-	fmt.Fprintf(c.Stderr, "aos listen: SIMULATION. No microphone, no speech server, no keys: aos says %q itself, as if you held the shortcut and spoke.\n", simWords(words))
+	if simWords(words) == "" {
+		o.ExpectNothing = true
+		fmt.Fprintln(c.Stderr, "aos listen: SIMULATION. No microphone, no speech server, no keys: aos presses the shortcut itself and nobody speaks.")
+	} else if tap {
+		fmt.Fprintf(c.Stderr, "aos listen: SIMULATION. No microphone, no speech server, no keys: aos says %q itself, as if you pressed the shortcut once and spoke.\n", simWords(words))
+	} else {
+		fmt.Fprintf(c.Stderr, "aos listen: SIMULATION. No microphone, no speech server, no keys: aos says %q itself, as if you held the shortcut and spoke.\n", simWords(words))
+	}
 	return runListenHold(c, o)
 }
 

@@ -1270,7 +1270,7 @@ Hear the microphone and print what was said
 Listen to the microphone and print the words (speech to text)
 
 ```bash
-aos listen [--engine=os|whisper|http] [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--no-stream] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> [--type] [--no-caption] [-- <command...>]
+aos listen [--engine=os|whisper|http] [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--no-stream] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> | --tap=<keys> [--silence=<duration>] [--timeout=<duration>] [--type] [--indicator=icon|text|off] [-- <command...>]
 aos listen --until=silence                 # speak; it stops when you stop
 aos listen                                 # until Ctrl+C (push to talk: the caller ends it)
 aos listen --until=stdin --json            # ends when stdin closes; one JSON event per line
@@ -1281,8 +1281,13 @@ aos listen --until=10s --partial=1500ms    # words so far every 1.5 s (the first
 aos listen --file=memo.wav                 # transcribe a recording instead of the microphone
 aos listen --hold=ctrl+alt --type          # a talk shortcut: hold Ctrl+Alt, speak, let go; the words are typed where the cursor is
 aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its last argument; its answer shows on screen
-# --hold keeps running until Ctrl+C. A caption shows Listening, your words, Working and the result (--no-caption: off).
-# Hold the same keys again to stop the program. Keys: ctrl alt/option shift cmd/win fn, plus at most one of a-z 0-9 space f1-f12.
+aos listen --tap=ctrl+alt -- spot ask      # tap to talk: press Ctrl+Alt once and speak; it stops when you stop
+# --tap ends after a pause of --silence (1.5s) once you have spoken, or when nothing is said for --timeout (8s): it shows
+# `Heard nothing` and waits for the next press. Press the keys again while it listens to end at once with the words so far.
+# --hold and --tap keep running until Ctrl+C. An indicator at the bottom of the screen shows a microphone and Listening
+# (with --tap: the seconds left to start speaking), your words as you say them, Working and the result.
+# --indicator=text: the words without the drawn icon; --indicator=off (or --no-caption): nothing on screen.
+# Press the same keys again to stop the program. Keys: ctrl alt/option shift cmd/win fn, plus at most one of a-z 0-9 space f1-f12.
 # The keys are not taken from other apps: modifier keys alone (ctrl+alt, ctrl+win, ctrl+option) are the safe choice.
 aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY
 # no --engine: the speech recognition built into the computer, else Whisper run by aos (`aos listen whisper install`), else a speech server; see `aos listen engines`
@@ -1311,10 +1316,13 @@ aos listen --engine=http --base-url=http://127.0.0.1:8178/v1   # a speech server
 Try the talk shortcut with no microphone, speech server or keys: simulated speech, heard, shown and acted on
 
 ```bash
-aos listen simulate <words...> [--type] [--no-caption] [--json] [-- <command...>]
+aos listen simulate <words...> [--tap] [--timeout=<duration>] [--silence=<duration>] [--type] [--indicator=icon|text|off] [--json] [-- <command...>]
 aos listen simulate "what time is it"                   # the whole flow in one line: Listening, the words, done
 aos listen simulate "what time is it" -- echo            # ...and hands the words to a program, as --hold does
 aos listen simulate "hello from aos" --type              # ...or types them where the cursor is
+aos listen simulate "open slack and reply to priya" --tap -- echo   # tap to talk: one press, it stops when the words stop
+aos listen simulate "..." --tap --timeout=4s           # nobody speaks: the countdown runs out, `Heard nothing`
+AOS_HOLD_SIM="wait 300ms, tap, wait 6s" aos listen --tap=ctrl+alt --mic="sim:open slack" -- echo   # a scripted tap
 # The pieces, for tests and other programs (all work with no microphone, on every OS):
 aos listen --mic="sim:open slack" --until=silence        # a simulated microphone that says the words; --mic=sim:memo.wav plays a file
 AOS_LISTEN_SIM="open slack" aos listen --until=silence   # the same, switched on from outside
@@ -2178,12 +2186,13 @@ Show a film-style caption over everything (or over one app's window) for a few s
 *display*
 
 ```bash
-aos subtitle show <text...> [--seconds=<n>] [--app=<name> | --title=<s> | --monitor=<n> | --rect=<x,y,w,h>] [--position=bottom-center|top-center|center|left|right|top-left|top-right|bottom-left|bottom-right] [--margin=<px|N%>] [--offset=<dx,dy>] [--size=S|M|L|XL|<px>] [--color=<text colour>] [--bg=auto|none|<colour>] [--font=<name>] [--weight=regular|bold] [--align=left|center|right] [--max-width=<px|N%>] [--say] [--detach] [--wait] [--preview=<out.png>] [--json]
+aos subtitle show <text...> [--seconds=<n>] [--app=<name> | --title=<s> | --monitor=<n> | --rect=<x,y,w,h>] [--position=bottom-center|top-center|center|left|right|top-left|top-right|bottom-left|bottom-right] [--margin=<px|N%>] [--offset=<dx,dy>] [--size=S|M|L|XL|<px>] [--color=<text colour>] [--bg=auto|none|<colour>] [--font=<name>] [--weight=regular|bold] [--align=left|center|right] [--max-width=<px|N%>] [--icon=mic|working|done|problem] [--say] [--detach] [--wait] [--preview=<out.png>] [--json]
 aos subtitle show "installing dependencies"
 aos subtitle show "Now I'm opening Safari" --app=Safari --position=bottom
 aos subtitle show "running the migration" --seconds=30 --position=top
 aos subtitle show "step 1 of 3" --seconds=4 --wait
 aos subtitle show "Saving the report" --say   # show it and say it
+aos subtitle show "Listening · 6s" --icon=mic   # a drawn mark left of the words: mic, working, done, problem
 aos subtitle stop
 # white on a translucent dark pill, bottom-center, 8% up; a new caption replaces the last
 ```

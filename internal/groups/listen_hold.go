@@ -26,6 +26,10 @@ import (
 // program. A caption says what is happening the whole time, so nobody has to
 // wonder whether it heard them.
 //
+// `aos listen --tap=<keys>` is the same without holding: press the shortcut
+// once, speak, and it stops by itself when you stop (or when nothing is said
+// for --timeout). The indicator counts the seconds it will still wait.
+//
 // The keys are watched by asking the OS whether they are down, a few times a
 // second. That needs no hook and no permission, works the same on macOS and
 // Windows, and leaves the keys to every other app.
@@ -111,7 +115,20 @@ type holdDeps struct {
 	// A scripted run is a check: it fails if listening or the work failed.
 	done func() bool
 	// stage, when set, is told each step: listening, working, result, error, stopped, end.
-	stage    func(event, text string)
+	stage func(event, text string)
+	// indicate, when set, replaces caption: the same line with a drawn mark
+	// (mic | working | done | problem) left of it.
+	indicate func(icon, text string, secs float64)
+
+	// tap: one press starts listening and record ends by itself (a pause
+	// after speech). Nothing said within timeout ends it too.
+	tap     bool
+	timeout time.Duration // how long to wait for the first word (wall clock)
+	second  time.Duration // how long one counted second lasts (shorter in a sped-up simulation)
+	// left, when set, is told the seconds left to start speaking: "listening"
+	// once, then a "countdown" for each second that passes.
+	left func(event string, secs int)
+
 	tick     time.Duration // how often the keys are read
 	debounce time.Duration // how long the keys must be down before recording starts
 }
@@ -122,8 +139,36 @@ const (
 	captionMax   = 220                    // characters of a result shown on screen
 )
 
-// holdLoop runs until ctx ends: wait for the keys, record while they are held, act.
+// listeningLine is the indicator while nothing has been said yet.
+func listeningLine(left int) string {
+	if left <= 0 {
+		return "Listening…"
+	}
+	return fmt.Sprintf("Listening · %ds", left)
+}
+
+// secondsLeft is what the countdown shows: whole seconds, rounded up, so it
+// reads 8 at the start of an 8 second wait and 1 during the last second.
+func secondsLeft(left, second time.Duration) int {
+	if left <= 0 || second <= 0 {
+		return 0
+	}
+	return int((left + second - 1) / second)
+}
+
+// holdLoop runs until ctx ends: wait for the keys, record while they are held
+// (or, in tap mode, until the person stops speaking), act.
 func holdLoop(ctx context.Context, want holdKeys, d holdDeps) error {
+	if d.second <= 0 {
+		d.second = time.Second
+	}
+	show := func(icon, text string, secs float64) {
+		if d.indicate != nil {
+			d.indicate(icon, text, secs)
+			return
+		}
+		d.caption(text, secs)
+	}
 	held := func() (down, extra bool, err error) {
 		mods, key, err := d.state()
 		if err != nil {
@@ -165,53 +210,123 @@ func holdLoop(ctx context.Context, want holdKeys, d holdDeps) error {
 		}
 	}
 	var since time.Time
+	var pressed, spoiled bool // tap mode: the shortcut is down; another modifier joined it
 	for sleep() {
 		down, extra, err := held()
 		if err != nil {
 			return err
 		}
-		if !down && d.done != nil && d.done() {
-			break
-		}
-		if !down || extra { // not held, or a bigger shortcut that only contains ours
+		if d.tap {
+			// A tap is the shortcut going down and coming up again by itself.
+			tapped := !down && pressed && !spoiled
+			if down {
+				pressed, spoiled = true, spoiled || extra
+				continue
+			}
+			pressed, spoiled = false, false
+			if !tapped {
+				if d.done != nil && d.done() {
+					break
+				}
+				continue
+			}
+		} else {
+			if !down && d.done != nil && d.done() {
+				break
+			}
+			if !down || extra { // not held, or a bigger shortcut that only contains ours
+				since = time.Time{}
+				continue
+			}
+			if since.IsZero() {
+				since = time.Now()
+			}
+			if time.Since(since) < d.debounce {
+				continue
+			}
 			since = time.Time{}
-			continue
 		}
-		if since.IsZero() {
-			since = time.Now()
-		}
-		if time.Since(since) < d.debounce {
-			continue
-		}
-		since = time.Time{}
 
-		// ---- listening: until the keys come up ----
-		stage("listening", "")
-		d.caption("Listening…", 180)
+		// ---- listening: until the keys come up; in tap mode until the
+		// person stops speaking, says nothing for too long, or taps again ----
 		rctx, release := context.WithCancel(ctx)
 		var dropped bool
+		var capMu sync.Mutex // one line on screen at a time, in order
+		spoke := false       // the first sound of speech arrived
 		watched := make(chan struct{})
-		go func() {
-			defer close(watched)
-			for {
-				down, extra, err := held()
-				if extra { // another key joined: this was not for us, send nothing
-					dropped = true
-				}
-				if err != nil || !down || extra {
-					release()
-					return
-				}
-				select {
-				case <-rctx.Done():
-					return
-				case <-time.After(d.tick):
-				}
+		if d.tap {
+			began := time.Now()
+			shown := secondsLeft(d.timeout, d.second)
+			if d.left != nil {
+				d.left("listening", shown)
+			} else {
+				stage("listening", "")
 			}
-		}()
+			show("mic", listeningLine(shown), 180)
+			go func() {
+				defer close(watched)
+				for {
+					select {
+					case <-rctx.Done():
+						return
+					case <-time.After(d.tick):
+					}
+					if down, _, err := held(); err != nil || down { // a second tap: use what was heard
+						release()
+						return
+					}
+					capMu.Lock()
+					waiting := !spoke
+					left := d.timeout - time.Since(began)
+					if n := secondsLeft(left, d.second); waiting && left > 0 && n < shown {
+						shown = n
+						show("mic", listeningLine(n), 180)
+						if d.left != nil {
+							d.left("countdown", n)
+						}
+					}
+					capMu.Unlock()
+					if waiting && d.timeout > 0 && left <= 0 { // nothing was said
+						release()
+						return
+					}
+				}
+			}()
+		} else {
+			stage("listening", "")
+			show("mic", "Listening…", 180)
+			go func() {
+				defer close(watched)
+				for {
+					down, extra, err := held()
+					if extra { // another key joined: this was not for us, send nothing
+						dropped = true
+					}
+					if err != nil || !down || extra {
+						release()
+						return
+					}
+					select {
+					case <-rctx.Done():
+						return
+					case <-time.After(d.tick):
+					}
+				}
+			}()
+		}
+		// partial("") says speech has started; then come the words so far.
 		text, rerr := d.record(rctx, func(p string) {
-			if p = strings.TrimSpace(p); p != "" && rctx.Err() == nil {
-				d.caption(p, 180)
+			capMu.Lock()
+			defer capMu.Unlock()
+			first := !spoke
+			spoke = true
+			if rctx.Err() != nil {
+				return
+			}
+			if p = strings.TrimSpace(p); p != "" {
+				show("mic", p, 180)
+			} else if first && d.tap {
+				show("mic", "Listening…", 180) // the countdown is over: it hears you
 			}
 		})
 		release()
@@ -224,22 +339,26 @@ func holdLoop(ctx context.Context, want holdKeys, d holdDeps) error {
 		case dropped:
 			d.caption("", 0)
 		case rerr != nil:
-			d.caption("Could not listen: "+captionLine(errText(rerr), captionMax), 6)
+			show("problem", "Could not listen: "+captionLine(errText(rerr), captionMax), 6)
 			fmt.Fprintln(os.Stderr, "aos listen:", errText(rerr))
 			fail("could not listen: " + errText(rerr))
 		case text == "":
-			d.caption("Heard nothing", 2)
-			stage("result", "")
+			show("problem", "Heard nothing", 2)
+			if d.tap {
+				stage("timeout", "")
+			} else {
+				stage("result", "")
+			}
 		default:
 			d.heard(text)
 			if d.act == nil {
-				d.caption(captionLine(text, captionMax), 3)
+				show("done", captionLine(text, captionMax), 3)
 				stage("result", text)
 				break
 			}
-			// ---- working: hold the keys again to stop it ----
+			// ---- working: press the keys again to stop it ----
 			stage("working", text)
-			d.caption("Working: "+captionLine(text, captionMax), 900)
+			show("working", "Working: "+captionLine(text, captionMax), 900)
 			actx, stopWork := context.WithCancel(ctx)
 			var stopped bool
 			worked := make(chan struct{})
@@ -269,16 +388,16 @@ func holdLoop(ctx context.Context, want holdKeys, d holdDeps) error {
 				d.caption("", 0)
 				return nil
 			case stopped:
-				d.caption("Stopped", 2)
+				show("problem", "Stopped", 2)
 				stage("stopped", "")
 			case aerr != nil:
-				d.caption("Did not work: "+captionLine(errText(aerr), captionMax), 7)
+				show("problem", "Did not work: "+captionLine(errText(aerr), captionMax), 7)
 				fail("did not work: " + errText(aerr))
 			case out == "":
-				d.caption("Done", 2)
+				show("done", "Done", 2)
 				stage("result", "")
 			default:
-				d.caption(captionLine(out, captionMax), readingSeconds(out))
+				show("done", captionLine(out, captionMax), readingSeconds(out))
 				stage("result", out)
 			}
 		}
@@ -322,6 +441,7 @@ func readingSeconds(s string) float64 {
 func runListenHold(c *cli.Ctx, o listenOpts) error {
 	state := func() (uint8, bool, error) { return holdState(o.Hold.Key) }
 	tick, debounce := holdTick, holdDebounce
+	second := time.Second
 	var done func() bool
 	if s := o.HoldSim; s != nil { // a scripted keyboard, the same on every OS
 		s.start = time.Now()
@@ -329,6 +449,7 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 		done = s.done
 		tick = max(time.Duration(float64(tick)/s.speed), time.Millisecond)
 		debounce = time.Duration(float64(debounce) / s.speed)
+		second = time.Duration(float64(second) / s.speed)
 	} else if _, _, err := state(); err != nil {
 		return &cli.ExitError{Code: 2, Message: err.Error()}
 	}
@@ -343,7 +464,10 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 	say := sayWith(o)
 	d := holdDeps{
 		tick: tick, debounce: debounce, state: state, done: done,
+		tap: o.Tap, second: second, timeout: time.Duration(float64(o.Timeout) * float64(second) / float64(time.Second)),
 		record: func(ctx context.Context, partial func(string)) (string, error) {
+			o := o
+			o.onSpeech = func() { partial("") }
 			return recordMic(ctx, c, o, say, func(e listenEvent) {
 				if e.Event != "partial" {
 					return
@@ -377,6 +501,11 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 			defer mu.Unlock()
 			_ = json.NewEncoder(c.Stdout).Encode(listenEvent{Event: event, Text: strings.TrimSpace(text)})
 		}
+		d.left = func(event string, secs int) {
+			mu.Lock()
+			defer mu.Unlock()
+			_ = json.NewEncoder(c.Stdout).Encode(listenEvent{Event: event, TimeoutS: secs})
+		}
 	}
 	// With --json stdout is the events only; a program's output is in "result".
 	runCtx := c
@@ -386,22 +515,20 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 		runCtx = &quiet
 	}
 	// A caption that cannot be shown (no display) never fails the run.
-	show := func(text string, secs float64) {
-		if !o.Caption || c.Registry == nil {
+	d.indicate = func(icon, text string, secs float64) {
+		if o.Echo && text != "" {
+			fmt.Fprintln(c.Stderr, "  [caption] "+text)
+		}
+		if o.Indicator == indicatorOff || c.Registry == nil {
 			return
 		}
 		if text == "" {
 			cli.Invoke(c, []string{"subtitle", "stop"}, "")
 			return
 		}
-		cli.Invoke(c, captionArgs(text, secs), "")
+		cli.Invoke(c, captionArgs(o.Indicator, icon, text, secs), "")
 	}
-	d.caption = func(text string, secs float64) {
-		if o.Echo && text != "" {
-			fmt.Fprintln(c.Stderr, "  [caption] "+text)
-		}
-		show(text, secs)
-	}
+	d.caption = func(text string, secs float64) { d.indicate("", text, secs) }
 	switch {
 	case o.Type:
 		d.act = func(ctx context.Context, text string) (string, error) {
@@ -431,14 +558,16 @@ func runListenHold(c *cli.Ctx, o listenOpts) error {
 	if o.Echo {
 		// `listen simulate` has already said what it is.
 	} else if o.HoldSim != nil {
-		fmt.Fprintf(c.Stderr, "aos listen: SIMULATED keys (%s) hold %s; it %s, and ends with the script.\n", o.HoldSim.Text, o.Hold.Text, what)
+		fmt.Fprintf(c.Stderr, "aos listen: SIMULATED keys (%s) press %s; it %s, and ends with the script.\n", o.HoldSim.Text, o.Hold.Text, what)
+	} else if o.Tap {
+		fmt.Fprintf(c.Stderr, "aos listen: press %s once and speak; it stops when you stop, and %s. Press again to end early. Ctrl+C to quit.\n", o.Hold.Text, what)
 	} else {
 		fmt.Fprintf(c.Stderr, "aos listen: hold %s and speak; it %s. Ctrl+C to quit.\n", o.Hold.Text, what)
 	}
 	if err := holdLoop(ctx, o.Hold, d); err != nil {
 		return err
 	}
-	if o.Echo && !heardAny && ctx.Err() == nil {
+	if o.Echo && !heardAny && !o.ExpectNothing && ctx.Err() == nil {
 		return &cli.ExitError{Code: 1, Message: "listen simulate: nothing was heard"}
 	}
 	return nil
@@ -468,9 +597,23 @@ func typeNeeds(goos string, env func(string) string, has func(string) bool) erro
 
 // captionArgs is the `subtitle show` call for one caption. The words are the
 // person's or a program's: leading dashes go, so they are never read as a flag.
-func captionArgs(text string, secs float64) []string {
-	return []string{"subtitle", "show", fmt.Sprintf("--seconds=%g", secs), strings.TrimLeft(text, "- ")}
+//
+// indicator icon adds the drawn mark for this step (mic, working, done,
+// problem); text shows the words alone.
+func captionArgs(indicator, icon, text string, secs float64) []string {
+	args := []string{"subtitle", "show", fmt.Sprintf("--seconds=%g", secs)}
+	if indicator == indicatorIcon && icon != "" {
+		args = append(args, "--icon="+icon)
+	}
+	return append(args, strings.TrimLeft(text, "- "))
 }
+
+// The indicator: what shows on screen while the shortcut works.
+const (
+	indicatorIcon = "icon" // a drawn mark and the words (the default)
+	indicatorText = "text" // the words alone
+	indicatorOff  = "off"  // nothing on screen
+)
 
 // runHeard runs the program with the heard text as its last argument (never
 // through a shell: the words are data) and returns its output for the caption.
