@@ -2,6 +2,11 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## v0.24.0 - 2026-12-20
+
+- `aos browser-ext`: run JavaScript in the pages of the browser you already use (Chrome, Edge, Brave, Vivaldi, Chromium 135+), through an extension that ships inside aos. `install` guides you through loading it once per profile (Developer mode, Load unpacked, Allow user scripts); aos changes no browser setting itself. `tabs`, `open`, `exec` (inline, `--file`, stdin, `--recipe`, `--input`), `listen` / `unlisten` for events from a page, `status`, `profiles`, `recipes`, `uninstall`. Several browsers and profiles at once.
+- The local server behind it needs no care: the first command starts it, it answers only to aos and the extension (127.0.0.1, a token both sides prove), and it stops after 300 s without a request or a listener (`browser-ext-idle`). `aos tab` is unchanged. See docs/adr/0009-browser-bridge.md.
+
 ## v0.23.0 - 2026-12-20
 
 - Windows: `process kill --port` (and stopping a program by its port) now stops a console program too. Windows refuses a plain stop for those, so aos asks once more with force. WSL paths (`/mnt/c/...`, `/home/...`) handed to aos.exe stay as they are instead of turning into `D:\...` paths. The test suite now passes on macOS, Windows and Linux in the new CI check.

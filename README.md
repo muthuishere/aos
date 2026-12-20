@@ -272,7 +272,7 @@ macOS, where `headless start` and `stop` are Linux-only and `notify hold` and
 
 | | |
 |---|---|
-| **Desktop** | `window` (list · focus · move to zone/split/coords · resize · wait · text · save a layout · arrange it back), `tab` (list · focus · open · send · close · read · type · click browser and terminal tabs), `display` (list · brightness · modes · mirror · `of` a window), `mouse`, `key`, `permission`, `app`, `focus` (Do Not Disturb), `menu`, `shortcuts` |
+| **Desktop** | `window` (list · focus · move to zone/split/coords · resize · wait · text · save a layout · arrange it back), `tab` (list · focus · open · send · close · read · type · click browser and terminal tabs), `browser-ext` (run scripts in your own browser's pages · listen for page events), `display` (list · brightness · modes · mirror · `of` a window), `mouse`, `key`, `permission`, `app`, `focus` (Do Not Disturb), `menu`, `shortcuts` |
 | **Point** | `find` locates a button, menu or text by its label · `draw` puts a click-through arrow, ring or box with a sign on screen · `draw cover` blacks out a window, part of it or a token, and follows the window · `color` reads a pixel |
 | **Machine** | `system` (lock · sleep · info · load · memory · thermal · uptime · restart · shutdown · logout), `process`, `power`, `battery`, `network` (status · wifi · captive-portal · wifi-qr · speed · ports · vpn · public-ip), `audio`, `bluetooth`, `media`, `appearance`, `disk` (list · usage · top · eject), `trash`, `font`, `pkg`, `debug` |
 | **Content** | `capture` (screenshot · video · text · qr), `clipboard`, `file`, `exec`, `open`, `launch` (`--or-focus`), `webapp`, `subtitle`, `say`, `notify`, `batch`, `code` |
@@ -297,6 +297,27 @@ aos tab focus --url=github.com/pulls       # raise the window, select the tab
 aos tab open --app=Ghostty --cwd=~/api --command="npm run dev"
 aos tab close --title="Example" --exact    # refuses (exit 4) if several match
 ```
+
+## Scripts in your own browser
+
+`aos tab` sees what accessibility shows. When an agent needs more, `aos browser-ext`
+runs JavaScript in the pages of the browser you already use, through a small
+extension that ships inside aos. You load it once per profile; aos opens a page
+with the steps and changes no browser setting itself:
+
+```sh
+aos browser-ext install --browser=chrome --profile=Work
+aos browser-ext exec 'document.title' --tab=example.com
+aos browser-ext exec --file=scrape.js --input='{"page": 2}' --json
+aos browser-ext exec --recipe=tables --tab=example.com
+aos browser-ext listen --recipe=clicks --count=1
+```
+
+Scripts run in the page itself, with your sessions, so load it only in a profile
+where that is what you want, or give agents their own with `--data-dir`. The
+local server behind it starts with the first command, talks only to the
+extension and to `aos`, and stops after 300 idle seconds. Chrome, Edge, Brave,
+Vivaldi and Chromium, 135 or newer.
 
 ## From WSL and over SSH
 

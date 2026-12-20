@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "aos browser extension",
+  "description": "Lets the aos command line on this computer list tabs, open pages and run scripts in this browser profile. It talks only to aos on 127.0.0.1.",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyBoHaTseZt0tygH4b1DGiJhH65zCBck97KWCheFwxb/UFFxvV37Y79Tbb6o3Mv6fzbYdC1FEOHqtBM8h7SYKOE9ct+pMnfUzlzDS9MfYESloYZqWWd1j/iJb7TJ/tFZk+fcH/1NDmnmnREZpBRQmITe3wPUaU+URwxByqv4IsRQiAdEy9c13IV/TOs8m4eG2JxiESBIvirF0RJVFENjt4TwMN66zMWvTbPjv3zzzgDu6zWXOGe6hQHgHc7e6F/9Dz+2iM1+qiCoRxVGiQ7ZO/3RadB0VXSnRUm6NGzjBY+j8Bws0fk0kUL7FVAvpDqagFJ4B4+xUaQ+JfEu5kUE1GQIDAQAB",
+  "minimum_chrome_version": "135",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "tabs",
+    "scripting",
+    "userScripts",
+    "webNavigation",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ]
+}

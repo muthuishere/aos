@@ -1,0 +1,87 @@
+---
+title: Browser extension (browser-ext)
+description: Run JavaScript, reusable recipes, and event listeners inside the real browser you already use, through a bundled MV3 extension.
+---
+
+`aos browser-ext` runs JavaScript in pages of the browser you already use, with the sessions you are already signed in to. It ships an unpacked Manifest V3 extension inside the `aos` binary and talks to it over a small token-protected server on `127.0.0.1` that starts on first use and exits after 300 seconds idle.
+
+Supported browsers: Chrome, Edge, Brave, Vivaldi, and Chromium (135 or newer). `aos tab` is unchanged and stays accessibility-only with nothing to install.
+
+## `aos tab` vs `aos browser-ext`
+
+| | `aos tab` | `aos browser-ext` |
+|---|---|---|
+| Setup | None | One-time manual extension load per profile |
+| Reads | Native OS accessibility tree | Anything JavaScript in the page's `MAIN` world can reach |
+| Actions | Click, type, focus, open, close | Any script, reusable recipes, page events, page `fetch` |
+| Apps | Browsers (incl. Safari) and terminals | Chromium browsers (135+) |
+
+Use [`aos tab`](../tabs/) first for ordinary reading, clicking, and typing. Use `aos browser-ext` when data is not in the visible accessibility tree, when you need structured DOM extraction or the page's own API, or when you want to stream events from a page.
+
+## 1. One-time setup per profile
+
+```console
+$ aos browser-ext profiles
+$ aos browser-ext install --browser=chrome --profile=Work
+$ aos browser-ext status
+```
+
+`aos browser-ext install` unpacks the bundled extension and opens a guided setup page in that browser profile:
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and select the folder printed by `install`.
+3. Open the extension's details page and turn on **Allow user scripts**.
+
+`aos` never modifies browser preferences or flips these toggles itself. To keep an agent isolated from your everyday signed-in sessions, set up a dedicated profile folder instead:
+
+```bash
+aos browser-ext install --browser=chrome --data-dir=~/aos-chrome
+```
+
+Exit code `6` means a person is needed (extension not installed, browser closed, or "Allow user scripts" is off).
+
+## 2. Run scripts in a tab
+
+```bash
+aos browser-ext tabs --json
+id=$(aos browser-ext open https://example.com)
+aos browser-ext exec 'document.title' --tab="$id"
+aos browser-ext exec --file=scrape.js --input='{"page": 2}' --tab="$id" --json
+echo 'return (await fetch("/api/me")).json()' | aos browser-ext exec - --tab=example.com
+```
+
+- A script can be a single expression or the body of an `async` function (`await` and `return` both work; `--input` JSON is passed as `input`).
+- Scripts run via `chrome.userScripts.execute` in the page's `MAIN` world. The page's Content-Security-Policy does not block the script itself, though it still governs what the script does (`eval`, `connect-src`, TrustedHTML).
+- When several browsers or profiles are connected, pick one with `--browser`, `--profile`, or `--instance`.
+
+## 3. Built-in and custom recipes
+
+Run `aos browser-ext recipes` to list ready-to-use scripts before writing your own:
+
+- **`exec` recipes:** `links`, `text`, `tables`, `form-fields`, `fill` (fills inputs without submitting), `wait-for`
+- **`listen` recipes:** `clicks`, `changes`, `console`
+
+```bash
+aos browser-ext exec --recipe=tables --tab="$id"
+aos browser-ext exec --recipe=fill --input='{"#email": "a@example.com"}' --tab="$id"
+aos browser-ext exec --recipe=wait-for --input='{"selector": ".done"}' --timeout=2m --tab="$id"
+```
+
+Add your own recipes as `~/.config/aos/browser-ext/recipes/<name>.js` with `// aos:summary=...`, `// aos:kind=exec` (or `listen`), and optional `// aos:input={...}` header lines.
+
+## 4. Listen for page events
+
+```bash
+aos browser-ext listen --recipe=clicks --tab="$id" --count=1
+aos browser-ext listen --recipe=changes --input='{"selector": "#status"}' --tab="$id" --timeout=10m
+aos browser-ext listen 'addEventListener("hashchange", () => emit(location.href), {signal})' --tab="$id"
+aos browser-ext unlisten --all
+```
+
+Events stream as one JSON object per line (`{"type": "event", "data": ...}`). Pass `{signal}` to listeners (or return a cleanup function) so the page is cleaned up automatically when listening stops. Add `--follow` to re-attach across navigations in the same tab.
+
+## 5. Server lifecycle, WSL, and SSH
+
+- **No always-on service:** the first `aos browser-ext` command starts the loopback server (`127.0.0.1`, mutual token proof) and it stops automatically after 300 s without requests or listeners (override with `browser-ext-idle` in `~/.config/aos/config` or `AOS_BROWSER_EXT_IDLE`).
+- **WSL and SSH:** `browser-ext` follows the screen (`windows-host` in `hostTable`). Under WSL it drives your Windows browsers and translates `--file` paths automatically; over SSH pass scripts inline or on stdin (`exec - < script.js`).
+- **Full command reference:** see [`aos browser-ext`](../reference/browser-ext/).

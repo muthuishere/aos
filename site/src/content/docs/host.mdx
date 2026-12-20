@@ -21,6 +21,7 @@ Every public command, by group. Over SSH, "the Windows host" is the laptop you c
 | [`batch`](../reference/batch/) |  | `aos batch`, `verbs` |
 | [`battery`](../reference/battery/) | `percent`, `present`, `status` |  |
 | [`bluetooth`](../reference/bluetooth/) | `connect`, `disconnect`, `list`, `off`, `on`, `status` |  |
+| [`browser-ext`](../reference/browser-ext/) | `exec`, `install`, `listen`, `open`, `profiles`, `recipes`, `status`, `tabs`, `uninstall`, `unlisten` |  |
 | [`capture`](../reference/capture/) | `qr`, `screenshot`, `text`, `video devices`, `video focus`, `video follow`, `video mark`, `video start`, `video status`, `video stop`, `video unfocus`, `video zoom` |  |
 | [`clipboard`](../reference/clipboard/) | `copy`, `history`, `history clear`, `history get`, `history restore`, `history start`, `history status`, `history stop`, `paste` |  |
 | [`code`](../reference/code/) |  | `aos code` |
@@ -42,6 +43,7 @@ Every public command, by group. Over SSH, "the Windows host" is the laptop you c
 | [`key`](../reference/key/) | `press`, `type` |  |
 | [`klark`](../reference/klark/) |  | `agents`, `feed`, `feeds`, `hub`, `msg`, `open`, `panes`, `prompt`, `read`, `send`, `stats`, `status`, `unfeed`, `version`, `wait` |
 | [`launch`](../reference/launch/) | `aos launch` |  |
+| [`listen`](../reference/listen/) | `aos listen`, `engines`, `simulate`, `whisper` | `sim-server` |
 | [`media`](../reference/media/) | `next`, `now`, `pause`, `play`, `prev`, `toggle` |  |
 | [`menu`](../reference/menu/) | `list`, `run` |  |
 | [`mouse`](../reference/mouse/) | `click`, `move`, `position` |  |
@@ -68,7 +70,7 @@ Every public command, by group. Over SSH, "the Windows host" is the laptop you c
 | [`version`](../reference/version/) |  | `aos version` |
 | [`watch`](../reference/watch/) | `battery`, `camera`, `clipboard`, `device`, `display`, `idle`, `lock`, `mic`, `network`, `tab`, `window` | `file`, `process`, `url` |
 | [`webapp`](../reference/webapp/) | `open` |  |
-| [`window`](../reference/window/) | `arrange`, `desktop`, `focus`, `list`, `move`, `resize`, `save`, `text`, `wait`, `zones` |  |
+| [`window`](../reference/window/) | `arrange`, `desktop`, `elements`, `focus`, `list`, `move`, `resize`, `save`, `text`, `wait`, `zones` |  |
 
 `system logout`, `system restart` and `system shutdown` are never forwarded: taking down the wrong machine is not recoverable.
 {/* host-table:end */}

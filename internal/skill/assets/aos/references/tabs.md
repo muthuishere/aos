@@ -22,6 +22,9 @@ aos tab close --id=chrome:1658109204:1658109210                 # one tab, never
 Text output marks the selected tab of each window with `*` and prints panes
 (terminal splits) indented under their tab.
 
+To run JavaScript in a page, or to be told about events in it, see
+`references/browser-ext.md` (needs an extension the person loads once).
+
 ## Ids
 
 `<app>:<app window id>:<tab id or index>[:<pane id>]`, as `tab list` prints

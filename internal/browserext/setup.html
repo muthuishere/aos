@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>aos browser extension</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; }
+  li { margin: 1rem 0; }
+  li.done { opacity: .55; }
+  li.done::marker { content: "\2713  "; }
+  code { background: #8883; padding: .1em .35em; border-radius: .25em; word-break: break-all; }
+  button { font: inherit; font-size: .85em; }
+  #state { font-weight: 600; }
+</style>
+<h1>Set up aos in this browser</h1>
+<p>For <b id="who"></b>. This is done once. The extension lets the <code>aos</code> command on this computer list
+tabs, open pages and run scripts in the pages of this profile, including sites you are signed in to. It talks only to
+aos on this computer.</p>
+<ol>
+  <li class="load">Open <code>chrome://extensions</code> <button data-copy="chrome://extensions">Copy</button> in a new tab
+    and turn on <b>Developer mode</b> (top right).</li>
+  <li class="load">Choose <b>Load unpacked</b> and pick this folder:<br>
+    <code id="folder"></code> <button id="copy-folder">Copy</button><br>
+    <small id="hint"></small></li>
+  <li class="allow">The extension's own page opens. Turn on <b>Allow user scripts</b>.</li>
+</ol>
+<p id="state">Waiting for the extension...</p>
+<script>
+const data = /*DATA*/null;
+const $ = (s) => document.querySelector(s);
+$("#who").textContent = data.browser + (data.profile ? ", profile " + data.profile : "");
+$("#folder").textContent = data.folder;
+$("#copy-folder").dataset.copy = data.folder;
+$("#hint").textContent = navigator.platform.startsWith("Mac")
+  ? "In the file window press Cmd+Shift+G and paste it: the folder is hidden."
+  : "Paste it into the folder field of the window.";
+for (const b of document.querySelectorAll("button")) {
+  b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = "Copied"; });
+}
+const session = new URLSearchParams(location.search).get("s");
+async function check() {
+  let s;
+  try {
+    const r = await fetch("/setup/status?s=" + session);
+    if (!r.ok) throw 0;
+    s = await r.json();
+  } catch {
+    $("#state").textContent = "aos stopped waiting. Run the install command again.";
+    return;
+  }
+  const ready = s.capabilities.includes("exec");
+  document.querySelectorAll(".load").forEach((li) => li.classList.toggle("done", s.connected));
+  $(".allow").classList.toggle("done", ready);
+  $("#state").textContent = ready ? "Done. You can close this tab."
+    : s.connected ? "Connected. Now turn on Allow user scripts."
+    : "Waiting for the extension...";
+  if (!ready) setTimeout(check, 1000);
+}
+check();
+</script>
+</html>

@@ -1,0 +1,181 @@
+---
+title: aos listen
+description: Hear the microphone and print what was said
+sidebar:
+  label: listen
+  order: 1
+---
+
+<p class="cmd-lead">Hear the microphone and print what was said</p>
+
+5 commands. Run `aos listen --help` for the same list from the binary, or [see every group](../commands/).
+
+### aos listen
+
+<p class="cmd-lead">Listen to the microphone and print the words (speech to text)</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos listen [--engine=os|whisper|http] [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--no-stream] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> | --tap=<keys> [--silence=<duration>] [--timeout=<duration>] [--type] [--indicator=icon|text|off] [-- <command...>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<words or file.wav>` | | Optional positional argument |
+| `<command...>` | | Optional positional argument |
+| `--engine` | `os`, `whisper`, `http` | Optional |
+| `--until` | `signal`, `stdin`, `silence`, `<duration>` | Optional |
+| `--max` | `<duration>` | Optional |
+| `--partial` | `<duration>` | Optional |
+| `--no-stream` |  | Optional |
+| `--mic` | `<name>` | Optional |
+| `--language` | `<code>` | Optional |
+| `--base-url` | `<url>` | Optional |
+| `--model` | `<name>` | Optional |
+| `--key-env` | `<VAR>` | Optional |
+| `--file` | `<audio file>` | Optional |
+| `--json` |  | Optional |
+| `--hold` | `<keys>` | One of these is required |
+| `--tap` | `<keys>` | One of these is required |
+| `--silence` | `<duration>` | Optional |
+| `--timeout` | `<duration>` | Optional |
+| `--type` |  | Optional |
+| `--indicator` | `icon`, `text`, `off` | Optional |
+| `--` |  | Optional |
+
+```sh
+aos listen --until=silence                 # speak; it stops when you stop
+aos listen                                 # until Ctrl+C (push to talk: the caller ends it)
+aos listen --until=stdin --json            # ends when stdin closes; one JSON event per line
+aos listen --until=10s --partial=1500ms    # words so far every 1.5 s (the first after half a second of speech), then the final text
+# With --partial (and with --hold) speech is streamed: it is cut at short pauses, each finished piece is sent once,
+# and only the piece still being spoken is sent again. So the words come fast and the wait at the end is one short request.
+# --partial can be as low as 300ms. --no-stream: the old way, the whole recording is sent again for every partial.
+aos listen --file=memo.wav                 # transcribe a recording instead of the microphone
+aos listen --hold=ctrl+alt --type          # a talk shortcut: hold Ctrl+Alt, speak, let go; the words are typed where the cursor is
+aos listen --hold=ctrl+alt -- spot ask     # ...or handed to a program as its last argument; its answer shows on screen
+aos listen --tap=ctrl+alt -- spot ask      # tap to talk: press Ctrl+Alt once and speak; it stops when you stop
+# --tap ends after a pause of --silence (1.5s) once you have spoken, or when nothing is said for --timeout (8s): it shows
+# `Heard nothing` and waits for the next press. Press the keys again while it listens to end at once with the words so far.
+# --hold and --tap keep running until Ctrl+C. An indicator at the bottom of the screen shows a microphone and Listening
+# (with --tap: the seconds left to start speaking), your words as you say them, Working and the result.
+# --indicator=text: the words without the drawn icon; --indicator=off (or --no-caption): nothing on screen.
+# Press the same keys again to stop the program. Keys: ctrl alt/option shift cmd/win fn, plus at most one of a-z 0-9 space f1-f12.
+# The keys are not taken from other apps: modifier keys alone (ctrl+alt, ctrl+win, ctrl+option) are the safe choice.
+aos listen --base-url=https://api.openai.com/v1 --model=whisper-1 --key-env=OPENAI_API_KEY
+# no --engine: the speech recognition built into the computer, else Whisper run by aos (`aos listen whisper install`), else a speech server; see `aos listen engines`
+# speech server (--engine=http): http://127.0.0.1:8178/v1 unless --base-url / AOS_LISTEN_URL names another; AOS_LISTEN_MODEL / AOS_LISTEN_KEY_ENV go with it
+# the key is read from the environment variable you name, never from a flag
+aos listen --mic="sim:what time is it" --until=silence   # no microphone or server needed: a simulated one says the words (see `aos listen simulate`)
+# --json events: {"event":"partial|final|end","text":"…"}; nothing is sent when nobody spoke
+# streaming adds {"event":"segment","text":"…"} when a piece is finished (the same words are in the next partial and in final)
+```
+
+### aos listen engines
+
+<p class="cmd-lead">Which speech recognition this machine can use, and which one `aos listen` picks</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos listen engines [--json]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--json` |  | Optional |
+
+```sh
+aos listen engines --json     # {"os":{"available":…,"note":"…"},"whisper":{"installed":…},"default":"os|whisper|http"}
+aos listen --engine=os        # the recognition built into the computer (nothing to install)
+aos listen --engine=whisper   # Whisper run by aos on this machine: `aos listen whisper install` first
+aos listen --engine=http --base-url=http://127.0.0.1:8178/v1   # a speech server you run
+# not given: os where available, else whisper when installed, else http. AOS_LISTEN_ENGINE sets it.
+```
+
+### aos listen sim-server
+
+<p class="cmd-lead">Run a stand-in speech server on this machine (OpenAI transcription API) for testing</p>
+
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+
+```sh
+aos listen sim-server [--port=8178] [--text=<what to answer>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--port` | `<8178>` | Optional. default 8178 |
+| `--text` | `<what to answer>` | Optional |
+
+```sh
+aos listen sim-server                      # http://127.0.0.1:8178/v1, the default server of `aos listen`
+aos listen sim-server --port=0             # any free port; the URL is printed on stdout
+aos listen sim-server --text="hello there" # what it answers for sound that is not from the simulated microphone
+# Sound from --mic=sim:<words> is answered with those words (any piece of it: just the words in that piece). Only 127.0.0.1 can reach it. Ctrl+C stops it.
+# AOS_SIM_STT_DELAY=150ms: each answer takes that long, like a real server.
+```
+
+### aos listen simulate
+
+<p class="cmd-lead">Try the talk shortcut with no microphone, speech server or keys: simulated speech, heard, shown and acted on</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos listen simulate <words...> [--tap] [--timeout=<duration>] [--silence=<duration>] [--type] [--indicator=icon|text|off] [--json] [-- <command...>]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<words...>` | | Required positional argument |
+| `<command...>` | | Optional positional argument |
+| `--tap` |  | Optional |
+| `--timeout` | `<duration>` | Optional |
+| `--silence` | `<duration>` | Optional |
+| `--type` |  | Optional |
+| `--indicator` | `icon`, `text`, `off` | Optional |
+| `--json` |  | Optional |
+| `--` |  | Optional |
+
+```sh
+aos listen simulate "what time is it"                   # the whole flow in one line: Listening, the words, done
+aos listen simulate "what time is it" -- echo            # ...and hands the words to a program, as --hold does
+aos listen simulate "hello from aos" --type              # ...or types them where the cursor is
+aos listen simulate "open slack and reply to priya" --tap -- echo   # tap to talk: one press, it stops when the words stop
+aos listen simulate "..." --tap --timeout=4s           # nobody speaks: the countdown runs out, `Heard nothing`
+AOS_HOLD_SIM="wait 300ms, tap, wait 6s" aos listen --tap=ctrl+alt --mic="sim:open slack" -- echo   # a scripted tap
+# The pieces, for tests and other programs (all work with no microphone, on every OS):
+aos listen --mic="sim:open slack" --until=silence        # a simulated microphone that says the words; --mic=sim:memo.wav plays a file
+AOS_LISTEN_SIM="open slack" aos listen --until=silence   # the same, switched on from outside
+AOS_HOLD_SIM="wait 300ms, hold 2s" aos listen --hold=ctrl+alt --mic="sim:first | second" -- echo   # scripted keys; ends with the script
+# sim:a | b says one phrase per recording. AOS_SIM_SPEED=20 runs the simulation 20 times faster.
+# `...` between words is a pause ("open slack ... and reply"). AOS_SIM_STT_DELAY=150ms makes the simulated speech to text answer as slowly as a real server.
+# Words from the simulated microphone need no speech server unless --base-url is given.
+```
+
+### aos listen whisper
+
+<p class="cmd-lead">Speech recognition that aos downloads and runs itself (Whisper, on this machine)</p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos listen whisper status|install|start|stop|remove [--model=tiny.en|base.en|small] [--json]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `--model` | `tiny.en`, `base.en`, `small` | Optional |
+| `--json` |  | Optional |
+
+```sh
+aos listen whisper install                 # downloads Whisper and the base.en model (about 150 MB), once
+aos listen whisper install --model=small   # a larger, more accurate model that also hears other languages (466 MB)
+aos listen whisper status --json           # {"installed":…,"running":…,"model":…,"size_mb":…,"url":…,"models":[…]}
+aos listen --engine=whisper --until=silence # starts it when needed; it stops itself after 10 idle minutes
+aos listen whisper stop                    # stop it now
+aos listen whisper remove                  # stop it and delete what was downloaded
+# install --json prints one line per step: {"event":"progress","pct":37,"note":"downloading model"} … {"event":"done"}
+```

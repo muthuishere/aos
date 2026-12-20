@@ -3,7 +3,7 @@ title: Browser and terminal tabs
 description: List, switch to, open, type into and close the tabs inside browsers and terminals, by title, URL, folder or id.
 ---
 
-People switch between tabs, not windows. `aos window` sees one Chrome window; the thing you want is the pull request in its ninth tab, or the terminal tab sitting in `~/src/aos`. `aos tab` reaches inside the window.
+People switch between tabs, not windows. `aos window` sees one Chrome window; the thing you want is the pull request in its ninth tab, or the terminal tab sitting in `~/src/aos`. `aos tab` reaches inside the window. To run JavaScript in a page, or to be told about events in it, see [`aos browser-ext`](../browser-ext/): it needs an extension you load once.
 
 - A browser or a terminal is just a window **kind**: `aos window list` now prints `browser`, `terminal`, `editor`, `files` or `other`, and `--kind=` filters on it.
 - Each app is asked in the language it speaks: AppleScript (JXA) on macOS, UI Automation on Windows, the accessibility tree as the catch-all.

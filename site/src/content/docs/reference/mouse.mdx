@@ -23,7 +23,7 @@ Pointer position and clicks. `click --app=X --find=Label` presses a control thro
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos mouse click [<x> <y>] [--button=left|right|middle] [--double] [--monitor=<n>] | --app=<name>|--title=<s> --find=<text> [--role=<r>] [--focus] [--json] [--force]
+aos mouse click [<x> <y>] [--button=left|right|middle] [--double] [--monitor=<n>] | --app=<name>|--title=<s> (--find=<text> [--role=<r>] | --ref=<ref>) [--focus] [--json] [--force]
 ```
 
 | flag | values | meaning |
@@ -35,8 +35,9 @@ aos mouse click [<x> <y>] [--button=left|right|middle] [--double] [--monitor=<n>
 | `--monitor` | `<n>` | Optional |
 | `--app` | `<name>` | One of these is required |
 | `--title` | `<s>` | One of these is required |
-| `--find` | `<text>` | Required |
+| `--find` | `<text>` | One of these is required |
 | `--role` | `<r>` | Optional |
+| `--ref` | `<ref>` | One of these is required |
 | `--focus` |  | Optional |
 | `--json` |  | Optional |
 | `--force` |  | Optional |
@@ -44,6 +45,7 @@ aos mouse click [<x> <y>] [--button=left|right|middle] [--double] [--monitor=<n>
 ```sh
 aos mouse click
 aos mouse click --app=Calculator --find=7 --role=button   # AXPress / UIA Invoke: no pointer, no focus
+aos mouse click --app=Calculator --ref=b3f9a              # a ref from "aos window elements Calculator"
 aos mouse click 400 300 --double
 aos mouse click --button=right
 ```

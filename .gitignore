@@ -2,6 +2,8 @@ dist/
 test/e2e/config.json
 .claude/worktrees/
 site/node_modules/
+test/browserext/playwright/node_modules/
+test/browserext/playwright/test-results/
 site/dist/
 site/.astro/
 # generated from the binary by site/scripts/gen-commands.mjs
