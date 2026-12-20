@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestSpeedMath(t *testing.T) {
@@ -66,9 +67,11 @@ func TestRunSpeedTestAgainstFakeServer(t *testing.T) {
 			mu.Lock()
 			downAsked += n
 			mu.Unlock()
+			time.Sleep(2 * time.Millisecond)
 			_, _ = w.Write(make([]byte, n))
 		case "/__up":
 			n, _ := io.Copy(io.Discard, r.Body)
+			time.Sleep(2 * time.Millisecond)
 			mu.Lock()
 			upGot += n
 			mu.Unlock()
