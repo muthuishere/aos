@@ -1,0 +1,1 @@
+Run JavaScript and listen for events in the pages of the browser you already use (Chrome, Edge, Brave, Vivaldi, Chromium 135+), through an extension bundled inside `aos`. A small localhost server on `127.0.0.1` starts automatically on first use and stops after 300 seconds idle. See the [browser extension guide](../../browser-ext/) for setup, recipes, and security boundaries.

@@ -64,6 +64,7 @@ export default defineConfig({
 						{ label: 'Safety model', slug: 'safety' },
 						{ label: 'Headless machines', slug: 'headless' },
 						{ label: 'Browser and terminal tabs', slug: 'tabs' },
+						{ label: 'Browser extension (browser-ext)', slug: 'browser-ext' },
 						{ label: 'WSL and SSH (the host)', slug: 'host' },
 						{ label: 'Extending it', slug: 'extending' },
 						{ label: 'Waiting for things (watch)', slug: 'watching' },

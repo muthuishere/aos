@@ -280,6 +280,112 @@ aos bluetooth disconnect AirPods
 ```
 
 
+## browser-ext
+
+Run scripts in the pages of your own browser, through the aos extension
+
+### `aos browser-ext install`
+
+Guide a person through loading the extension into one browser profile (once)
+
+```bash
+aos browser-ext install [--browser=<name>] [--profile=<name>] [--data-dir=<dir>] [--exe=<path>] [--no-open] [--no-wait] [--timeout=5m] [--json]
+aos browser-ext install --browser=chrome --profile=Work
+aos browser-ext install --browser=chrome --data-dir=~/aos-chrome   # a separate browser just for agents
+```
+
+### `aos browser-ext uninstall`
+
+Remove the extension from a browser profile, or everything with --all
+
+```bash
+aos browser-ext uninstall [--browser=<name>] [--profile=<name>] [--instance=<id>] [--all]
+aos browser-ext uninstall --browser=chrome --profile=Work
+aos browser-ext uninstall --all
+```
+
+### `aos browser-ext status`
+
+Show the server, the connected browsers and the open listeners (starts nothing)
+
+```bash
+aos browser-ext status [--json]
+aos browser-ext status --json
+```
+
+### `aos browser-ext profiles`
+
+List the browsers and profiles on this machine and which have the extension
+
+```bash
+aos browser-ext profiles [--json]
+aos browser-ext profiles
+```
+
+### `aos browser-ext tabs`
+
+List the tabs of a browser: id, title, URL
+
+```bash
+aos browser-ext tabs [--browser=<name>] [--profile=<name>] [--instance=<id>] [--json]
+aos browser-ext tabs --json
+```
+
+### `aos browser-ext open`
+
+Open a URL in a new tab, in the background, and print the tab's id once it loaded
+
+```bash
+aos browser-ext open <url> [--focus] [--no-wait] [--browser=<name>] [--profile=<name>] [--instance=<id>] [--json]
+aos browser-ext open https://example.com
+aos browser-ext open https://example.com --profile=Work --focus
+```
+
+### `aos browser-ext exec`
+
+Run JavaScript in a page and print its value
+
+```bash
+aos browser-ext exec <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--timeout=30s] [--browser=<name>] [--profile=<name>] [--instance=<id>] [--json]
+aos browser-ext exec 'document.title'
+aos browser-ext exec 'const r = await fetch("/api/me"); return r.json()' --tab=example.com
+aos browser-ext exec --file=scrape.js --input='{"page": 2}' --tab=1234 --json
+aos browser-ext exec --recipe=tables --tab=example.com
+```
+
+### `aos browser-ext listen`
+
+Run a script that calls emit(value), and print a JSON line per event until it ends
+
+*blocking*
+
+```bash
+aos browser-ext listen <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--count=<n>] [--timeout=<d>] [--follow] [--browser=<name>] [--profile=<name>] [--instance=<id>]
+aos browser-ext listen --recipe=clicks --tab=example.com --count=1
+aos browser-ext listen 'addEventListener("hashchange", () => emit(location.href), {signal})' --timeout=5m
+aos browser-ext listen --recipe=console --follow   # also on the pages the tab goes to
+```
+
+### `aos browser-ext unlisten`
+
+End a listener that another command started; its page is cleaned up
+
+```bash
+aos browser-ext unlisten <id> | --all
+aos browser-ext unlisten 3f2a
+aos browser-ext unlisten --all
+```
+
+### `aos browser-ext recipes`
+
+List the ready scripts for exec and listen, and where to add your own
+
+```bash
+aos browser-ext recipes [--json]
+aos browser-ext recipes
+```
+
+
 ## capture
 
 Screenshots

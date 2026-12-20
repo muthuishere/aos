@@ -18,6 +18,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `batch` |  | `aos batch`, `verbs` |
 | `battery` | `status`, `present`, `percent` |  |
 | `bluetooth` | `status`, `list`, `on`, `off`, `connect`, `disconnect` |  |
+| `browser-ext` | `install`, `uninstall`, `status`, `profiles`, `tabs`, `open`, `exec`, `listen`, `unlisten`, `recipes` |  |
 | `capture` | `screenshot`, `qr`, `text`, `video start`, `video stop`, `video status`, `video mark`, `video focus`, `video unfocus`, `video follow`, `video devices`, `video zoom` |  |
 | `clipboard` | `copy`, `paste`, `history`, `history start`, `history stop`, `history status`, `history get`, `history restore`, `history clear` |  |
 | `code` |  | `aos code` |

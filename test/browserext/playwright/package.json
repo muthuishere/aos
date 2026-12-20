@@ -1,0 +1,12 @@
+{
+  "name": "aos-browser-ext-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests of aos browser-ext in a dummy Chromium profile. Test harness only: aos itself does not use Playwright.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.0"
+  }
+}

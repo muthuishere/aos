@@ -28,7 +28,7 @@ const (
 var hostTable = map[string]bool{
 	// Screen, input and the person sitting at it.
 	"window": true, "display": true, "mouse": true, "key": true, "find": true,
-	"draw": true, "color": true, "subtitle": true, "say": true, "capture": true, "tab": true,
+	"draw": true, "color": true, "subtitle": true, "say": true, "capture": true, "tab": true, "browser-ext": true,
 	"clipboard": true, "watch clipboard": true, "watch window": true, "watch tab": true, "watch display": true,
 	// Who is using the camera or microphone of the machine the person sits at.
 	"watch camera": true, "watch mic": true,
@@ -345,6 +345,28 @@ var (
 	routePathFlags = map[string]map[string]bool{"tab open": {"cwd": true}}
 )
 
+// spacedPathRoutes take a path flag as two words too (--file x.js), so those
+// are joined before a command is sent to another machine. Elsewhere a path
+// flag may also stand alone, and the next word is then not its value.
+var spacedPathRoutes = map[string]bool{"browser-ext exec": true, "browser-ext listen": true}
+
+// joinPathFlags turns --file x into --file=x on the routes that allow it.
+func joinPathFlags(route string, args []string) []string {
+	if !spacedPathRoutes[route] {
+		return args
+	}
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if name, ok := strings.CutPrefix(args[i], "--"); ok && isPathFlag(route, name) && i+1 < len(args) {
+			out = append(out, args[i]+"="+args[i+1])
+			i++
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return out
+}
+
 func isPathFlag(route, name string) bool {
 	return pathFlags[name] || routePathFlags[route][name]
 }
@@ -354,7 +376,7 @@ func isPathFlag(route, name string) bool {
 func (c *Ctx) toWindowsArgs(cmd *Command, args []string) ([]string, error) {
 	out := make([]string, 0, len(args))
 	positional := pathRoutes[cmd.Route()]
-	for _, arg := range args {
+	for _, arg := range joinPathFlags(cmd.Route(), args) {
 		if name, value, ok := strings.Cut(arg, "="); ok && strings.HasPrefix(name, "--") && isPathFlag(cmd.Route(), strings.TrimPrefix(name, "--")) && value != "" {
 			win, err := c.wslToWindows(value)
 			if err != nil {

@@ -8,7 +8,7 @@ sidebar:
 
 <p class="cmd-lead">Desktop windows: list, focus, move, resize, arrange</p>
 
-10 commands. Run `aos window --help` for the same list from the binary, or [see every group](../commands/).
+11 commands. Run `aos window --help` for the same list from the binary, or [see every group](../commands/).
 
 Desktop windows on every platform: list them with geometry, focus one, move it to a zone or exact bounds, resize it, wait for one to appear, and save or apply a whole layout. Zones are `1A`/`1B` for halves, `2A` to `2D` for quarters and `M:N` for the M-th of N columns; `zones` shows them on a real monitor. `desktop` toggles Show Desktop.
 
@@ -49,6 +49,38 @@ aos window desktop
 
 ```sh
 aos window desktop
+```
+
+### aos window elements
+
+<p class="cmd-lead">List a window's controls (buttons, links, tabs, fields…) with a short ref each; --since gives only what changed</p>
+
+<p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos window elements (<app> | --app=<name> | --title=<substring> | --id=<window id> | --focused) [--all] [--since=<token>] [--json]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<app>` | | One of these is required |
+| `--app` | `<name>` | One of these is required |
+| `--title` | `<substring>` | One of these is required |
+| `--id` | `<window id>` | One of these is required |
+| `--focused` |  | One of these is required |
+| `--all` |  | Optional |
+| `--since` | `<token>` | Optional |
+| `--json` |  | Optional |
+
+```sh
+aos window elements Mail
+aos window elements --app=Mail --json
+aos window elements --app=Mail --since=3f9a1c22b07e   # only what was added, removed or changed since that listing
+aos mouse click --app=Mail --ref=b3f9a                # press one by its ref: no pointer, no focus change
+# reads the accessibility tree only: the window is never raised and no pixels are read
+# --all also lists plain text and images. exit 3 when no window matches
 ```
 
 ### aos window focus
