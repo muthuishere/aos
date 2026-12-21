@@ -156,9 +156,9 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	return nil
 }
 
-// watchIdle stops the server when no request, subscription, or pending setup
-// session has been open for Options.Idle. Connections, heartbeats and status
-// checks are not work, so a connected browser alone never keeps the server up.
+// watchIdle stops the server when no request and no subscription has been
+// open for Options.Idle. Connections, heartbeats and status checks are not
+// work, so a connected browser alone never keeps the server up.
 func (s *Server) watchIdle(ctx context.Context) {
 	if s.opts.Idle <= 0 {
 		return
@@ -166,14 +166,7 @@ func (s *Server) watchIdle(ctx context.Context) {
 	for {
 		s.mu.Lock()
 		left := s.opts.Idle
-		pendingPair := false
-		for _, p := range s.pairs {
-			if p.instance == "" && time.Since(p.created) < time.Minute {
-				pendingPair = true
-				break
-			}
-		}
-		if s.active == 0 && !pendingPair {
+		if s.active == 0 {
 			left = s.opts.Idle - time.Since(s.lastWork)
 		}
 		s.mu.Unlock()
