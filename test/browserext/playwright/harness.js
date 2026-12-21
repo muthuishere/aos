@@ -18,6 +18,7 @@ class AOS {
     this.env = {
       ...process.env,
       HOME: home, USERPROFILE: home,
+      LOCALAPPDATA: join(home, "local"),
       AOS_CONFIG_DIR: join(home, "config"),
       AOS_NO_SKILL_AUTOINSTALL: "1", // never touch the installed skill
       AOS_HOST: "local",
