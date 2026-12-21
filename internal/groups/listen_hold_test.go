@@ -56,6 +56,23 @@ type board struct {
 	captions []string
 	heard    []string
 	records  int
+	polls    int
+}
+
+func (b *board) waitPoll() {
+	b.mu.Lock()
+	start := b.polls
+	b.mu.Unlock()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		b.mu.Lock()
+		n := b.polls
+		b.mu.Unlock()
+		if n > start {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func (b *board) press(mods uint8) {
@@ -76,6 +93,7 @@ func (b *board) deps() holdDeps {
 		state: func() (uint8, bool, error) {
 			b.mu.Lock()
 			defer b.mu.Unlock()
+			b.polls++
 			return b.mods, b.key, nil
 		},
 		record: func(ctx context.Context, partial func(string)) (string, error) {

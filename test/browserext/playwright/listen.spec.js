@@ -80,7 +80,7 @@ test("ends with the command, the page or the tab; --follow goes along", async ({
   await page.goto(`${lab.site.url}/next`);
   await left.ended;
   expect(left.lines.at(-1)).toMatchObject({ type: "end", reason: "navigated" });
-  await expect.poll(() => follows.lines.at(-1)).toMatchObject({ type: "listening" });
+  await expect.poll(() => follows.lines.at(-1)).toMatchObject({ type: "listening", data: { url: expect.stringContaining("/next") } });
   await fire(page, "on the next page");
   await expect.poll(() => follows.events()).toEqual(["on the next page"]);
 

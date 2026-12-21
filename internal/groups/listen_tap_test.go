@@ -13,11 +13,13 @@ import (
 
 const tapKeys = modCtrl | modAlt
 
-// tap presses the shortcut and lets go.
+// tap presses the shortcut and lets go once holdLoop has polled the press
+// (an 8ms sleep can finish between 15.6ms timer ticks on Windows).
 func (b *board) tap() {
 	b.press(tapKeys)
-	time.Sleep(8 * time.Millisecond)
+	b.waitPoll()
 	b.press(0)
+	b.waitPoll()
 }
 
 // tapDeps is the board in tap mode. The microphone ends by itself, as a pause

@@ -18,6 +18,7 @@ class AOS {
     this.env = {
       ...process.env,
       HOME: home, USERPROFILE: home,
+      LOCALAPPDATA: join(home, "local"),
       AOS_CONFIG_DIR: join(home, "config"),
       AOS_NO_SKILL_AUTOINSTALL: "1", // never touch the installed skill
       AOS_HOST: "local",
@@ -148,6 +149,10 @@ export class Lab {
   }
 
   async pair() {
+    // Re-ensure the server and a fresh setup session right before opening the
+    // page so a slow cold browser launch on Windows cannot hit a short idle timer.
+    this.setup = JSON.parse(await this.aos.run("install", "--browser=test",
+      `--data-dir=${this.profile}`, "--no-open", "--no-wait", "--json"));
     const page = await this.context.newPage();
     await page.goto(this.setup.page);
     await expect.poll(async () => (await this.aos.status()).instances[0]?.labels?.profile, { message: "the extension registers" }).toBeTruthy();
