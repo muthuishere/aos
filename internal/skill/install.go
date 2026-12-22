@@ -18,6 +18,15 @@ import (
 //go:embed assets
 var bundled embed.FS
 
+// SkillMD returns the bundled SKILL.md markdown text.
+func SkillMD() string {
+	data, err := bundled.ReadFile("assets/aos/SKILL.md")
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
 // Name is the directory the skill is installed as.
 const Name = "aos"
 

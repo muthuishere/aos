@@ -2122,11 +2122,12 @@ Expose this machine's commands to other agents
 Serve every command as an MCP tool over streamable HTTP
 
 ```bash
-aos serve mcp [--addr=<host:port> | --socket=<path>] [--token=<k>] [--groups=<a,b>] [--gui=on|off|auto] [--quiet]
+aos serve mcp [--addr=<host:port> | --socket=<path>] [--token=<k>] [--groups=<a,b>] [--gui=on|off|auto] [--via=deemwar] [--pair=<uri-or-code>] [--quiet]
 aos serve mcp
 aos serve mcp --socket=~/.aos/serve.sock   # the host end of an SSH RemoteForward
 aos serve mcp --addr=127.0.0.1:9000 --groups=window,capture,exec
 aos serve mcp --gui=off   # screenless tools only
+aos serve mcp --via=deemwar --groups=battery,window,exec
 ```
 
 ### `aos serve tools`
@@ -2136,6 +2137,34 @@ Print the MCP tool catalogue this machine would expose
 ```bash
 aos serve tools [--groups=<a,b>]
 aos serve tools --groups=window
+```
+
+### `aos serve deemwar pair`
+
+Pair this machine with Deemwar MCP Store for outbound relay access
+
+```bash
+aos serve deemwar pair <pair-uri-or-code> [--api=<url>] [--name=<name>] [--device=<hostname>]
+aos serve deemwar pair 'deemwar-mcp://pair?code=ABCD1234&name=my-mac'
+aos serve deemwar pair ABCD1234 --name=my-mac
+```
+
+### `aos serve deemwar status`
+
+Show Deemwar MCP Store pairing status and public MCP URL
+
+```bash
+aos serve deemwar status [--json]
+aos serve deemwar status
+aos serve deemwar status --json
+```
+
+### `aos serve deemwar unpair`
+
+Clear stored Deemwar MCP Store credentials on this machine
+
+```bash
+aos serve deemwar unpair
 ```
 
 ### `aos serve files`
