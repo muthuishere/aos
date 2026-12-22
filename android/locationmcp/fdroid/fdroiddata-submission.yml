@@ -1,0 +1,34 @@
+# TEMPLATE for the OFFICIAL F-Droid repo (gitlab.com/fdroid/fdroiddata, metadata/com.deemwar.locationmcp.yml).
+# Not submitted. Needs, from the owner: a public source repo, and a decision on the applicationId.
+# Acceptance is up to F-Droid reviewers and takes weeks; do not assume it. See docs/android-location-mcp.md.
+Categories:
+  - Connectivity
+License: Apache-2.0
+AuthorName: Deemwar
+SourceCode: https://REPLACE-WITH-PUBLIC-REPO
+IssueTracker: https://REPLACE-WITH-PUBLIC-REPO/issues
+
+AutoName: Deemwar Location
+Summary: One GPS fix for your paired agent, on demand
+Description: |-
+  See the self-hosted entry for the full text.
+
+RepoType: git
+Repo: https://REPLACE-WITH-PUBLIC-REPO.git
+
+Builds:
+  - versionName: 0.3.0
+    versionCode: 3
+    commit: REPLACE-WITH-TAG-v0.3.0
+    subdir: android/locationmcp/app
+    # The bundled AOS binary is built from source in this repo. Needs a Go toolchain on the build server
+    # (agree with the F-Droid reviewers; `srclibs`/`sudo` install of golang is the usual route).
+    # builds the baseline React UI (node, npm ci, zip) and WebAssembly logic, then libaos.so and liblogichost.so (Go). Needs node, go and zip on the build server.
+    prebuild: ../scripts/build-baseline.sh && ../scripts/build-aos.sh
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 0.3.0
+CurrentVersionCode: 3

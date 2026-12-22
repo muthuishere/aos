@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "channel": "stable",
+  "sequence": 7,
+  "created": "2026-12-02T07:12:59Z",
+  "min_host_api": 1,
+  "notes": "fixture signed by the Go tool",
+  "artifacts": [
+    {
+      "kind": "logic",
+      "version": "1.1.0",
+      "code": 2,
+      "file": "logic-2.wasm",
+      "sha256": "3b18e53d9e16d23f10197cce75df62644c41168e126185c5cf2d3b0f4da99ab4",
+      "size": 22,
+      "min_host_api": 1
+    }
+  ]
+}

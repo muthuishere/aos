@@ -1,0 +1,30 @@
+Categories:
+  - Connectivity
+  - Navigation
+License: Apache-2.0
+AuthorName: Deemwar
+Name: Deemwar Location
+AutoName: Deemwar Location
+Summary: Your phone for your paired agent, GPS and AOS tools
+Description: |-
+  Lets a terminal or voice agent you paired use this phone through an
+  authenticated MCP endpoint: one precise GPS fix on demand, and, if you
+  tick the box when you pair, the AOS toolbox (files, processes, commands).
+  You start a sharing session for a time you choose and can stop it at any
+  moment; a notification is shown while it runs.
+  Optionally, an agent can set a webhook address for location updates, but
+  nothing is sent until you tap Start on the phone and confirm, and a
+  notification with a Stop button stays on while it runs.
+  After you install it once, its screens and its logic update from a signed
+  channel without reinstalling: the app checks a pinned signature, a hash for
+  every file and a sequence number that only moves forward, and rolls back by
+  itself if an update fails its health check. Only the app (APK) itself, which
+  holds the permissions, ever needs a new install. You confirm every update.
+  Early build: tested on Android 15, 16 and 17 emulators, not yet on
+  physical phones.
+  Screen-control tools (windows, mouse, keys, screenshots) are not available
+  on Android yet.
+  The phone is never tracked in the background without that opt-in. Pairing
+  uses a one-time code shown on the phone, tokens are revocable from the
+  phone, and there is no Google Play Services or any tracker.
+WebSite: https://fdroid.deemwar.com

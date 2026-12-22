@@ -1,0 +1,11 @@
+.gradle/
+app/src/main/jniLibs/
+build/
+local.properties
+*.jks
+*.keystore
+*.p12
+.idea/
+*.iml
+app/src/debug/assets/
+app/src/main/assets/
