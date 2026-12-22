@@ -11,7 +11,7 @@ import Shot from '../../../../components/Shot.astro';
 ## Commands
 
 ```sh
-aos doctor
+aos doctor --verbose
 ```
 
 ```console
@@ -26,7 +26,7 @@ ok   packages     homebrew
 ok   plugins      0 external commands across 37 directories
 ```
 
-Anything not `ok` prints what to run to fix it. Then the hardware and network:
+Anything not `ok` prints what to run to fix it. Without `--verbose`, `aos doctor` is one line when all is good, and opens a page with a button for each fix when something fails. Then the hardware and network:
 
 ```sh
 aos system info

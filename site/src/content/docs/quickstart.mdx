@@ -28,18 +28,10 @@ import { Steps } from '@astrojs/starlight/components';
 
    ```console
    $ aos doctor
-   ok   registry     222 of 226 commands available on darwin
-   ok   telemetry    recording to /Users/you/.local/state/aos/telemetry
-   ok   display      available; GUI commands will run
-   ok   permissions  accessibility and screen capture granted
-   ok   windows      16 windows visible
-   ok   screenshot   captured 2895667 bytes
-   ok   clipboard    round trip succeeded
-   ok   packages     homebrew
-   ok   plugins      0 external commands across 37 directories
+   aos doctor: all good (12 checks)
    ```
 
-   `doctor` does real work: it round-trips the clipboard, takes a screenshot, lists windows, and checks permissions. Anything not `ok` prints what to run to fix it.
+   `doctor` does real work: it round-trips the clipboard, takes a screenshot, lists windows, and checks permissions. When something fails, it opens a page with a button for each fix; `aos doctor --verbose` lists every check.
 
    <Shot name="doctor" alt="aos doctor with every check ok" caption="aos doctor" />
 

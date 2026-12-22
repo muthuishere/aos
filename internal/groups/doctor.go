@@ -41,40 +41,84 @@ func init() {
 		r.Add(&cli.Command{
 			Group:   "doctor",
 			Summary: "Diagnose this installation and say how to fix what is broken",
-			Args:    "[--json]",
+			Args:    "[--verbose] [--json] [--only=<check,...>] [--no-browser]",
 			Examples: []string{
-				"aos doctor",
+				"aos doctor              # one line when all is good, else a local page that helps you fix it",
+				"aos doctor --verbose    # every check",
 				"aos doctor --json",
+				"aos doctor --no-browser # failures as text, no page",
 			},
 			Run: runDoctor,
 		})
 	})
 }
 
+// doctorCheck is one check by the name it reports.
+type doctorCheck struct {
+	name string
+	run  func(*cli.Ctx) checkResult
+}
+
+// doctorChecks run in the order a user would care about them: what is broken
+// outright, then what is degraded, then what is merely informational.
+var doctorChecks = []doctorCheck{
+	{"registry", checkRegistry},
+	{"host", checkHost},
+	{"telemetry", checkTelemetry},
+	{"display", checkDisplay},
+	{"permissions", checkPermissions},
+	{"windows", checkWindowBackend},
+	{"screenshot", checkScreenshot},
+	{"window text", checkWindowText},
+	{"video", checkVideo},
+	{"clipboard", checkClipboard},
+	{"packages", checkPackageManager},
+	{"plugins", checkPlugins},
+}
+
+// grantChecks are the two halves of "permissions". A plain run reports them
+// together; the fix page needs one card, and one button, for each.
+var grantChecks = []doctorCheck{
+	{"accessibility", checkAccessibilityGrant},
+	{"screen recording", checkScreenGrant},
+}
+
+// selectChecks resolves --only, a comma-separated list of check names.
+func selectChecks(only string) ([]doctorCheck, error) {
+	var picked []doctorCheck
+	for _, name := range strings.Split(only, ",") {
+		name = strings.TrimSpace(name)
+		found := false
+		for _, check := range append(append([]doctorCheck{}, doctorChecks...), grantChecks...) {
+			if check.name == name {
+				picked, found = append(picked, check), true
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("unknown check %q; `aos doctor --verbose` lists them", name)
+		}
+	}
+	return picked, nil
+}
+
 func runDoctor(c *cli.Ctx, args []string) error {
-	set, err := parseArgs(args)
+	set, err := parseArgs(args, "only")
 	if err != nil {
 		return err
 	}
-	if err := set.Reject("json"); err != nil {
+	if err := set.Reject("json", "verbose", "no-browser", "only"); err != nil {
 		return err
 	}
+	checks := doctorChecks
+	if set.Has("only") {
+		if checks, err = selectChecks(set.String("only", "")); err != nil {
+			return err
+		}
+	}
 
-	// Checks run in the order a user would care about them: what is broken
-	// outright, then what is degraded, then what is merely informational.
-	results := []checkResult{
-		checkRegistry(c),
-		checkHost(c),
-		checkTelemetry(c),
-		checkDisplay(c),
-		checkPermissions(c),
-		checkWindowBackend(c),
-		checkScreenshot(c),
-		checkWindowText(c),
-		checkVideo(c),
-		checkClipboard(c),
-		checkPackageManager(c),
-		checkPlugins(c),
+	results := make([]checkResult, 0, len(checks))
+	for _, check := range checks {
+		results = append(results, check.run(c))
 	}
 
 	if set.Has("json") {
@@ -86,6 +130,53 @@ func runDoctor(c *cli.Ctx, args []string) error {
 		return doctorExit(results)
 	}
 
+	failed := failing(results)
+	switch {
+	case set.Has("verbose"):
+	case len(failed) == 0:
+		c.Println(doctorSummary(results))
+		return nil
+	case !set.Has("no-browser"):
+		if open := doctorOpener(c); open != nil {
+			return runFixPage(c, failed, open)
+		}
+	}
+	printChecks(c, results)
+	return doctorExit(results)
+}
+
+func failing(results []checkResult) []checkResult {
+	var out []checkResult
+	for _, result := range results {
+		if result.Status == statusFail {
+			out = append(out, result)
+		}
+	}
+	return out
+}
+
+// doctorSummary is the whole report when nothing fails. Warnings do not make
+// it longer than a line, but they are named so nobody has to guess.
+func doctorSummary(results []checkResult) string {
+	var warned []string
+	for _, result := range results {
+		if result.Status == statusWarn {
+			warned = append(warned, result.Name)
+		}
+	}
+	noun := "checks"
+	if len(results) == 1 {
+		noun = "check"
+	}
+	if len(warned) == 0 {
+		return fmt.Sprintf("aos doctor: all good (%d %s)", len(results), noun)
+	}
+	return fmt.Sprintf("aos doctor: nothing failing (%d %s; warnings: %s; see `aos doctor --verbose`)",
+		len(results), noun, strings.Join(warned, ", "))
+}
+
+// printChecks is the full table, then the fix for everything that is not ok.
+func printChecks(c *cli.Ctx, results []checkResult) {
 	width := 0
 	for _, result := range results {
 		if len(result.Name) > width {
@@ -109,7 +200,6 @@ func runDoctor(c *cli.Ctx, args []string) error {
 			c.Printf("  %s: %s\n", result.Name, result.Remedy)
 		}
 	}
-	return doctorExit(results)
 }
 
 // doctorExit fails the process only on a hard failure. A warning is a report,
@@ -203,15 +293,47 @@ func checkPermissions(c *cli.Ctx) checkResult {
 	case accessibility && screen:
 		return checkResult{"permissions", statusOK, "accessibility and screen capture granted", ""}
 	case !accessibility && !screen:
-		return checkResult{"permissions", statusFail, "accessibility and screen capture denied",
-			"run `aos permission request`"}
+		return checkResult{"permissions", statusFail, "accessibility and screen capture denied" + deniedFor(),
+			grantRemedy("Accessibility and Screen Recording", "aos permission request")}
 	case !accessibility:
-		return checkResult{"permissions", statusFail, "accessibility denied; window and input commands will fail",
-			"run `aos permission request accessibility`"}
+		return checkResult{"permissions", statusFail, "accessibility denied" + deniedFor() + "; window and input commands will fail",
+			grantRemedy("Accessibility", "aos permission request accessibility")}
 	default:
-		return checkResult{"permissions", statusFail, "screen capture denied; screenshots will be blank",
-			"run `aos permission request screen`"}
+		return checkResult{"permissions", statusFail, "screen capture denied" + deniedFor() + "; screenshots will be blank",
+			grantRemedy("Screen Recording", "aos permission request screen")}
 	}
+}
+
+func checkAccessibilityGrant(c *cli.Ctx) checkResult {
+	if c.GOOS != "darwin" || engine.CheckAccessibility() {
+		return checkResult{"accessibility", statusOK, "granted", ""}
+	}
+	return checkResult{"accessibility", statusFail, "denied" + deniedFor() + "; window and input commands will fail",
+		grantRemedy("Accessibility", "aos permission request accessibility")}
+}
+
+func checkScreenGrant(c *cli.Ctx) checkResult {
+	if c.GOOS != "darwin" || engine.CheckScreenCapture() {
+		return checkResult{"screen recording", statusOK, "granted", ""}
+	}
+	return checkResult{"screen recording", statusFail, "denied" + deniedFor() + "; screenshots will be blank",
+		grantRemedy("Screen Recording", "aos permission request screen")}
+}
+
+// deniedFor names the app macOS checked, because it is rarely aos and a grant
+// given to any other app changes nothing.
+func deniedFor() string {
+	if app, ok := currentPermissionApp(); ok {
+		return " for " + app.Name
+	}
+	return ""
+}
+
+func grantRemedy(grant, command string) string {
+	if app, ok := currentPermissionApp(); ok {
+		return fmt.Sprintf("allow %s in System Settings > Privacy & Security > %s (not listed? add it with +), or run `%s`", app, grant, command)
+	}
+	return "run `" + command + "`"
 }
 
 // checkWindowBackend actually asks for the window list rather than testing
@@ -302,7 +424,7 @@ func checkVideo(c *cli.Ctx) checkResult {
 	}
 	if !engine.CheckScreenCapture() {
 		return checkResult{"video", statusFail, "Screen Recording not granted; ffmpeg cannot see the screen",
-			"grant Screen Recording: `aos permission request screen`"}
+			grantRemedy("Screen Recording", "aos permission request screen")}
 	}
 	_, audio := parseAVFDevices(listAVFDevices(ffmpeg))
 	loopback := "no loopback device (system audio needs one, e.g. BlackHole)"
@@ -315,7 +437,7 @@ func checkVideo(c *cli.Ctx) checkResult {
 
 func screenshotRemedy(goos string) string {
 	if goos == "darwin" {
-		return "grant Screen Recording: `aos permission request screen`"
+		return grantRemedy("Screen Recording", "aos permission request screen")
 	}
 	return "install a capture tool: `aos pkg install scrot`"
 }

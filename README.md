@@ -512,13 +512,18 @@ aos debug               # platform, tool availability, plugin dirs
 ## Is it working?
 
 ```sh
-aos doctor          # functional checks, each with a fix
+aos doctor            # one line when all is good, else a page that helps you fix it
+aos doctor --verbose  # every check, each with a fix
 ```
 
 `doctor` does not check whether binaries are on PATH — it round-trips the
 clipboard, captures a real screenshot and inspects the bytes, asks the window
-backend for a list, and checks the permissions macOS requires. Anything not `ok`
-prints what to run to fix it.
+backend for a list, and checks the permissions macOS requires. When
+something fails it opens a local page (127.0.0.1) with a button for each fix,
+names the app that needs a macOS permission, and updates by itself; the command
+ends when everything passes or after 4 minutes without activity. With no
+display, over SSH, or with `--no-browser` or `--json`, it prints the fixes
+instead.
 
 ## Audit trail
 

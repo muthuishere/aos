@@ -90,7 +90,7 @@ Inside WSL, the installer puts the Linux build on your `PATH` and also installs 
 ### 2. Check it
 
 ```console
-$ aos doctor | grep host
+$ aos doctor --verbose | grep host
 ok   host         windows-host (/mnt/c/Users/you/AppData/Local/aos/aos.exe, via auto: WSL)
 $ aos window list                 # windows on the Windows desktop
 $ aos screenshot --out=~/s.png    # a Windows screenshot, saved in WSL
@@ -142,7 +142,7 @@ Without it, the second time you connect SSH warns `remote port forwarding failed
 
 ```console
 laptop$ ssh myserver
-server$ aos doctor | grep host
+server$ aos doctor --verbose | grep host
 ok   host         /tmp/aos-you.sock (via auto: SSH)
 server$ aos screenshot --out=shot.png    # your laptop's screen, saved on the server
 server$ aos draw --at=400,300 --text="click here"
