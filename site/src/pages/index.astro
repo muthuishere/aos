@@ -26,7 +26,7 @@ const features = [
 	{ t: 'Screenshots', img: 'screenshot', d: 'Capture a monitor, a region or one app window so the agent can see what it did.', c: 'aos capture screenshot window --app=Safari' },
 	{ t: 'Shell & packages', img: 'shell', d: 'Run commands with JSON-captured output, and one package verb set over brew, winget, apt and more.', c: 'aos exec capture -- git status' },
 	{ t: 'Browser & terminal tabs', img: 'tabs', d: 'List every tab in Chrome, Safari, Edge, Ghostty, iTerm and Windows Terminal, then focus, open, type into or close one by title, URL or folder.', c: 'aos tab focus --url=github.com/pulls' },
-	{ t: 'From WSL and SSH', img: 'host', d: 'Screen commands follow the screen. Inside WSL they act on the Windows desktop; over SSH they reach back to the laptop you connected from.', c: 'aos doctor | grep host' },
+	{ t: 'From WSL and SSH', img: 'host', d: 'Screen commands follow the screen. Inside WSL they act on the Windows desktop; over SSH they reach back to the laptop you connected from.', c: 'aos doctor --verbose | grep host' },
 	{ t: 'Watch for changes', img: 'watch', d: 'Stream one JSON line whenever the clipboard, the focused window or a file changes, so an agent can react instead of polling.', c: 'aos watch window' },
 	{ t: 'Clipboard', img: 'clipboard', d: 'Copy words or stdin to the clipboard and paste it back out, the same way on every OS.', c: 'aos clipboard paste' },
 	{ t: 'Launch, open & web apps', img: 'launch', d: 'Start an app, hand a file or URL to its default app, or open a site as its own chromeless window.', c: 'aos webapp open https://mail.google.com' },

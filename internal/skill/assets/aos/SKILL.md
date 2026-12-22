@@ -222,10 +222,15 @@ that rect is how image coordinates become click coordinates: global = origin + p
 ## Checking the machine
 
 ```bash
-aos doctor          # clipboard round trip, real screenshot, window backend,
-                           # permissions, package manager — each with a fix
+aos doctor --no-browser  # clipboard round trip, real screenshot, window backend, permissions,
+                           # package manager: one line when all is good, else each failure with its fix
+aos doctor --verbose       # every check
 aos update --check  # is a newer aos out? `aos update` installs it (old binary kept as aos.old)
 ```
+
+Plain `aos doctor` is for a person at the screen: when something fails it opens a page in
+their browser with a button per fix, and waits until it is fixed or 4 minutes pass without
+activity. Run it when they are there to press the buttons; otherwise use `--no-browser`.
 
 On macOS, denied permissions are the usual cause of blank screenshots or failing
 input: `aos permission request`.
@@ -253,7 +258,7 @@ Screen commands (`window`, `tab`, `display`, `mouse`, `key`, `find`, `draw`,
 `audio`, `remote share`, `lock`/`sleep`, ...) run on the **host**: the machine
 whose screen the person sees. Everything else (`exec`, `file`, `process`,
 `pkg`, `system info`, ...) runs where you are. Output and exit codes are the
-same either way; `aos doctor` shows a `host:` line. Full setup and
+same either way; `aos doctor --verbose` shows a `host` line. Full setup and
 fixes: `references/host-wsl-ssh.md`.
 
 - **WSL**: the host is Windows. aos runs `aos.exe` from `%LOCALAPPDATA%\aos`

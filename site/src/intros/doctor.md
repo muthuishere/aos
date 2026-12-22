@@ -1,1 +1,5 @@
-One pass over what this machine can and cannot do, with the fix for each gap. It does real work: it round-trips the clipboard, takes a screenshot, lists windows, checks permissions and looks for ffmpeg. `--json` gives a list of checks with a `status` field, so a script can pick out what is not `ok`.
+One pass over what this machine can and cannot do, with the fix for each gap. It does real work: it round-trips the clipboard, takes a screenshot, lists windows, checks permissions and looks for ffmpeg. When nothing fails it prints one line; `--verbose` prints every check.
+
+When something fails, it opens a page on this computer with one card per problem and a button that opens the right place to fix it, such as the Accessibility pane on macOS. The page also names the app that needs the permission, with its full path: macOS checks the program that started everything (your terminal, or klark), not aos. The page checks again every 2 seconds and a card turns green by itself. The command ends when everything passes, or after 4 minutes without activity. It exits 0 when nothing fails any more and 1 otherwise.
+
+There is no page over SSH, over MCP, on a machine without a display, or with `--no-browser`: the failures and their fixes are printed instead. `--json` gives a list of checks with a `status` field, so a script can pick out what is not `ok`.

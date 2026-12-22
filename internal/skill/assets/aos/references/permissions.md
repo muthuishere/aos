@@ -15,7 +15,10 @@ runs aos, not aos itself):
   the original command.
 - `draw` needs no permission.
 - Blank screenshots or input that does nothing almost always mean a missing
-  grant: `aos doctor` names the one.
+  grant: `aos doctor` names the grant and the app that
+  needs it, with its full path. That app is the one launchd started (the
+  terminal, or `klark` inside a klark pane), not aos. With a person at the
+  screen, `aos doctor` opens a page with a button to the right pane.
 - `move`/`focus` failing with "window … is gone from the AX tree": re-run with
   `WCTL_AX_DEBUG=1` and read the per-PID AX dump on stderr.
 - Windows needs no grants; Linux (X11) needs `wmctrl`/`xdotool`, Wayland is

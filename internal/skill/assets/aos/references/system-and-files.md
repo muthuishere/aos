@@ -188,7 +188,8 @@ setting up a recording, and say so).
 
 ```bash
 aos version
-aos doctor [--json]        # each failed check comes with its fix
+aos doctor --no-browser    # one line when all is good, else each failure with its fix
+aos doctor --verbose       # every check (or --json; --only=<check,...> for some)
 aos debug                  # diagnostic dump for a bug report
 aos debug tools            # which helper tools are installed
 aos completion zsh         # bash | zsh | fish

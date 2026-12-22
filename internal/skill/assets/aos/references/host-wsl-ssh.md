@@ -72,7 +72,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 ## First: find out where you are
 
 ```sh
-aos doctor | grep host
+aos doctor --verbose | grep host
 #  ok   host   local (via auto)                                  -> this machine
 #  ok   host   windows-host (/mnt/c/…/aos.exe, via auto: WSL)    -> the Windows desktop
 #  ok   host   /tmp/aos-you.sock (via auto: SSH)                 -> the person's laptop

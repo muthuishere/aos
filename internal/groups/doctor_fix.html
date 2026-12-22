@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>aos doctor</title>
+<style>
+  :root { color-scheme: light dark; --ok: #1a7f37; --bad: #b42318; --line: #8885; }
+  @media (prefers-color-scheme: dark) { :root { --ok: #4ac26b; --bad: #ff8a7a; } }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; margin-bottom: .25rem; }
+  .card { border: 1px solid var(--line); border-left: 5px solid var(--bad); border-radius: .5rem; padding: 1rem 1.25rem; margin: 1rem 0; }
+  .card.fixed { border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+  .card h2 { font-size: 1.1rem; margin: 0; display: flex; justify-content: space-between; gap: 1rem; }
+  .card h2 span:first-child::first-letter { text-transform: uppercase; }
+  .card h2 span:first-child { display: inline-block; }
+  .status { color: var(--bad); }
+  .fixed .status { color: var(--ok); }
+  .fixed .todo { display: none; }
+  .card p { margin: .5rem 0; }
+  code { background: #8883; padding: .1em .35em; border-radius: .25em; word-break: break-all; }
+  button { font: inherit; padding: .4rem .9rem; margin-top: .25rem; cursor: pointer; }
+  .problem { color: var(--bad); }
+  small { opacity: .75; }
+</style>
+<h1>aos doctor</h1>
+<p id="state" role="status">Checking...</p>
+<main id="cards"></main>
+<script>
+const token = new URLSearchParams(location.search).get("t");
+const api = (path) => path + "?t=" + token;
+const el = (tag, text, cls) => {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+};
+const views = [];
+
+function build(card, i) {
+  const box = el("section", "", "card");
+  const head = el("h2");
+  const status = el("span", "", "status");
+  head.append(el("span", card.check), status);
+  const detail = el("p");
+  const todo = el("div", "", "todo");
+  if (card.app) {
+    const p = el("p", "The app to allow is ");
+    p.append(el("b", card.app.name), ". If it is not in the list, press + there and choose:");
+    const where = el("p");
+    where.append(el("code", card.app.path));
+    const hint = el("p");
+    hint.append(el("small", "In the file window, Cmd+Shift+G lets you paste the path. If macOS offers to quit and reopen "
+      + card.app.name + ", try Later first: this page checks again by itself."));
+    todo.append(p, where, hint);
+  } else if (card.remedy) {
+    todo.append(el("p", "Fix: " + card.remedy));
+  }
+  const button = el("button", card.button);
+  const problem = el("p", "", "problem");
+  button.onclick = async () => {
+    problem.textContent = "";
+    try {
+      const r = await fetch(api("/fix/" + i), { method: "POST" });
+      if (!r.ok) problem.textContent = await r.text();
+    } catch {
+      problem.textContent = "aos doctor is not running any more. Run it again.";
+    }
+  };
+  todo.append(button, problem);
+  box.append(head, el("p", card.about, "todo"), detail, todo);
+  document.querySelector("#cards").append(box);
+  return { box, status, detail };
+}
+
+function show(s) {
+  s.cards.forEach((card, i) => {
+    const v = views[i] ??= build(card, i);
+    v.box.classList.toggle("fixed", card.fixed);
+    v.status.textContent = card.fixed ? "\u2713 Fixed" : "Needs fixing";
+    v.detail.textContent = card.detail;
+  });
+  const left = s.cards.filter((c) => !c.fixed).length;
+  document.querySelector("#state").textContent = {
+    done: "All good. You can close this tab.",
+    idle: "Stopped because nothing happened here for a while. Run aos doctor again to continue.",
+    error: "aos doctor ran into a problem and stopped. The terminal says why.",
+  }[s.outcome] ?? left + (left === 1 ? " thing needs" : " things need") + " fixing. This page updates by itself.";
+}
+
+async function poll() {
+  let s;
+  try {
+    const r = await fetch(api("/state"));
+    if (!r.ok) throw 0;
+    s = await r.json();
+  } catch {
+    document.querySelector("#state").textContent = "aos doctor is not running any more. Run it again to continue.";
+    return;
+  }
+  show(s);
+  if (!s.outcome) setTimeout(poll, s.interval_ms);
+}
+poll();
+</script>
+</html>

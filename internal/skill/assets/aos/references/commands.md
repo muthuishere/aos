@@ -878,9 +878,11 @@ Check that this machine can do what the commands promise
 Diagnose this installation and say how to fix what is broken
 
 ```bash
-aos doctor [--json]
-aos doctor
+aos doctor [--verbose] [--json] [--only=<check,...>] [--no-browser]
+aos doctor              # one line when all is good, else a local page that helps you fix it
+aos doctor --verbose    # every check
 aos doctor --json
+aos doctor --no-browser # failures as text, no page
 ```
 
 

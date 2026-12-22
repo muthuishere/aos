@@ -2,6 +2,12 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## Unreleased
+
+- `aos doctor` prints one line when nothing fails. The full table is now `--verbose`; `--json` is unchanged. **If a script greps the table (`aos doctor | grep host`), add `--verbose`.**
+- When something fails and there is a screen, `aos doctor` opens a page on 127.0.0.1 with one card per problem and a button that opens the place to fix it (on macOS the Accessibility or Screen Recording pane, after asking the system to prompt). Cards turn green by themselves. The command ends when everything passes, after 4 minutes without activity, or when it cannot run the checks. `--no-browser` prints the failures instead, as do SSH, MCP and machines without a display. `--only=<check,...>` runs some of the checks.
+- On macOS a denied permission now names the app that needs it, with its full path. macOS checks the program at the top of the process chain (the terminal, or `klark` inside a klark pane), not aos.
+
 ## v0.24.0 - 2026-12-20
 
 - `aos browser-ext`: run JavaScript in the pages of the browser you already use (Chrome, Edge, Brave, Vivaldi, Chromium 135+), through an extension that ships inside aos. `install` guides you through loading it once per profile (Developer mode, Load unpacked, Allow user scripts); aos changes no browser setting itself. `tabs`, `open`, `exec` (inline, `--file`, stdin, `--recipe`, `--input`), `listen` / `unlisten` for events from a page, `status`, `profiles`, `recipes`, `uninstall`. Several browsers and profiles at once.
