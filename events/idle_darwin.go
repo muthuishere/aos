@@ -1,6 +1,6 @@
 //go:build darwin
 
-package groups
+package events
 
 import (
 	"os/exec"
@@ -11,9 +11,9 @@ import (
 
 var hidIdleRe = regexp.MustCompile(`"HIDIdleTime" = (\d+)`)
 
-// userIdle reads IOHIDSystem's HIDIdleTime (nanoseconds since the last
+// Idle reads IOHIDSystem's HIDIdleTime (nanoseconds since the last
 // keyboard / mouse event).
-func userIdle() (time.Duration, bool) {
+func Idle() (time.Duration, bool) {
 	out, err := exec.Command("ioreg", "-c", "IOHIDSystem", "-d", "4", "-r", "-k", "HIDIdleTime").Output()
 	if err != nil {
 		return 0, false

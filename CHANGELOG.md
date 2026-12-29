@@ -2,6 +2,12 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## Unreleased
+
+- A Go library: `github.com/muthuishere/aos/events` follows memory, battery, network, screen lock, idle and wake in one process (`Parse`, `Watch`), and posts native notifications (`Notify`). No cgo. The `battery`, `power`, `notify` and idle commands now use it. Not done: on Windows it was compiled, never run; on macOS `aos watch lock` still reads the lock through CoreGraphics, and the library through `ioreg`.
+- `aos watch memory --below=10GB` (or `--below=15%`) waits until available memory falls below that.
+- MIT licence file (the npm package already said MIT).
+
 ## v0.24.0 - 2026-12-20
 
 - `aos browser-ext`: run JavaScript in the pages of the browser you already use (Chrome, Edge, Brave, Vivaldi, Chromium 135+), through an extension that ships inside aos. `install` guides you through loading it once per profile (Developer mode, Load unpacked, Allow user scripts); aos changes no browser setting itself. `tabs`, `open`, `exec` (inline, `--file`, stdin, `--recipe`, `--input`), `listen` / `unlisten` for events from a page, `status`, `profiles`, `recipes`, `uninstall`. Several browsers and profiles at once.

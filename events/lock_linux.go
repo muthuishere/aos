@@ -1,4 +1,4 @@
-package groups
+package events
 
 import (
 	"fmt"
@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// screenLocked asks systemd-logind for this session's LockedHint, which the
+// Locked asks systemd-logind for this session's LockedHint, which the
 // desktop's screen locker sets. Without logind the state is unknown.
-func screenLocked() (bool, error) {
+func Locked() (bool, error) {
 	id := os.Getenv("XDG_SESSION_ID")
 	args := []string{"show-session"}
 	if id != "" {

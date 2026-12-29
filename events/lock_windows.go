@@ -1,4 +1,4 @@
-package groups
+package events
 
 import (
 	"encoding/binary"
@@ -27,11 +27,11 @@ const (
 	uoiName           = 2
 )
 
-// screenLocked reads this session's lock state from WTS (WTSSessionInfoEx,
+// Locked reads this session's lock state from WTS (WTSSessionInfoEx,
 // Windows 8 and later). If WTS will not say, it asks which desktop receives
 // input: the lock screen runs on the Winlogon desktop, which an ordinary
 // process cannot even open.
-func screenLocked() (bool, error) {
+func Locked() (bool, error) {
 	if locked, ok := wtsLocked(); ok {
 		return locked, nil
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	machine "github.com/muthuishere/aos/events"
 	"github.com/muthuishere/aos/internal/cli"
 	"github.com/muthuishere/aos/internal/engine"
 	"github.com/muthuishere/aos/internal/obs"
@@ -35,7 +36,7 @@ const politeIdle = 5 * time.Second
 
 // idleFn reports how long since the last real keyboard / mouse input;
 // ok=false when this platform cannot tell (the guard then lets it through).
-var idleFn = userIdle
+var idleFn = machine.Idle
 
 // politeNow is the clock, swapped in tests.
 var politeNow = time.Now

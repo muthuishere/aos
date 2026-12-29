@@ -1,0 +1,34 @@
+package events
+
+import (
+	"errors"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// ReadMemory reads MemTotal and MemAvailable.
+func ReadMemory() (Memory, error) {
+	b, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return Memory{}, err
+	}
+	var m Memory
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
+		n, _ := strconv.ParseUint(f[1], 10, 64)
+		switch f[0] {
+		case "MemTotal:":
+			m.Total = n << 10
+		case "MemAvailable:":
+			m.Available = n << 10
+		}
+	}
+	if m.Total == 0 || m.Available == 0 {
+		return m, errors.New("/proc/meminfo does not say how much memory is available")
+	}
+	return m, nil
+}

@@ -17,3 +17,5 @@ func readBatteryHealth() (batteryHealth, error) {
 	}
 	return batteryHealth{}, nil
 }
+
+const powerSupplyDir = "/sys/class/power_supply"

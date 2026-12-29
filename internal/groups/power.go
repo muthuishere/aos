@@ -3,17 +3,14 @@ package groups
 import (
 	"fmt"
 
+	machine "github.com/muthuishere/aos/events"
 	"github.com/muthuishere/aos/internal/cli"
 )
 
 // powerState is the one reading both the `power` and `battery` groups render.
-type powerState struct {
-	OnAC       bool
-	HasBattery bool
-	Percent    int    // -1 when unknown
-	Status     string // charging, discharging, charged, unknown
-	Remaining  string // free-form, "" when the platform does not report it
-}
+type powerState = machine.Power
+
+func readPower() (powerState, error) { return machine.ReadPower() }
 
 func init() {
 	register(func(r *cli.Registry) {

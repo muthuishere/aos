@@ -75,13 +75,3 @@ func clipRunes(s string, n int) string {
 	r := []rune(s)
 	return string(r[:n-1]) + "…"
 }
-
-// notifySendArgs is the Linux notify-send line. "--" ends options so a title
-// starting with a dash is still text.
-func notifySendArgs(title, body string) []string {
-	args := []string{"--app-name=aos", "--", title}
-	if body != "" {
-		args = append(args, body)
-	}
-	return args
-}

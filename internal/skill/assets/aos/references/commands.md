@@ -2728,6 +2728,20 @@ aos watch lock --until=wake --timeout=8h
 # --until exits 0 when that state is reached (at once if already locked/unlocked), 3 on --timeout
 ```
 
+### `aos watch memory`
+
+Wait until the memory that programs can still take falls below a size or a percentage
+
+*display · blocking*
+
+```bash
+aos watch memory --below=<size|pct%> [--interval=<15s>] [--timeout=<dur>] [--json]
+aos watch memory --below=10GB && aos notify "Memory is low"
+aos watch memory --below=15% --timeout=1h --json
+# available memory: macOS free, speculative and inactive pages; Linux MemAvailable; Windows AvailPhys
+# exit 0 when it is below (at once if it already is), 3 on --timeout
+```
+
 ### `aos watch network`
 
 Print a JSON line when the machine goes online or offline or changes Wi-Fi network
