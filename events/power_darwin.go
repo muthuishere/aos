@@ -1,20 +1,19 @@
-package groups
+package events
 
 import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/muthuishere/aos/internal/sys"
 )
 
 // pmsetBattery matches the battery line of `pmset -g batt`, e.g.
 // ` -InternalBattery-0 (id=1234)	87%; discharging; 3:41 remaining present: true`
 var pmsetBattery = regexp.MustCompile(`(\d+)%; ([^;]+);\s*([0-9:]+|\(no estimate\))?`)
 
-func readPower() (powerState, error) {
-	state := powerState{Percent: -1}
-	out, err := sys.Output("pmset", "-g", "batt")
+// ReadPower reads the power source and the battery.
+func ReadPower() (Power, error) {
+	state := Power{Percent: -1}
+	out, err := output("pmset", "-g", "batt")
 	if err != nil {
 		return state, err
 	}

@@ -22,13 +22,3 @@ func TestNotifyText(t *testing.T) {
 		t.Errorf("title not clipped to 63 runes: %d", utf8.RuneCountInString(long))
 	}
 }
-
-func TestNotifySendArgs(t *testing.T) {
-	got := strings.Join(notifySendArgs("-x", "body"), "|")
-	if got != "--app-name=aos|--|-x|body" {
-		t.Errorf("got %q", got)
-	}
-	if got := notifySendArgs("t", ""); len(got) != 3 {
-		t.Errorf("empty body should be left out: %v", got)
-	}
-}

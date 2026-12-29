@@ -2,6 +2,14 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## v0.25.0 - 2026-12-29
+
+- A Go library: `github.com/muthuishere/aos/events` follows memory, battery, network, screen lock, idle and wake in one process (`Parse`, `Forms`, `Check`, `Watch`), and posts native notifications (`Notify`). No cgo, on macOS, Windows and Linux. The `battery`, `power`, `notify` and idle commands now use it. See docs/adr/0010-public-events-package.md.
+- `aos watch memory --below=10GB` (or `--below=15%`) waits until available memory falls below that: exit 0 when it is, 3 on `--timeout`; `--json` for one JSON line. It needs no screen and reads the machine aos runs on (inside WSL that is WSL, over SSH the server).
+- `aos notify`: a title or body with emoji is cut to what Windows shows without leaving half a character.
+- MIT licence file (the npm package already said MIT).
+- Not done: on Windows the notification was not looked at on a real desktop from the library, and the locked screen was never tried; the locked screen on macOS was tested with sample text only, not a really locked screen (`aos watch lock` still reads it through CoreGraphics, the library through `ioreg`); going offline and a real sleep and wake were not tried on macOS or Windows.
+
 ## v0.24.0 - 2026-12-20
 
 - `aos browser-ext`: run JavaScript in the pages of the browser you already use (Chrome, Edge, Brave, Vivaldi, Chromium 135+), through an extension that ships inside aos. `install` guides you through loading it once per profile (Developer mode, Load unpacked, Allow user scripts); aos changes no browser setting itself. `tabs`, `open`, `exec` (inline, `--file`, stdin, `--recipe`, `--input`), `listen` / `unlisten` for events from a page, `status`, `profiles`, `recipes`, `uninstall`. Several browsers and profiles at once.

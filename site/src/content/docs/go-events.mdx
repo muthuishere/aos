@@ -1,0 +1,64 @@
+---
+title: Machine events in Go
+description: The events package follows memory, battery, network, screen lock, idle time and wake in one Go process, without cgo.
+---
+
+`github.com/muthuishere/aos/events` follows memory, battery, network, screen lock, idle and wake in one process, and builds with `CGO_ENABLED=0` on macOS, Windows and Linux. From a shell, use [`aos watch`](/aos/watching/).
+
+```sh
+go get github.com/muthuishere/aos@latest
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/muthuishere/aos/events"
+)
+
+func main() {
+	var conds []events.Condition
+	for _, s := range []string{"memory below 10GB", "network offline", "wake"} {
+		c, err := events.Parse(s)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := events.Check(c); err != nil {
+			log.Fatal(err) // this machine cannot report it
+		}
+		conds = append(conds, c)
+	}
+	events.Watch(context.Background(), conds, 5*time.Second, func(e events.Event) {
+		fmt.Println(e.Condition, "-", e.Detail)
+		go events.Notify("aos", e.Detail, false)
+	})
+}
+```
+
+## Conditions
+
+| condition | fires |
+|---|---|
+| `memory below 10GB`, `memory below 15%` | when available memory falls below it, and again only after it has recovered |
+| `battery below 20%` | the same, and only while the machine is not on mains |
+| `idle 10m` | after that long without a key or the mouse (1 minute or more), once until the person is back |
+| `network online`, `network offline` | when it changes, not for the state at the start |
+| `screen locked`, `screen unlocked` | when it changes, not for the state at the start |
+| `wake` | after the machine slept for more than about 30 seconds |
+
+`events.Forms` holds the same list.
+
+## Good to know
+
+- `Watch` blocks until its context ends, and calls your function on its own goroutine. Start a goroutine for slow work: `Notify` takes 8 seconds on Windows.
+- Memory, battery and idle time are read at most every 15 seconds.
+- `network` checks that there is a route and an address. It sends nothing, so it cannot tell that the internet behind the router is down.
+- `wake` is a jump in the clock, so setting the clock forward counts as one.
+- On Linux, idle time needs `xprintidle` (X11), the lock needs `loginctl`, and `Notify` needs `notify-send` or `gdbus`, otherwise it returns `events.ErrNoNotifier`.
+- Single readings: `ReadMemory`, `ReadPower`, `Online`, `Locked`, `Idle`.
+- It reads the machine the program runs on. Inside WSL that is WSL, not Windows.

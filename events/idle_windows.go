@@ -1,6 +1,6 @@
 //go:build windows
 
-package groups
+package events
 
 import (
 	"time"
@@ -15,8 +15,8 @@ var (
 	procGetTickCount     = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetTickCount")
 )
 
-// userIdle: GetLastInputInfo, the tick of the last input in this session.
-func userIdle() (time.Duration, bool) {
+// Idle: GetLastInputInfo, the tick of the last input in this session.
+func Idle() (time.Duration, bool) {
 	info := struct{ CbSize, DwTime uint32 }{CbSize: 8}
 	if r, _, _ := procGetLastInputInfo.Call(uintptr(unsafe.Pointer(&info))); r == 0 {
 		return 0, false

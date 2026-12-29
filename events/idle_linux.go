@@ -1,23 +1,21 @@
 //go:build linux
 
-package groups
+package events
 
 import (
-	"os/exec"
 	"strconv"
-	"strings"
 	"time"
 )
 
-// userIdle: xprintidle (XScreenSaver extension) on X11. Without it (or
+// Idle: xprintidle (XScreenSaver extension) on X11. Without it (or
 // on Wayland) the idle time is unknown and the polite guard lets input
 // through; `aos doctor` says so.
-func userIdle() (time.Duration, bool) {
-	out, err := exec.Command("xprintidle").Output()
+func Idle() (time.Duration, bool) {
+	out, err := output("xprintidle")
 	if err != nil {
 		return 0, false
 	}
-	ms, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	ms, err := strconv.ParseInt(out, 10, 64)
 	if err != nil {
 		return 0, false
 	}

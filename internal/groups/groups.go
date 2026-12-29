@@ -38,7 +38,7 @@ var guiGroups = map[string]bool{
 	"remote":     true, // sharing a screen needs a screen
 	"subtitle":   true,
 	"tab":        true,
-	// The whole watch group is GUI, not just `watch window`: a clipboard
+	// The watch group is GUI (but see screenless), not just `watch window`: a clipboard
 	// watcher on a headless machine would spin for the life of the process,
 	// warning every tick, which is far worse than one clear refusal.
 	"watch":  true,
@@ -54,6 +54,12 @@ var guiRoutes = map[string]bool{
 	"system logout": true,
 }
 
+// screenless are the individual commands in GUI groups that need no session.
+// Memory is watched on servers as much as on desktops.
+var screenless = map[string]bool{
+	"watch memory": true,
+}
+
 // Register wires every built-in group into the registry, then stamps the
 // display requirement in one place so a new command in a GUI group cannot
 // forget it.
@@ -62,7 +68,7 @@ func Register(r *cli.Registry) {
 		fn(r)
 	}
 	for _, cmd := range r.Commands() {
-		if guiGroups[cmd.Group] || guiRoutes[cmd.Route()] {
+		if (guiGroups[cmd.Group] || guiRoutes[cmd.Route()]) && !screenless[cmd.Route()] {
 			cmd.NeedsDisplay = true
 		}
 	}

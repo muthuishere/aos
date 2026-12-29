@@ -1,4 +1,4 @@
-package groups
+package events
 
 import (
 	"strconv"
@@ -20,8 +20,9 @@ type systemPowerStatus struct {
 
 var procGetSystemPowerStatus = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemPowerStatus")
 
-func readPower() (powerState, error) {
-	state := powerState{Percent: -1}
+// ReadPower reads the power source and the battery.
+func ReadPower() (Power, error) {
+	state := Power{Percent: -1}
 	var s systemPowerStatus
 	if r, _, err := procGetSystemPowerStatus.Call(uintptr(unsafe.Pointer(&s))); r == 0 {
 		return state, err
