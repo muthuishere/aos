@@ -14,6 +14,7 @@ func ReadMemory() (Memory, error) {
 		return Memory{}, err
 	}
 	var m Memory
+	known := false // zero available is a reading too
 	for _, l := range strings.Split(string(b), "\n") {
 		f := strings.Fields(l)
 		if len(f) < 2 {
@@ -24,10 +25,10 @@ func ReadMemory() (Memory, error) {
 		case "MemTotal:":
 			m.Total = n << 10
 		case "MemAvailable:":
-			m.Available = n << 10
+			m.Available, known = n<<10, true
 		}
 	}
-	if m.Total == 0 || m.Available == 0 {
+	if m.Total == 0 || !known {
 		return m, errors.New("/proc/meminfo does not say how much memory is available")
 	}
 	return m, nil

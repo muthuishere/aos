@@ -26,6 +26,7 @@ func init() {
 				"aos watch memory --below=10GB && aos notify \"Memory is low\"",
 				"aos watch memory --below=15% --timeout=1h --json",
 				"# available memory: macOS free, speculative and inactive pages; Linux MemAvailable; Windows AvailPhys",
+				"# read where aos runs: inside WSL the memory of WSL, over SSH the server's",
 				"# exit 0 when it is below (at once if it already is), 3 on --timeout",
 			},
 			Run: runWatchMemory,

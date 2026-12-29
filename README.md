@@ -431,6 +431,22 @@ for _, l := range lines {
 }
 ```
 
+## Machine events as a Go library
+
+`github.com/muthuishere/aos/events` follows memory, battery, network, screen lock, idle and wake in one process, and builds with `CGO_ENABLED=0` on macOS, Windows and Linux. `events.Forms` lists the conditions; `events.Check` says when this machine cannot report one.
+
+```go
+low, err := events.Parse("memory below 10GB")
+if err != nil {
+	log.Fatal(err)
+}
+events.Watch(ctx, []events.Condition{low}, 5*time.Second, func(e events.Event) {
+	go events.Notify("Memory is low", e.Detail, false)
+})
+```
+
+As a command, one condition at a time: `aos watch memory --below=10GB`. More in [the docs](https://muthuishere.github.io/aos/go-events/).
+
 ## How it is put together
 
 | Layer | Where | What it does |

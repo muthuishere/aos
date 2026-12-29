@@ -62,7 +62,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `trash` |  | `size`, `empty` |
 | `update` |  | `aos update` |
 | `version` |  | `aos version` |
-| `watch` | `tab`, `clipboard`, `window`, `battery`, `device`, `display`, `idle`, `lock`, `memory`, `network`, `camera`, `mic` | `file`, `process`, `url` |
+| `watch` | `tab`, `clipboard`, `window`, `battery`, `device`, `display`, `idle`, `lock`, `network`, `camera`, `mic` | `file`, `memory`, `process`, `url` |
 | `webapp` | `open` |  |
 | `window` | `desktop`, `list`, `focus`, `move`, `resize`, `wait`, `zones`, `arrange`, `save`, `elements`, `text` |  |
 

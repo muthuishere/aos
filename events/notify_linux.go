@@ -1,7 +1,5 @@
 package events
 
-import "errors"
-
 // notify uses notify-send (libnotify), else the freedesktop notification service over D-Bus directly.
 // The desktop's own notification sound applies.
 func notify(title, body string, _ bool) error {
@@ -18,6 +16,3 @@ func notify(title, body string, _ bool) error {
 	}
 	return ErrNoNotifier
 }
-
-// ErrNoNotifier says that this machine has nothing to post a notification with.
-var ErrNoNotifier = errors.New("a notification needs notify-send (libnotify) or gdbus; install libnotify-bin")

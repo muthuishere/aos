@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
+	"unicode/utf16"
 )
 
 // Power is one reading of the power source and the battery.
@@ -30,30 +30,48 @@ type Memory struct {
 	Available uint64 // what programs can still take without swapping: free memory and cache that can go
 }
 
-// Online says whether the machine has a way out to a network. It sends nothing, so it cannot tell that
-// the network behind it is down.
+// Online says whether the machine has a way out to a network: a route, and an address of its own to use
+// on it. It sends nothing, so it cannot tell that the network behind it is down.
 func Online() bool {
 	for _, a := range []string{"192.0.2.1:9", "[2001:db8::1]:9"} { // documentation addresses
-		if c, err := net.Dial("udp", a); err == nil {
-			c.Close()
+		c, err := net.Dial("udp", a)
+		if err != nil {
+			continue
+		}
+		own, ok := c.LocalAddr().(*net.UDPAddr)
+		c.Close()
+		// A link-local address (fe80::, 169.254.x) is what an interface has without a network.
+		if ok && own.IP.IsGlobalUnicast() {
 			return true
 		}
 	}
 	return false
 }
 
-// Notify posts a native notification. On Windows it returns when the notification has been shown, after
-// a few seconds.
+// ErrNoNotifier is what Notify returns on a Linux machine that has nothing to post a notification with.
+var ErrNoNotifier = errors.New("a notification needs notify-send (libnotify) or gdbus; install libnotify-bin")
+
+// Notify posts a native notification. The title is cut to 63 and the body to 255 UTF-16 units, which is
+// what Windows shows. On Windows it returns when the notification has been shown, after 8 seconds, so
+// call it in a goroutine from a Watch callback. On Linux the desktop decides about the sound.
 func Notify(title, body string, sound bool) error {
-	return notify(clip(strings.TrimSpace(title), 63), clip(strings.TrimSpace(body), 255), sound)
+	return notify(clip(title, 63), clip(body, 255), sound)
 }
 
-// clip cuts text to what every platform shows, not in the middle of a character.
+// clip trims text and cuts it to n UTF-16 units, not in the middle of a character. A NUL cannot be
+// passed to any of the platforms.
 func clip(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\x00", ""))
+	if len(utf16.Encode([]rune(s))) <= n {
 		return s
 	}
-	return string([]rune(s)[:n-1]) + "…"
+	used := 0
+	for i, r := range s {
+		if used += len(utf16.Encode([]rune{r})); used > n-1 {
+			return s[:i] + "…"
+		}
+	}
+	return s
 }
 
 // notifySendArgs is the Linux notify-send line. "--" ends options so a title starting with a dash is
@@ -76,7 +94,20 @@ type Condition struct {
 	text  string
 }
 
-func (c Condition) String() string { return c.text }
+// String is the condition as Parse was given it, or in the same words when it was not made by Parse.
+func (c Condition) String() string {
+	switch {
+	case c.text != "":
+		return c.text
+	case c.Pct > 0:
+		return c.Kind + " below " + strconv.Itoa(c.Pct) + "%"
+	case c.Kind == "memory":
+		return "memory below " + strconv.FormatFloat(float64(c.Bytes)/(1<<20), 'f', -1, 64) + "MB"
+	case c.Kind == "idle":
+		return "idle " + c.For.String()
+	}
+	return strings.TrimSpace(c.Kind + " " + c.State)
+}
 
 // Forms are the conditions Parse takes.
 var Forms = []string{"memory below 10GB", "memory below 15%", "battery below 20%", "network online", "network offline",
@@ -137,7 +168,7 @@ func ParseBytes(s string) (uint64, error) {
 	}{{"TB", 1 << 40}, {"GB", 1 << 30}, {"MB", 1 << 20}} {
 		if num, ok := strings.CutSuffix(v, u.name); ok {
 			f, err := strconv.ParseFloat(strings.TrimSpace(num), 64)
-			if err != nil || !(f > 0 && f < 1<<20) {
+			if err != nil || !(f*u.n >= 1 && f < 1<<20) {
 				break
 			}
 			return uint64(f * u.n), nil
@@ -157,8 +188,8 @@ type Event struct {
 	Detail    string // the reading, in words: "8.3 GB of 48.0 GB available"
 }
 
-// Sample is what was read of the machine at one moment. A field that was not read is nil.
-type Sample struct {
+// sample is what was read of the machine at one moment. A field that was not read is nil.
+type sample struct {
 	At     time.Time
 	Memory *Memory
 	Power  *Power
@@ -180,7 +211,7 @@ type tracker struct {
 // sleepGap is how late a sample must be before the machine is taken to have slept.
 const sleepGap = 30 * time.Second
 
-func (t *tracker) step(s Sample, every time.Duration) (string, bool) {
+func (t *tracker) step(s sample, every time.Duration) (string, bool) {
 	level := func(under, recovered bool, detail string) (string, bool) {
 		if t.on {
 			t.on = !recovered
@@ -203,8 +234,14 @@ func (t *tracker) step(s Sample, every time.Duration) (string, bool) {
 		if t.c.Pct > 0 {
 			limit = s.Memory.Total / 100 * uint64(t.c.Pct)
 		}
+		// Recovered is a tenth above the limit, but never more than halfway to the total: a limit near the
+		// total would otherwise never fire a second time.
+		margin := limit / 10
+		if limit < s.Memory.Total {
+			margin = min(margin, (s.Memory.Total-limit)/2)
+		}
 		a := s.Memory.Available
-		return level(a < limit, a > limit+limit/10, GB(a)+" of "+GB(s.Memory.Total)+" available")
+		return level(a < limit, a >= limit+margin, GB(a)+" of "+GB(s.Memory.Total)+" available")
 	case "battery":
 		if s.Power == nil || !s.Power.HasBattery || s.Power.Percent < 0 {
 			return "", false
@@ -239,9 +276,18 @@ func (t *tracker) step(s Sample, every time.Duration) (string, bool) {
 // slow readings start a program on macOS, and do not change from one second to the next.
 const slow = 15 * time.Second
 
-// Watch reads the machine every so often and calls fn for each condition that comes true, until ctx
-// ends. Only what the conditions need is read. A reading that fails is tried again at the next turn;
-// Check tells beforehand what this machine cannot say. fn must not block for long.
+// Watch reads the machine every so often (at least a second) and calls fn for each condition that comes
+// true, until ctx ends. It blocks; with no conditions it returns at once. Only what the conditions need
+// is read, and memory, battery and idle time at most every 15 seconds. A reading that fails is tried
+// again at the next turn; Check tells beforehand what this machine cannot say.
+//
+// A level (memory, battery, idle) fires when it is reached, also when it already is at the start, and
+// again only after it has recovered. The network and the screen fire when they change, not for the state
+// they are in at the start. The battery does not fire while the machine is on mains. Wake is a gap of
+// more than 30 seconds in the clock, so setting the clock forward counts as one.
+//
+// fn runs on the goroutine of Watch: nothing is read while it runs, and one that blocks for more than
+// 30 seconds looks like a wake. Start a goroutine for slow work.
 func Watch(ctx context.Context, conds []Condition, every time.Duration, fn func(Event)) {
 	if len(conds) == 0 {
 		return
@@ -259,7 +305,10 @@ func Watch(ctx context.Context, conds []Condition, every time.Duration, fn func(
 	defer tick.Stop()
 	var lastSlow time.Time
 	for {
-		s := Sample{At: time.Now()}
+		if ctx.Err() != nil {
+			return
+		}
+		s := sample{At: time.Now()}
 		if s.At.Sub(lastSlow) >= slow {
 			lastSlow = s.At
 			if need["memory"] {
@@ -288,6 +337,9 @@ func Watch(ctx context.Context, conds []Condition, every time.Duration, fn func(
 			s.Online = &o
 		}
 		for i, t := range ts {
+			if ctx.Err() != nil {
+				return
+			}
 			if detail, ok := t.step(s, every); ok {
 				fn(Event{Index: i, Condition: t.c, At: s.At, Detail: detail})
 			}
@@ -319,6 +371,9 @@ func Check(c Condition) error {
 		if _, ok := Idle(); !ok {
 			return errors.New("this machine cannot report idle time (on Linux it needs xprintidle on X11)")
 		}
+	case "network", "wake":
+	default:
+		return fmt.Errorf("%q is not a kind of event", c.Kind)
 	}
 	return nil
 }

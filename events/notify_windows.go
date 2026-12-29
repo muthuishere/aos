@@ -1,6 +1,7 @@
 package events
 
 import (
+	"runtime"
 	"time"
 	"unsafe"
 
@@ -55,6 +56,9 @@ func notify(title, body string, sound bool) error {
 	if body == "" {
 		body = " " // a balloon with an empty body is not shown
 	}
+	// A window belongs to the thread that made it: only that one can destroy it.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	static, _ := windows.UTF16PtrFromString("STATIC")
 	hwndMessage := ^uintptr(2) // HWND_MESSAGE (-3)
 	hwnd, _, err := procCreateWindow.Call(0, uintptr(unsafe.Pointer(static)), 0, 0, 0, 0, 0, 0, hwndMessage, 0, 0, 0)

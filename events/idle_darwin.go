@@ -3,7 +3,6 @@
 package events
 
 import (
-	"os/exec"
 	"regexp"
 	"strconv"
 	"time"
@@ -14,15 +13,15 @@ var hidIdleRe = regexp.MustCompile(`"HIDIdleTime" = (\d+)`)
 // Idle reads IOHIDSystem's HIDIdleTime (nanoseconds since the last
 // keyboard / mouse event).
 func Idle() (time.Duration, bool) {
-	out, err := exec.Command("ioreg", "-c", "IOHIDSystem", "-d", "4", "-r", "-k", "HIDIdleTime").Output()
+	out, err := output("ioreg", "-c", "IOHIDSystem", "-d", "4", "-r", "-k", "HIDIdleTime")
 	if err != nil {
 		return 0, false
 	}
-	m := hidIdleRe.FindSubmatch(out)
+	m := hidIdleRe.FindStringSubmatch(out)
 	if m == nil {
 		return 0, false
 	}
-	n, err := strconv.ParseInt(string(m[1]), 10, 64)
+	n, err := strconv.ParseInt(m[1], 10, 64)
 	if err != nil {
 		return 0, false
 	}

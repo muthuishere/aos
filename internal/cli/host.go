@@ -48,13 +48,15 @@ var hostTable = map[string]bool{
 	// The person's screen lock, and whether their machine slept.
 	"watch lock": true,
 	// Input idle time is the person's, at the host's keyboard.
-	"watch idle": true, "watch battery": true, "watch memory": true,
+	"watch idle": true, "watch battery": true,
 	// Online, offline and Wi-Fi changes of the machine the person sits at.
 	"watch network": true,
 
 	// The agent's own machine.
 	"exec": false, "batch": false, "code": false, "process": false, "file": false, "pkg": false, "service": false,
-	"watch file": false, "watch process": false, "watch url": false, "network": false, "trash": false, "battery": true, "power": true, "disk": true,
+	// The memory its own programs run out of: inside WSL that is the WSL machine's.
+	"watch memory": false,
+	"watch file":   false, "watch process": false, "watch url": false, "network": false, "trash": false, "battery": true, "power": true, "disk": true,
 	"system": false, "skill": false, "adapters": false, "obs": false,
 	"serve": false, "headless": false, "debug": false, "completion": false,
 	"version": false, "update": false, "ocr": false, "doctor": false, "install": false, "uninstall": false,

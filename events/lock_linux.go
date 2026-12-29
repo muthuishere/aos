@@ -3,8 +3,6 @@ package events
 import (
 	"fmt"
 	"os"
-	"os/exec"
-	"strings"
 )
 
 // Locked asks systemd-logind for this session's LockedHint, which the
@@ -16,9 +14,9 @@ func Locked() (bool, error) {
 		args = append(args, id)
 	}
 	args = append(args, "--property=LockedHint", "--value")
-	out, err := exec.Command("loginctl", args...).Output()
+	out, err := output("loginctl", args...)
 	if err != nil {
 		return false, fmt.Errorf("lock state needs systemd-logind (loginctl): %v", err)
 	}
-	return strings.TrimSpace(string(out)) == "yes", nil
+	return out == "yes", nil
 }

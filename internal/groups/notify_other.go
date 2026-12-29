@@ -11,7 +11,7 @@ import (
 
 func postNotification(title, body string, sound bool) error {
 	err := machine.Notify(title, body, sound)
-	if noNotifier != nil && errors.Is(err, noNotifier) {
+	if errors.Is(err, machine.ErrNoNotifier) {
 		return &cli.ExitError{Code: 2, Message: "`notify`: " + err.Error()}
 	}
 	return err

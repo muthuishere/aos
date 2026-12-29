@@ -68,6 +68,7 @@ export default defineConfig({
 						{ label: 'WSL and SSH (the host)', slug: 'host' },
 						{ label: 'Extending it', slug: 'extending' },
 						{ label: 'Waiting for things (watch)', slug: 'watching' },
+						{ label: 'Machine events in Go', slug: 'go-events' },
 						{ label: 'Serving files', slug: 'serve-files' },
 						{ label: 'Watching a machine', slug: 'remote-share' },
 						{ label: 'Recording a demo', slug: 'capture-video' },
