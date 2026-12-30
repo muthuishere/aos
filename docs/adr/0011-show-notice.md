@@ -69,13 +69,15 @@ same user: that one can move the mouse too.
 be a script in any language:
 
 ```
-aos show notice "Deploy is ready" --button go=Deploy --button later=Later --handler ./deploy.py -- --env staging
-./deploy.py go n-81c2ab04 --env staging        # what aos starts
+aos show notice "Deploy is ready" --button go=Deploy --button later=Later --handler=./deploy.py -- --env staging
+./deploy.py --env staging go n-81c2ab04        # what aos starts
 ```
 
-- Its arguments are the answer (a button's ID, `timeout` or `closed`), the
-  notice's ID, then everything after `--`. The same is in `AOS_ANSWER` and
-  `AOS_ID`, and the whole answer is JSON on its stdin.
+- Its arguments are everything after `--`, then the answer (a button's ID,
+  `timeout` or `closed`) and the notice's ID. The answer comes last so that
+  `--handler=python -- deploy.py` works, which Windows needs for scripts. The
+  same is in `AOS_ANSWER` and `AOS_ID`, and the whole answer is JSON on stdin.
+- It is looked up before the notice is shown.
 - It is started directly, not through a shell, so no text can turn into a command.
 - It runs where `aos` was called, also when the window shows on another machine.
 - `aos` waits for it and passes on its output. Its exit code becomes `aos`'s.
