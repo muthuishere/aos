@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>aos</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --quiet: light-dark(#5c5c5c, #a8a8a8); }
+  body { font: 14px/1.45 system-ui, sans-serif; width: 280px; margin: 0; padding: 14px 16px; box-sizing: border-box; }
+  #state { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 0; }
+  #dot { width: 9px; height: 9px; border-radius: 50%; background: #999; flex: none; }
+  .on #dot { background: #22a35a; }
+  .busy #dot { background: #d99a1c; }
+  #why { color: var(--quiet); margin: 4px 0 12px; min-height: 2.9em; }
+  button { font: inherit; font-weight: 600; width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+  label { display: flex; gap: 8px; align-items: baseline; margin-top: 12px; }
+  form { border-top: 1px solid var(--line); margin: 12px 0 0; padding-top: 12px; }
+  form label { margin: 0 0 6px; font-weight: 600; }
+  form div { display: flex; gap: 8px; }
+  form button { width: auto; padding: 3px 12px; }
+  #saved { color: var(--quiet); margin: 6px 0 0; overflow-wrap: anywhere; }
+  form input { font: inherit; flex: 1; min-width: 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; }
+  #scripts { margin: 12px 0 0; }
+</style>
+<div id="box">
+  <p id="state" role="status"><span id="dot"></span><span id="what">...</span></p>
+  <p id="why"></p>
+  <button id="go">Connect now</button>
+  <p id="scripts" hidden><b>Allow user scripts</b> is off, so aos can list and open tabs but run nothing. <a href="#">Open the switch</a></p>
+  <label><input type="checkbox" id="manual"> Connect only when I click</label>
+  <form id="rename">
+    <label for="name">Name of this browser</label>
+    <div><input id="name" maxlength="40" spellcheck="false" autocomplete="off"><button id="save" disabled>Save</button></div>
+    <p id="saved" role="status"></p>
+  </form>
+</div>
+<script src="popup.js"></script>
+</html>

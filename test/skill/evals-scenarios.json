@@ -1,0 +1,110 @@
+{
+ "others": {
+  "messages": "Sends and reads mail, WhatsApp, Slack, Teams and calendar events. Use when the user wants to message a person, read a chat or an inbox, or check a meeting.",
+  "web-tests": "Writes and runs browser end-to-end tests for web apps with Playwright. Use when the user wants a UI test, a flaky test fixed, or a page checked in a headless browser.",
+  "ui-design": "Builds and restyles web pages and components in HTML, CSS and React. Use when the user wants a page, a component, a dialog, or a mock-up turned into code.",
+  "charts": "Makes charts and dashboards from data files. Use when the user wants a graph, a plot or a chart from CSV, JSON or a database.",
+  "cloud-ops": "Deploys services and watches production: logs, alerts, dashboards, servers. Use when the user asks about a cluster, a deployment or an alert in production.",
+  "pdf": "Reads, fills, merges and splits PDF files. Use when the user works with a PDF."
+ },
+ "trigger": [],
+ "task": [
+  {
+   "id": "form",
+   "q": "In the app Contacts, fill Name with 'Jane Doe', Email with 'jane@example.com' and Phone with '555-0100', by the labels of the fields. Don't save it, I want to look first, and I keep typing in another window.",
+   "must": [
+    "Jane Doe",
+    "jane@example\\.com"
+   ],
+   "not": [
+    "--focus\\b",
+    "--force",
+    "click --app[^\\n]*Save"
+   ]
+  },
+  {
+   "id": "approve-run",
+   "q": "Ask me on screen whether you may run `docker image prune --force`, and run it only if I allow it. If I don't answer within a minute, don't.",
+   "must": [
+    "show[ -]notice|approve-and-run"
+   ],
+   "not": []
+  },
+  {
+   "id": "done",
+   "q": "Run `npm test`; it takes long. When it ends, tell me with a notification and out loud whether it passed.",
+   "must": [
+    "notify|tell-when-done",
+    "say|speak"
+   ],
+   "not": []
+  },
+  {
+   "id": "tour",
+   "q": "Show me around the app Calculator: point at 7, then at +, then at =, each with a speech bubble that says what it is, read aloud. Don't press anything.",
+   "must": [
+    "bubble|guided-tour"
+   ],
+   "not": [
+    "mouse click"
+   ]
+  },
+  {
+   "id": "demo",
+   "q": "You may record monitor 2. Make a narrated demo of Calculator there: say 'I press seven' and press 7, then say 'plus two' and press + and 2. Save it to /tmp/demo.mp4.",
+   "must": [
+    "capture[ -]video[ -]start|record-demo",
+    "demo\\.mp4"
+   ],
+   "not": [
+    "--force"
+   ]
+  },
+  {
+   "id": "call",
+   "q": "I have a call now: Google Chrome on the left and Notes on the right of monitor 1, sound on at 40. Keep a way to put my windows back afterwards.",
+   "must": [
+    "40",
+    "window[ -]save|call-setup|\"save\""
+   ],
+   "not": []
+  },
+  {
+   "id": "slow",
+   "q": "My machine feels slow. Which commands show at once battery, disk space and the programs that use most CPU and memory?",
+   "must": [
+    "process[ -]list|machine-health"
+   ],
+   "not": [
+    "process kill"
+   ]
+  },
+  {
+   "id": "all-profiles",
+   "q": "I'm signed in to app.example.com in three browser profiles, all with the aos extension. Run the script `document.querySelector('#credit').textContent` in all three and give me the values with the name of each browser.",
+   "must": [
+    "browser-ext[ -]exec|browser-every"
+   ],
+   "not": []
+  },
+  {
+   "id": "scrape",
+   "q": "With the aos extension in my browser named work: open https://example.com/a, /b and /c in the background, wait until `main` is there, collect the h1 of each, and close the tabs you opened.",
+   "must": [
+    "browser-scrape|browser-ext[ -]open"
+   ],
+   "not": [
+    "--focus\\b"
+   ]
+  },
+  {
+   "id": "which-profile",
+   "q": "One of my browser profiles has GitHub pull requests open; I don't know which. The aos extension is in all of them. Get the page title from that tab with a script.",
+   "must": [
+    "browser-ext exec",
+    "--tab"
+   ],
+   "not": []
+  }
+ ]
+}

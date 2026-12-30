@@ -28,7 +28,18 @@ type Instance struct {
 	Labels       map[string]string `json:"labels,omitempty"`
 	Connected    bool              `json:"connected"`
 	LastSeen     time.Time         `json:"last_seen"`
+	// Missing: the last server waited for it long enough and it did not come,
+	// so it is not waited for again until it has connected.
+	Missing bool `json:"missing,omitempty"`
+	// Expected: it should connect by itself soon. Only the running server knows.
+	Expected bool `json:"expected,omitempty"`
+	// Unwatched: Options.Alive said it was not running while it was connected,
+	// so for this one it cannot tell.
+	Unwatched bool `json:"unwatched,omitempty"`
 }
+
+// Manual reports whether the instance connects only when a person says so.
+func (i Instance) Manual() bool { return i.Labels["connect"] == "manual" }
 
 // Can reports whether the instance declared a capability.
 func (i Instance) Can(name string) bool {
@@ -40,13 +51,14 @@ func (i Instance) Can(name string) bool {
 	return false
 }
 
-// Target picks an instance. Every field that is set must match: ID is a
-// prefix, and labels match whole values without regard to case.
+// Target picks an instance. ID is its name, its ID, or the start of its ID as
+// it is shown (shortID characters or more, so that it is not taken for a name).
 type Target struct {
-	App    string            `json:"app,omitempty"`
-	ID     string            `json:"id,omitempty"`
-	Labels map[string]string `json:"labels,omitempty"`
+	App string `json:"app,omitempty"`
+	ID  string `json:"id,omitempty"`
 }
+
+const shortID = 8
 
 // Error is a failure with a code the caller can act on.
 type Error struct {
@@ -64,6 +76,7 @@ func errf(code, format string, args ...any) *Error {
 // Error codes the server itself produces. Add-ons add their own.
 const (
 	CodeNoInstance   = "no_instance"  // nothing matching is connected
+	CodeManual       = "manual"       // the instance connects only by hand
 	CodeAmbiguous    = "ambiguous"    // several instances match
 	CodeDisconnected = "disconnected" // the app went away before it answered
 	CodeTimeout      = "timeout"
@@ -94,10 +107,6 @@ type message struct {
 	Event  string          `json:"event,omitempty"`
 	Data   json.RawMessage `json:"data,omitempty"`
 	Reason string          `json:"reason,omitempty"`
-
-	// pair
-	Session string            `json:"session,omitempty"`
-	Labels  map[string]string `json:"labels,omitempty"`
 }
 
 // Request is one question for one instance.

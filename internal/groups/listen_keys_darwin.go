@@ -21,6 +21,11 @@ var holdKeyCodes = map[string]int{
 	"f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
 }
 
+// escReader reads whether Esc is down now.
+func escReader() (down func() (bool, error), stop func()) {
+	return func() (bool, error) { return C.aosKeyDown(53) != 0, nil }, func() {}
+}
+
 // holdState reads the keyboard as it is now: no event tap, nothing taken from other apps.
 func holdState(key string) (mods uint8, down bool, err error) {
 	flags := uint64(C.aosModifierFlags())

@@ -38,6 +38,11 @@ type Command struct {
 	Platforms   []string // nil means every platform; else darwin/windows/linux
 	Run         Runner
 
+	// Forward replaces the plain hand-over when the command runs on another
+	// machine: it gets the arguments and calls host with those to send. For a
+	// command that has a part to do on this side.
+	Forward func(c *Ctx, args []string, host func(c *Ctx, args []string) int) int
+
 	// Binary is set for commands discovered from an external executable
 	// instead of compiled in. Run is nil in that case.
 	Binary string

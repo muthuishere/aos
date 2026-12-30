@@ -71,12 +71,7 @@ func TestServerProcess(t *testing.T) {
 		}
 		return is, pid
 	}
-	// Nothing here starts a browser: --no-open, and the program is an empty file.
-	exe, data := filepath.Join(home, "browser.exe"), filepath.Join(home, "data")
-	if err := os.WriteFile(exe, nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	setup := []string{"install", "--exe=" + exe, "--data-dir=" + data, "--no-open", "--no-wait"}
+	setup := []string{"install", "--no-wait"}
 
 	if is, _ := running(); is {
 		t.Fatal("running before anything needed it")

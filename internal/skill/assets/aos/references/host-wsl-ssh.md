@@ -1,5 +1,12 @@
 # The host: WSL and SSH
 
+Contents:
+
+- First: find out where you are
+- WSL
+- SSH (you are on a server, the screen is the person's laptop)
+- Override
+
 Screen commands run on the **host**, the machine whose screen the person sees.
 Everything else runs where you are. Output, JSON and exit codes are identical,
 so write commands the same way in every case.
@@ -18,7 +25,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `batch` |  | `aos batch`, `verbs` |
 | `battery` | `status`, `present`, `percent` |  |
 | `bluetooth` | `status`, `list`, `on`, `off`, `connect`, `disconnect` |  |
-| `browser-ext` | `install`, `uninstall`, `status`, `profiles`, `tabs`, `open`, `exec`, `listen`, `unlisten`, `recipes` |  |
+| `browser-ext` | `install`, `uninstall`, `status`, `tabs`, `open`, `exec`, `listen`, `unlisten`, `recipes` |  |
 | `capture` | `screenshot`, `qr`, `text`, `video start`, `video stop`, `video status`, `video mark`, `video focus`, `video unfocus`, `video follow`, `video devices`, `video zoom` |  |
 | `clipboard` | `copy`, `paste`, `history`, `history start`, `history stop`, `history status`, `history get`, `history restore`, `history clear` |  |
 | `code` |  | `aos code` |
@@ -55,6 +62,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `serve` |  | `mcp`, `tools`, `files` |
 | `service` |  | `create`, `remove`, `start`, `stop`, `status`, `list` |
 | `shortcuts` | `list`, `run` |  |
+| `show` | `notice` |  |
 | `skill` |  | `install`, `uninstall`, `show`, `path` |
 | `subtitle` | `show`, `stop`, `test` |  |
 | `system` | `lock`, `sleep` | `load`, `uptime`, `memory`, `restart`, `shutdown`, `logout`, `info`, `thermal` |

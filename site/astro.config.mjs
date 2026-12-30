@@ -69,6 +69,8 @@ export default defineConfig({
 						{ label: 'Extending it', slug: 'extending' },
 						{ label: 'Waiting for things (watch)', slug: 'watching' },
 						{ label: 'Machine events in Go', slug: 'go-events' },
+						{ label: 'Asking the person (show notice)', slug: 'show-notice' },
+						{ label: 'Asking the person, in Go', slug: 'go-show' },
 						{ label: 'Serving files', slug: 'serve-files' },
 						{ label: 'Watching a machine', slug: 'remote-share' },
 						{ label: 'Recording a demo', slug: 'capture-video' },

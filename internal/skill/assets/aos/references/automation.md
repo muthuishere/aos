@@ -1,5 +1,13 @@
 # Automating the UI: the visual loop
 
+Contents:
+
+- Open a terminal and run a command in it
+- Sharing the screen
+- Windows: how each kind of app is reached without focus
+- Menu bar commands (macOS)
+- Shortcuts (macOS)
+
 screenshot → read the pixel → click / type → screenshot again.
 
 ```bash
@@ -51,6 +59,11 @@ aos window wait Chrome --timeout=5000                   # ms
     Scintilla); other windows fail loud with a `--focus` hint.
   - Posted keys go to the app's key window: on macOS aos makes the matched
     window key inside its app first and refuses if it cannot.
+- **Waiting for the person:** a command that does need the focus or the pointer
+  waits until they have not touched the keyboard or mouse for 5 s, for up to 60 s
+  (`AOS_POLITE_WAIT`), and hands both back afterwards. Then it gives up with exit 5.
+  `--force` or `AOS_FOCUS=allow` skips the wait: only when they asked for it.
+  `aos obs focus` lists who took the focus.
 - **`mouse click --app --find`** presses the found element through
   accessibility (AXPress / UI Automation Invoke): no pointer move, no focus.
   It searches the accessibility tree only (OCR would raise the window); add
@@ -80,8 +93,8 @@ If you only need the output, not a visible terminal, use `aos exec capture -- <c
 
 `aos remote share [--monitor=N]` streams the screen and forwards mouse/keyboard
 on the **LAN** only and needs no confirmation. aos has no public tunnel. If the
-human wants a public link (`windowctl remote --tunnel`, a `*.trycloudflare.com`
-URL anyone with the link can drive), say plainly that it puts desktop control on
+human wants a public link through some other tool, a URL that anyone who has it can
+drive, say plainly that it puts desktop control on
 the public internet and get an explicit "yes" first, every time.
 
 ## Windows: how each kind of app is reached without focus

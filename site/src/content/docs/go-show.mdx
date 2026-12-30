@@ -1,0 +1,30 @@
+---
+title: Asking the person, in Go
+description: The show package puts a card with buttons on the screen and returns what the person pressed, without cgo.
+---
+
+`github.com/muthuishere/aos/show` asks the person at the screen and returns the answer. It builds with `CGO_ENABLED=0` and works on macOS and Windows; on Linux it returns an error. From a shell, use [`aos show notice`](/aos/show-notice/).
+
+```go
+a, err := show.Ask(ctx, show.Notice{
+	Title: "Agent wants to run this",
+	Code:  "docker image prune --force",
+	Buttons: []show.Button{
+		{ID: "chat", Text: "Chat"},
+		{ID: "block", Text: "Block", Warn: true},
+		{ID: "allow", Text: "Allow once"},
+	},
+	Default:  "allow",
+	NeedsAll: "allow",
+	Timeout:  time.Minute,
+})
+if err == nil && a.Answer == "allow" {
+	// run it
+}
+```
+
+`Open` returns at once with a window to `Close`, and calls `On` once with the answer. Compare `Answer` with your own button ID: `show.Timeout` and `show.Closed` (Esc, `Close`, or the end of the context) are never a yes.
+
+- **`NeedsAll`** names a button that is only there when title, text and code are shown whole, and that is off for the first second.
+- **`Code`** is shown as it is. Characters that cannot be seen are written out, such as `\u{202E}`.
+- **The window is a second copy of your program.** It ends before `main` starts, but package `init` functions may run in it, so keep work out of them.

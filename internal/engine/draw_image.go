@@ -255,7 +255,7 @@ func planImageScene(a Adapter, opts DrawOptions) (*drawScene, error) {
 	box := pl.placeBox(opts.Position, w, h, mx, my, opts.Offset)
 	anchor := box.center()
 	if pl.isPoint {
-		anchor = vec{pl.c.X, pl.c.Y}
+		anchor = vec{X: pl.c.X, Y: pl.c.Y}
 	}
 	res := DrawResult{
 		Monitor:    pl.mon.ID,

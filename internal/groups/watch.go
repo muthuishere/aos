@@ -42,7 +42,7 @@ func init() {
 				Examples: []string{
 					"aos watch window",
 					"aos watch window --max=1",
-					`aos watch window --app=Teams --match="Muthu" --timeout=1h && echo "message arrived"`,
+					`aos watch window --app=Teams --match="Priya" --timeout=1h && echo "message arrived"`,
 					`aos watch window --app=Slack --match=deploy --new --json`,
 					`aos watch window --app=Notes --gone="Syncing" --timeout=2m`,
 					"# text mode reads the window like `window text`; exit 0 when met, 3 on --timeout; never raises or moves the window",

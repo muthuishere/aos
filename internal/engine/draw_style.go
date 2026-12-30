@@ -7,8 +7,6 @@ package engine
 
 import (
 	"fmt"
-	"math"
-	"strconv"
 	"strings"
 )
 
@@ -73,88 +71,20 @@ const (
 type DrawFrom string
 
 var drawFromUnits = map[DrawFrom]vec{
-	"top-left":     vec{-1, -1}.norm(),
-	"top-right":    vec{1, -1}.norm(),
-	"bottom-left":  vec{-1, 1}.norm(),
-	"bottom-right": vec{1, 1}.norm(),
-	"left":         {-1, 0},
-	"right":        {1, 0},
-	"top":          {0, -1},
-	"bottom":       {0, 1},
+	"top-left":     vec{X: -1, Y: -1}.Norm(),
+	"top-right":    vec{X: 1, Y: -1}.Norm(),
+	"bottom-left":  vec{X: -1, Y: 1}.Norm(),
+	"bottom-right": vec{X: 1, Y: 1}.Norm(),
+	"left":         {X: -1, Y: 0},
+	"right":        {X: 1, Y: 0},
+	"top":          {X: 0, Y: -1},
+	"bottom":       {X: 0, Y: 1},
 }
 
 // drawFromOrder is the deterministic order placement tries sides in.
 var drawFromOrder = []DrawFrom{"top-left", "top-right", "bottom-left", "bottom-right", "left", "right", "top", "bottom"}
 
-// Color is an sRGB colour in 0..1.
-type Color struct{ R, G, B float64 }
-
-// colorPresets are tuned so the sign text passes WCAG AA (≥ 4.5:1)
-// against the fill where the hue allows, and each colour still pops
-// over both light and dark UIs. red is the default (the annotation-red
-// of Markup/Skitch/CleanShot, deepened from bigarrow's FF3B1F, whose
-// white text only reaches 3.6:1).
-var colorPresets = []struct{ name, hex string }{
-	{"red", "E5261A"}, {"orange", "D93A00"}, {"amber", "FF8A00"}, {"yellow", "FFD60A"},
-	{"green", "1A7F37"}, {"teal", "00B5AD"}, {"blue", "0A6CFF"}, {"purple", "8E44FF"},
-	{"pink", "D81B60"}, {"black", "1C1C1E"}, {"white", "FFFFFF"},
-}
-
-// ParseColor accepts a preset name or a hex colour (#RRGGBB / #RGB,
-// with or without '#').
-func ParseColor(raw string) (Color, error) {
-	key := strings.ToLower(strings.TrimSpace(raw))
-	for _, p := range colorPresets {
-		if p.name == key {
-			key = p.hex
-		}
-	}
-	digits := strings.TrimPrefix(key, "#")
-	if len(digits) == 3 {
-		digits = string([]byte{digits[0], digits[0], digits[1], digits[1], digits[2], digits[2]})
-	}
-	v, err := strconv.ParseUint(digits, 16, 32)
-	if len(digits) != 6 || err != nil {
-		names := make([]string, len(colorPresets))
-		for i, p := range colorPresets {
-			names[i] = p.name
-		}
-		return Color{}, fmt.Errorf("colour %q is not valid, use a preset (%s) or hex like #FF3B1F", raw, strings.Join(names, ", "))
-	}
-	return Color{float64(v>>16&0xFF) / 255, float64(v>>8&0xFF) / 255, float64(v&0xFF) / 255}, nil
-}
-
 func (c Color) luminance() float64 { return 0.2126*c.R + 0.7152*c.G + 0.0722*c.B }
-
-// relLum is WCAG relative luminance (linearized sRGB).
-func (c Color) relLum() float64 {
-	lin := func(v float64) float64 {
-		if v <= 0.03928 {
-			return v / 12.92
-		}
-		return math.Pow((v+0.055)/1.055, 2.4)
-	}
-	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
-}
-
-func contrastRatio(a, b Color) float64 {
-	la, lb := a.relLum()+0.05, b.relLum()+0.05
-	return math.Max(la, lb) / math.Min(la, lb)
-}
-
-var (
-	inkColor   = Color{0x1C / 255.0, 0x1C / 255.0, 0x1E / 255.0}
-	whiteColor = Color{1, 1, 1}
-)
-
-// contrast is the sign text / border colour: whichever of white and ink
-// has the higher WCAG contrast against c.
-func (c Color) contrast() Color {
-	if contrastRatio(c, whiteColor) >= contrastRatio(c, inkColor) {
-		return whiteColor
-	}
-	return inkColor
-}
 
 // outline is the thin line of --border black: black, white on near-black arrows.
 func (c Color) outline() Color {
