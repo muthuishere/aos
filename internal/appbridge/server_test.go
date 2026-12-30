@@ -548,6 +548,28 @@ func TestReconnect(t *testing.T) {
 		resp, err := b.Request(t.Context(), Request{Method: "x"})
 		return err == nil && strings.HasPrefix(string(resp.Result), `"again`)
 	})
+	// A label that fits both does not mean the one that is back first either.
+	if err := b.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-b.ended
+	one.Labels["browser"], two.Labels["browser"] = "chrome", "chrome"
+	b = startBridge(t, Options{Dir: dir, Reconnect: window})
+	b.join(one, echo("1"))
+	b.join(two, echo("2"))
+	if err := b.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-b.ended
+	b = startBridge(t, Options{Dir: dir, Reconnect: window})
+	b.join(one, echo("1"))
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		b.join(two, echo("2"))
+	}()
+	if _, err := b.Request(t.Context(), Request{Target: Target{Labels: map[string]string{"browser": "chrome"}}, Method: "x", Wait: 3000}); code(err) != CodeAmbiguous {
+		t.Errorf("got %v", err)
+	}
 	// Nothing known matches, so nothing is waited for.
 	started := time.Now()
 	time.Sleep(window)

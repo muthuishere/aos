@@ -13,9 +13,11 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/muthuishere/aos/internal/appbridge"
@@ -77,7 +79,7 @@ func init() {
 			},
 			&cli.Command{
 				Group: "browser-ext", Name: "tabs",
-				Summary:  "List the tabs of a browser: id, title, URL",
+				Summary:  "List the tabs of every connected browser and profile: id, title, URL",
 				Args:     browserTarget + " [--json]",
 				Examples: []string{"aos browser-ext tabs --json"},
 				Run:      runBrowserTabs,
@@ -315,6 +317,11 @@ func browserRequest(ctx context.Context, c *cli.Ctx, set *argSet, method string,
 	if err != nil {
 		return appbridge.Response{}, err
 	}
+	if p, ok := params.(map[string]any); ok {
+		if err := aimAtTab(ctx, client, &req, p); err != nil {
+			return appbridge.Response{}, err
+		}
+	}
 	resp, err := client.Request(ctx, req)
 	return resp, browserError(err, resp.Instance, req.Target)
 }
@@ -419,6 +426,147 @@ type browserTab struct {
 	Window   int    `json:"window"`
 	Status   string `json:"status"`
 	Complete bool   `json:"complete,omitempty"`
+
+	// Which browser has it, when tabs were listed.
+	Instance string `json:"instance,omitempty"`
+	Browser  string `json:"browser,omitempty"`
+	Profile  string `json:"profile,omitempty"`
+	title    string // of the profile
+}
+
+func belongTo(tabs []browserTab, i appbridge.Instance) {
+	for n := range tabs {
+		t := &tabs[n]
+		t.Instance, t.Browser, t.Profile, t.title = i.ID, i.Labels["browser"], i.Labels["profile"], instanceTitle(i)
+	}
+}
+
+// browserTabs lists the tabs of every connected browser that the target can
+// mean, one group per browser.
+func browserTabs(ctx context.Context, client *appbridge.Client, target appbridge.Target) ([]browserTab, error) {
+	var from []appbridge.Instance
+	for {
+		st, err := client.Status(ctx)
+		if err != nil {
+			return nil, err
+		}
+		from = from[:0]
+		missing := false
+		for _, i := range st.Instances {
+			if !target.Matches(i) {
+				continue
+			}
+			if i.Connected {
+				from = append(from, i)
+			} else {
+				missing = true
+			}
+		}
+		// Browsers come back one by one after the server started; without the
+		// late ones the answer would depend on their order.
+		if !missing || time.Since(st.Started) >= appbridge.DefaultReconnect {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	sort.SliceStable(from, func(a, b int) bool { return instanceTitle(from[a]) < instanceTitle(from[b]) })
+	lists, errs := make([][]browserTab, len(from)), make([]error, len(from))
+	var wg sync.WaitGroup
+	for n, i := range from {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, err := client.Request(ctx, appbridge.Request{
+				Target: appbridge.Target{App: browserext.App, ID: i.ID}, Method: "tabs", Timeout: (10 * time.Second).Milliseconds(),
+			})
+			if err == nil {
+				err = json.Unmarshal(resp.Result, &lists[n])
+			}
+			if err != nil {
+				errs[n] = fmt.Errorf("%s: %w", instanceTitle(i), err)
+			}
+			belongTo(lists[n], i)
+		}()
+	}
+	wg.Wait()
+	return slices.Concat(lists...), errors.Join(errs...)
+}
+
+// findBrowserTab finds the one tab that --tab means in all the browsers that
+// the target can mean, by the same rules as the extension: an id, a whole
+// URL, else a part of a URL or title.
+func findBrowserTab(tabs []browserTab, which string) (browserTab, error) {
+	var ids, whole, part []browserTab
+	text := strings.ToLower(which)
+	for _, t := range tabs {
+		url := strings.ToLower(t.URL)
+		if strconv.Itoa(t.ID) == which {
+			ids = append(ids, t)
+		}
+		if url == text {
+			whole = append(whole, t)
+		}
+		if strings.Contains(url, text) || strings.Contains(strings.ToLower(t.Title), text) {
+			part = append(part, t)
+		}
+	}
+	found := part
+	if _, err := strconv.Atoi(which); err == nil {
+		found = ids
+	} else if len(whole) > 0 {
+		found = whole
+	}
+	switch len(found) {
+	case 0:
+		return browserTab{}, &appbridge.Error{Code: "no_tab", Message: fmt.Sprintf("no tab matches %q in any connected browser", which)}
+	case 1:
+		return found[0], nil
+	}
+	var lines []string
+	for _, t := range found {
+		lines = append(lines, fmt.Sprintf("  %d  %s  (%s, --instance=%s)", t.ID, t.URL, t.title, t.Instance[:min(8, len(t.Instance))]))
+	}
+	return browserTab{}, &appbridge.Error{Code: "ambiguous_tab", Message: fmt.Sprintf("%d tabs match %q:\n%s", len(found), which, strings.Join(lines, "\n"))}
+}
+
+// aimAtTab makes the request mean the browser that has the tab. Only a named
+// tab says which browser is meant; without one the person has to pick.
+func aimAtTab(ctx context.Context, client *appbridge.Client, req *appbridge.Request, params map[string]any) error {
+	which, _ := params["tab"].(string)
+	if which == "" || which == "active" || req.Target.ID != "" {
+		return nil
+	}
+	known := 0
+	st, err := client.Status(ctx)
+	if err != nil {
+		return err
+	}
+	for _, i := range st.Instances {
+		if req.Target.Matches(i) {
+			known++
+		}
+	}
+	if known < 2 { // one known browser: it looks for the tab itself
+		return nil
+	}
+	tabs, err := browserTabs(ctx, client, req.Target)
+	if err != nil {
+		return err
+	}
+	if len(tabs) == 0 {
+		return nil // nothing is connected: the request says so
+	}
+	tab, err := findBrowserTab(tabs, which)
+	if err != nil {
+		return browserError(err, nil, req.Target)
+	}
+	req.Target.ID, params["tab"] = tab.Instance, strconv.Itoa(tab.ID)
+	req.Params, err = json.Marshal(params)
+	return err
 }
 
 // ---- install ----
@@ -778,18 +926,39 @@ func runBrowserTabs(c *cli.Ctx, args []string) error {
 	if err := set.Reject("browser", "profile", "instance", "json"); err != nil {
 		return err
 	}
-	resp, err := browserRequest(context.Background(), c, set, "tabs", nil, 10*time.Second)
+	ctx := context.Background()
+	client, err := browserClient(ctx, c)
 	if err != nil {
 		return err
 	}
-	tabs := []browserTab{}
-	if err := json.Unmarshal(resp.Result, &tabs); err != nil {
-		return err
+	tabs, err := browserTabs(ctx, client, browserTargetOf(set))
+	if err != nil {
+		if len(tabs) == 0 {
+			return err
+		}
+		c.Warnf("aos: %v\n", err) // the other browsers did answer
+	}
+	if len(tabs) == 0 { // this one waits for a browser, and says what is wrong
+		resp, err := browserRequest(ctx, c, set, "tabs", nil, 10*time.Second)
+		if err != nil {
+			return err
+		}
+		tabs = []browserTab{}
+		if err := json.Unmarshal(resp.Result, &tabs); err != nil {
+			return err
+		}
+		belongTo(tabs, *resp.Instance)
 	}
 	if set.Has("json") {
 		return printBrowserJSON(c.Stdout, tabs, true)
 	}
+	several := tabs != nil && slices.ContainsFunc(tabs, func(t browserTab) bool { return t.Instance != tabs[0].Instance })
+	group := ""
 	for _, t := range tabs {
+		if several && t.Instance != group {
+			group = t.Instance
+			c.Printf("%s  (--instance=%s)\n", t.title, group[:min(8, len(group))])
+		}
 		mark := " "
 		if t.Active {
 			mark = "*"
@@ -1045,6 +1214,9 @@ func runBrowserListen(c *cli.Ctx, args []string) error {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
+	}
+	if err := aimAtTab(ctx, client, &req, params); err != nil {
+		return err
 	}
 	seen := 0
 	var last appbridge.StreamEvent

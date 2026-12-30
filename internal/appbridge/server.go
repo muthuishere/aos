@@ -520,7 +520,7 @@ func (s *Server) find(ctx context.Context, t Target, wait time.Duration) (*conn,
 		case len(match) > 1:
 			sort.Strings(names)
 			return nil, errf(CodeAmbiguous, "several are connected, pick one:\n  %s", strings.Join(names, "\n  "))
-		case len(match) == 1 && (settled || t.ID != "" || len(t.Labels) > 0):
+		case len(match) == 1 && (settled || t.ID != ""):
 			return match[0], nil
 		}
 		left := time.Until(deadline)

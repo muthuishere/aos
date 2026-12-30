@@ -52,7 +52,7 @@ echo 'return (await fetch("/api/me")).json()' | aos browser-ext exec - --tab=exa
 
 - A script can be a single expression or the body of an `async` function (`await` and `return` both work; `--input` JSON is passed as `input`).
 - Scripts run via `chrome.userScripts.execute` in the page's `MAIN` world. The page's Content-Security-Policy does not block the script itself, though it still governs what the script does (`eval`, `connect-src`, TrustedHTML).
-- When several browsers or profiles are connected, pick one with `--browser`, `--profile`, or `--instance`.
+- When several browsers or profiles are connected, `aos` looks for `--tab` in all of them and runs the script in the one that has it. `tabs` lists the tabs of all of them, grouped by profile. If tabs in two profiles match, or you give no `--tab`, it exits `4` without running anything; then name one with `--browser`, `--profile`, or `--instance`.
 
 ## 3. Built-in and custom recipes
 
@@ -82,6 +82,7 @@ Events stream as one JSON object per line (`{"type": "event", "data": ...}`). Pa
 
 ## 5. Server lifecycle, WSL, and SSH
 
+- **One server for all profiles:** every browser profile with the extension looks for the server every few seconds and connects by itself, so there is no port to choose and nothing to start in a certain order.
 - **No always-on service:** the first `aos browser-ext` command starts the loopback server (`127.0.0.1`, mutual token proof) and it stops automatically after 300 s without requests or listeners (override with `browser-ext-idle` in `~/.config/aos/config` or `AOS_BROWSER_EXT_IDLE`).
 - **WSL and SSH:** `browser-ext` follows the screen (`windows-host` in `hostTable`). Under WSL it drives your Windows browsers and translates `--file` paths automatically; over SSH pass scripts inline or on stdin (`exec - < script.js`).
 - **Full command reference:** see [`aos browser-ext`](../reference/browser-ext/).

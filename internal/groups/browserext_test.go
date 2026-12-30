@@ -277,6 +277,43 @@ func TestBrowserExtPicksTheBrowser(t *testing.T) {
 	}
 }
 
+func TestBrowserExtFindsTheBrowserWithTheTab(t *testing.T) {
+	lab := newBrowserExtLab(t)
+	join := func(id, profile string, tabs ...map[string]any) {
+		lab.join(id, profile, allCapabilities, func(method string, params map[string]any) (any, *appbridge.Error) {
+			if method == "tabs" {
+				return tabs, nil
+			}
+			return map[string]any{"value": fmt.Sprintf("%s:%v", profile, params["tab"])}, nil
+		})
+	}
+	tab := func(id int, title, url string) map[string]any {
+		return map[string]any{"id": id, "title": title, "url": url}
+	}
+	join("aaaaaaaa1", "Work", tab(1, "Mail", "https://mail.example/"), tab(2, "Pulls", "https://git.example/pulls"))
+	join("bbbbbbbb2", "Home", tab(1, "Shop", "https://shop.example/"), tab(9, "Mail help", "https://help.example/mail"))
+
+	lab.want(0, "Work:2\n", "", "exec", "1", "--tab=git.example")
+	lab.want(0, "Home:1\n", "", "exec", "1", "--tab=shop")
+	lab.want(0, "Home:9\n", "", "exec", "1", "--tab=9")
+	lab.want(0, "Work:1\n", "", "exec", "1", "--tab=https://mail.example/")
+	lab.want(0, "Work:mail\n", "", "exec", "1", "--tab=mail", "--instance=aaaa") // the browser is named: it looks itself
+	lab.want(4, "", "Home, --instance=bbbbbbbb", "exec", "1", "--tab=mail")
+	lab.want(4, "", "2 tabs match", "exec", "1", "--tab=1")
+	lab.want(3, "", "in any connected browser", "exec", "1", "--tab=nowhere")
+	lab.want(4, "", "Pick one with", "exec", "1") // "the tab I see" does not say which browser
+	lab.want(0, "*", "", "listen", "1", "--tab=shop", "--count=1")
+
+	out, _, _ := lab.run("", "tabs")
+	if strings.Index(out, "chrome / Home") > strings.Index(out, "Shop") || strings.Count(out, "--instance=") != 2 || strings.Count(out, "https://") != 4 {
+		t.Error(out)
+	}
+	out, _, _ = lab.run("", "tabs", "--json", "--profile=Work")
+	if strings.Count(out, `"profile": "Work"`) != 2 || strings.Contains(out, "Home") {
+		t.Error(out)
+	}
+}
+
 func TestBrowserExtInstallAsksWhichProfile(t *testing.T) {
 	lab := newBrowserExtLab(t)
 	data := filepath.Join(lab.dir, "data")

@@ -672,7 +672,9 @@ func TestTwoProfiles(t *testing.T) {
 		ids = append(ids, i.ID)
 		byDir[i.Labels["data_dir"]] = i.ID
 	}
-	a.fails(4, ids[0][:8], "tabs")
+	if out := a.run("tabs"); !strings.Contains(out, ids[0][:8]) || !strings.Contains(out, ids[1][:8]) {
+		t.Errorf("tabs of both browsers: %s", out)
+	}
 	a.fails(4, "--instance", "exec", "1")
 	a.run("open", url+"/plain", "--instance="+byDir[work])
 	a.run("open", url+"/next", "--instance="+byDir[home][:8])
@@ -693,10 +695,39 @@ func TestTwoProfiles(t *testing.T) {
 	}
 	wg.Wait()
 	a.fails(3, "no tab", "exec", "1", "--tab=/next", "--instance="+byDir[work])
+	// Without a browser named, aos finds the one that has the tab.
+	for _, want := range []string{"/plain", "/next"} {
+		if got := a.run("exec", "location.pathname", "--tab="+want); got != want {
+			t.Errorf("%s: %s", want, got)
+		}
+	}
+
+	// The skill's scenario for all profiles, and the one that opens and closes tabs.
+	program := func(name, input string) string {
+		t.Helper()
+		out, err := a.command("code", "run", "../../internal/skill/assets/aos/assets/scenarios/"+name, "--input", input, "--json").Output()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		return string(out)
+	}
+	if out := program("browser-all-profiles.js", `{"tab": "127.0.0.1", "script": "location.pathname"}`); !strings.Contains(out, `"value": "/plain"`) || !strings.Contains(out, `"value": "/next"`) {
+		t.Error(out)
+	}
+	before := strings.Count(a.run("tabs"), "http")
+	if out := program("browser-scrape.js", `{"urls": ["`+url+`/plain?1", "`+url+`/plain?2"], "script": "location.search", "waitFor": "body", "profile": "Default", "instance": "x"}`); !strings.Contains(out, "error") {
+		t.Error("the same profile name in two browsers must not be guessed", out)
+	}
+	eventually(t, "nothing was left open", func() bool { return strings.Count(a.run("tabs"), "http") == before })
 
 	// One goes away; the other is then the only one that can be meant.
 	one.stop()
 	if got := a.run("exec", "location.pathname", "--tab=/next"); got != "/next" {
 		t.Error(got)
 	}
+	before = strings.Count(a.run("tabs"), "http")
+	if out := program("browser-scrape.js", `{"urls": ["`+url+`/plain?1", "`+url+`/plain?2"], "script": "location.search", "waitFor": "body"}`); !strings.Contains(out, `"?1"`) || !strings.Contains(out, `"?2"`) {
+		t.Error(out)
+	}
+	eventually(t, "its tabs are closed again", func() bool { return strings.Count(a.run("tabs"), "http") == before })
 }
