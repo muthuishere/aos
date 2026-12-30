@@ -44,17 +44,18 @@ var (
 )
 
 func parseFontFile(path string) *opentype.Font {
-	b, err := os.ReadFile(path)
+	r, err := os.Open(path) // stays open: glyphs are read when they are needed, the file is not kept in memory
 	if err != nil {
 		return nil
 	}
-	if f, err := opentype.Parse(b); err == nil {
+	if f, err := opentype.ParseReaderAt(r); err == nil {
 		return f
 	}
-	if c, err := opentype.ParseCollection(b); err == nil && c.NumFonts() > 0 {
+	if c, err := opentype.ParseCollectionReaderAt(r); err == nil && c.NumFonts() > 0 {
 		f, _ := c.Font(0)
 		return f
 	}
+	r.Close()
 	return nil
 }
 
@@ -234,13 +235,14 @@ func LoadFontFile(name string, index int) (*opentype.Font, error) {
 	}
 	fontMu.Lock()
 	defer fontMu.Unlock()
-	c := collections[p] // a collection can be 10 MB and stays in memory with its fonts
+	c := collections[p]
 	if c == nil {
-		b, err := os.ReadFile(p)
+		r, err := os.Open(p) // stays open, as in parseFontFile
 		if err != nil {
 			return nil, err
 		}
-		if c, err = opentype.ParseCollection(b); err != nil { // takes a single font as well
+		if c, err = opentype.ParseCollectionReaderAt(r); err != nil { // takes a single font as well
+			r.Close()
 			return nil, fmt.Errorf("%s is not a readable TrueType/OpenType font: %w", p, err)
 		}
 		collections[p] = c

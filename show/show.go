@@ -161,8 +161,12 @@ func (w *Window) ID() string { return w.id }
 
 // finish keeps the first result; later ones are dropped.
 func (w *Window) finish(answer string, err error) {
+	w.finishAt(answer, time.Since(w.shown), err)
+}
+
+func (w *Window) finishAt(answer string, after time.Duration, err error) {
 	w.once.Do(func() {
-		w.ans = Answer{ID: w.id, Answer: answer, After: time.Since(w.shown)}
+		w.ans = Answer{ID: w.id, Answer: answer, After: after}
 		w.err = err
 		close(w.done)
 		w.stop()

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -32,9 +33,10 @@ type request struct {
 }
 
 type reply struct {
-	Shown  bool   `json:"shown,omitempty"`
-	Answer string `json:"answer,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Shown   bool   `json:"shown,omitempty"`
+	Answer  string `json:"answer,omitempty"`
+	AfterMS int64  `json:"after_ms,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // window is showWindow; tests put another one here.
@@ -60,12 +62,20 @@ func init() {
 		send(reply{Error: "the program was replaced by another version while it was running; start it again"})
 		os.Exit(1)
 	}
-	answer, err := serve(os.Stdin, func() { send(reply{Shown: true}) })
+	debug.SetGCPercent(25) // every redraw makes a new picture
+	var at time.Time
+	answer, err := serve(os.Stdin, func() {
+		at = time.Now()
+		send(reply{Shown: true})
+		// Fonts and the shadow leave several times what the window needs from here on.
+		go debug.FreeOSMemory()
+	})
+	after := time.Since(at)
 	if err != nil {
 		send(reply{Error: err.Error()})
 		os.Exit(1)
 	}
-	send(reply{Answer: answer})
+	send(reply{Answer: answer, AfterMS: after.Milliseconds()})
 	os.Exit(0)
 }
 
@@ -186,7 +196,7 @@ func start(ctx context.Context, q request, on func(Answer)) (*Window, error) {
 				w.finish(Closed, broke(r, open))
 				return
 			}
-			w.finish(r.Answer, nil)
+			w.finishAt(r.Answer, time.Duration(r.AfterMS)*time.Millisecond, nil)
 		case <-ctx.Done():
 			w.finish(Closed, nil)
 		case <-w.done:

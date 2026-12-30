@@ -33,6 +33,7 @@ var (
 	monitorFromWindow             = user32.NewProc("MonitorFromWindow")
 	registerClassEx               = user32.NewProc("RegisterClassExW")
 	releaseCapture                = user32.NewProc("ReleaseCapture")
+	postMessage                   = user32.NewProc("PostMessageW")
 	sendMessage                   = user32.NewProc("SendMessageW")
 	setCapture                    = user32.NewProc("SetCapture")
 	setLayeredWindowAttributes    = user32.NewProc("SetLayeredWindowAttributes")

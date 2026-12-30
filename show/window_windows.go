@@ -298,6 +298,11 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 	esc.pressed(keyState(vkEscape)) // whatever was pressed until now was not for this window
 	since = time.Now()
 	seen = since
+	if v.Timeout > 0 {
+		// A timer's own message waits behind every other one; a posted one does not.
+		late := time.AfterFunc(v.Timeout, func() { postMessage.Call(control, wmTimer, 1, 0) })
+		defer late.Stop()
+	}
 	shown()
 
 	var m message
