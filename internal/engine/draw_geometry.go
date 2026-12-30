@@ -6,57 +6,14 @@ package engine
 // (MIT, github.com/franzenzenhofer/big-arrow-on-the-screen). All values
 // are in surface-local layout units, y down; no OS code.
 
-import "math"
+import (
+	"math"
 
-type vec struct{ X, Y float64 }
+	"github.com/muthuishere/aos/internal/paint"
+)
 
-func (a vec) add(b vec) vec      { return vec{a.X + b.X, a.Y + b.Y} }
-func (a vec) sub(b vec) vec      { return vec{a.X - b.X, a.Y - b.Y} }
-func (a vec) mul(k float64) vec  { return vec{a.X * k, a.Y * k} }
-func (a vec) dot(b vec) float64  { return a.X*b.X + a.Y*b.Y }
-func (a vec) length() float64    { return math.Hypot(a.X, a.Y) }
-func (a vec) dist(b vec) float64 { return b.sub(a).length() }
-func (a vec) perp() vec          { return vec{-a.Y, a.X} }
-func (a vec) norm() vec {
-	if l := a.length(); l > 0 {
-		return vec{a.X / l, a.Y / l}
-	}
-	return vec{}
-}
-
-type frect struct{ X, Y, W, H float64 }
-
-func (r frect) minX() float64 { return r.X }
-func (r frect) maxX() float64 { return r.X + r.W }
-func (r frect) minY() float64 { return r.Y }
-func (r frect) maxY() float64 { return r.Y + r.H }
-func (r frect) center() vec   { return vec{r.X + r.W/2, r.Y + r.H/2} }
-func (r frect) inset(dx, dy float64) frect {
-	return frect{r.X + dx, r.Y + dy, r.W - 2*dx, r.H - 2*dy}
-}
-func (r frect) contains(o frect) bool {
-	return o.minX() >= r.minX() && o.maxX() <= r.maxX() && o.minY() >= r.minY() && o.maxY() <= r.maxY()
-}
-func (r frect) intersect(o frect) (frect, bool) {
-	x0, y0 := math.Max(r.minX(), o.minX()), math.Max(r.minY(), o.minY())
-	x1, y1 := math.Min(r.maxX(), o.maxX()), math.Min(r.maxY(), o.maxY())
-	if x1 <= x0 || y1 <= y0 {
-		return frect{}, false
-	}
-	return frect{x0, y0, x1 - x0, y1 - y0}, true
-}
-func (r frect) union(o frect) frect {
-	x0, y0 := math.Min(r.minX(), o.minX()), math.Min(r.minY(), o.minY())
-	x1, y1 := math.Max(r.maxX(), o.maxX()), math.Max(r.maxY(), o.maxY())
-	return frect{x0, y0, x1 - x0, y1 - y0}
-}
-func (r frect) clampedInto(b frect) frect {
-	r.X = math.Min(math.Max(r.X, b.minX()), b.maxX()-r.W)
-	r.Y = math.Min(math.Max(r.Y, b.minY()), b.maxY()-r.H)
-	return r
-}
 func clampPoint(p vec, b frect) vec {
-	return vec{math.Min(math.Max(p.X, b.minX()), b.maxX()), math.Min(math.Max(p.Y, b.minY()), b.maxY())}
+	return vec{X: math.Min(math.Max(p.X, b.minX()), b.maxX()), Y: math.Min(math.Max(p.Y, b.minY()), b.maxY())}
 }
 
 // quad is a quadratic Bezier.
@@ -64,25 +21,15 @@ type quad struct{ a, c, b vec }
 
 func (q quad) at(t float64) vec {
 	u := 1 - t
-	return q.a.mul(u * u).add(q.c.mul(2 * u * t)).add(q.b.mul(t * t))
+	return q.a.Mul(u * u).Add(q.c.Mul(2 * u * t)).Add(q.b.Mul(t * t))
 }
 func (q quad) tangent(t float64) vec {
-	return q.c.sub(q.a).mul(2 * (1 - t)).add(q.b.sub(q.c).mul(2 * t)).norm()
+	return q.c.Sub(q.a).Mul(2 * (1 - t)).Add(q.b.Sub(q.c).Mul(2 * t)).Norm()
 }
 func (q quad) points(n int) []vec {
 	out := make([]vec, n+1)
 	for i := 0; i <= n; i++ {
 		out[i] = q.at(float64(i) / float64(n))
-	}
-	return out
-}
-
-func cubicPoints(p0, p1, p2, p3 vec, n int) []vec {
-	out := make([]vec, 0, n)
-	for i := 1; i <= n; i++ {
-		t := float64(i) / float64(n)
-		u := 1 - t
-		out = append(out, p0.mul(u*u*u).add(p1.mul(3*u*u*t)).add(p2.mul(3*u*t*t)).add(p3.mul(t*t*t)))
 	}
 	return out
 }
@@ -113,7 +60,7 @@ func support(w, h float64, u vec) float64 { return math.Abs(u.X)*w/2 + math.Abs(
 func signRectFor(w, h float64, keepOut frect, dir DrawFrom, reach float64) frect {
 	u := drawFromUnits[dir]
 	d := support(keepOut.W, keepOut.H, u) + reach + support(w, h, u)
-	c := keepOut.center().add(u.mul(d))
+	c := keepOut.center().Add(u.Mul(d))
 	return frect{c.X - w/2, c.Y - h/2, w, h}
 }
 
@@ -222,7 +169,7 @@ func makeJunction(sign frect, radius float64, tip vec, stroke, preferredHalf flo
 	vlo, vhi := sign.minY()+inset, math.Max(sign.maxY()-inset, sign.minY()+inset)
 	// Where the ray from the centre to the tip leaves the rect.
 	c := sign.center()
-	d := tip.sub(c)
+	d := tip.Sub(c)
 	sx, sy := math.Inf(1), math.Inf(1)
 	if d.X != 0 {
 		sx = (sign.W / 2) / math.Abs(d.X)
@@ -230,11 +177,11 @@ func makeJunction(sign frect, radius float64, tip vec, stroke, preferredHalf flo
 	if d.Y != 0 {
 		sy = (sign.H / 2) / math.Abs(d.Y)
 	}
-	exit := c.add(d.mul(math.Min(math.Min(sx, sy), 1)))
-	top := signEdge{vec{0, -1}, func(a float64) vec { return vec{a, sign.minY()} }, hlo, hhi, exit.X}
-	bottom := signEdge{vec{0, 1}, func(a float64) vec { return vec{a, sign.maxY()} }, hlo, hhi, exit.X}
-	left := signEdge{vec{-1, 0}, func(a float64) vec { return vec{sign.minX(), a} }, vlo, vhi, exit.Y}
-	right := signEdge{vec{1, 0}, func(a float64) vec { return vec{sign.maxX(), a} }, vlo, vhi, exit.Y}
+	exit := c.Add(d.Mul(math.Min(math.Min(sx, sy), 1)))
+	top := signEdge{vec{X: 0, Y: -1}, func(a float64) vec { return vec{X: a, Y: sign.minY()} }, hlo, hhi, exit.X}
+	bottom := signEdge{vec{X: 0, Y: 1}, func(a float64) vec { return vec{X: a, Y: sign.maxY()} }, hlo, hhi, exit.X}
+	left := signEdge{vec{X: -1, Y: 0}, func(a float64) vec { return vec{X: sign.minX(), Y: a} }, vlo, vhi, exit.Y}
+	right := signEdge{vec{X: 1, Y: 0}, func(a float64) vec { return vec{X: sign.maxX(), Y: a} }, vlo, vhi, exit.Y}
 	long := bottom
 	if tip.Y < sign.center().Y {
 		long = top
@@ -298,15 +245,15 @@ type arrowGeom struct {
 
 func buildArrow(tip vec, sign frect, radius float64, bounds frect, m drawMetrics, shape DrawShape) arrowGeom {
 	j := makeJunction(sign, radius, tip, m.stroke, m.stroke*rootBaseFactor)
-	tail := j.point.sub(j.normal.mul(arrowTailInset))
+	tail := j.point.Sub(j.normal.Mul(arrowTailInset))
 	var control vec
 	var joints []vec
 	switch shape {
 	case ShapeStraight:
-		control = tail.add(tip.sub(tail).mul(0.5))
+		control = tail.Add(tip.Sub(tail).Mul(0.5))
 	case ShapeZigzag:
-		leadOut := j.point.add(j.normal.mul(m.stroke * zigzagLeadOut))
-		end := tip.sub(tip.sub(leadOut).norm().mul(m.headLength * zigzagRunIn))
+		leadOut := j.point.Add(j.normal.Mul(m.stroke * zigzagLeadOut))
+		end := tip.Sub(tip.Sub(leadOut).Norm().Mul(m.headLength * zigzagRunIn))
 		joints = append([]vec{leadOut}, zigzagJoints(leadOut, end, j.normal, m.stroke)...)
 		joints = append(joints, end)
 		control = end
@@ -315,51 +262,51 @@ func buildArrow(tip vec, sign frect, radius float64, bounds frect, m drawMetrics
 	default:
 		control = bendControl(tail, tip, j.normal, bounds.inset(m.stroke, m.stroke))
 	}
-	dir := tip.sub(control).norm()
-	base := tip.sub(dir.mul(m.headLength))
-	side := dir.perp().mul(m.headWidth / 2)
-	shaftEnd := tip.sub(dir.mul(m.headLength * 0.7))
+	dir := tip.Sub(control).Norm()
+	base := tip.Sub(dir.Mul(m.headLength))
+	side := dir.Perp().Mul(m.headWidth / 2)
+	shaftEnd := tip.Sub(dir.Mul(m.headLength * 0.7))
 	g := arrowGeom{tip: tip}
-	g.head = []vec{tip, base.add(side), tip.sub(dir.mul(m.headLength * 0.78)), base.sub(side)}
+	g.head = []vec{tip, base.Add(side), tip.Sub(dir.Mul(m.headLength * 0.78)), base.Sub(side)}
 	curve := quad{tail, control, shaftEnd}
 	firstLeg := curve
 	if len(joints) == 0 {
 		g.shaft = curve.points(48)
 	} else {
 		g.shaft = append(append([]vec{tail}, joints...), shaftEnd)
-		firstLeg = quad{tail, tail.add(joints[0].sub(tail).mul(0.5)), joints[0]}
+		firstLeg = quad{tail, tail.Add(joints[0].Sub(tail).Mul(0.5)), joints[0]}
 	}
 	g.root = rootPolygon(j, firstLeg, m.stroke)
 	return g
 }
 
 func bendControl(tail, tip, normal vec, bounds frect) vec {
-	chord := tip.sub(tail)
-	mid := tail.add(chord.mul(0.5))
-	off := chord.perp().norm().mul(chord.length() * arrowBend)
+	chord := tip.Sub(tail)
+	mid := tail.Add(chord.Mul(0.5))
+	off := chord.Perp().Norm().Mul(chord.Length() * arrowBend)
 	clear := func(p vec) float64 {
 		return math.Min(math.Min(p.X-bounds.minX(), bounds.maxX()-p.X), math.Min(p.Y-bounds.minY(), bounds.maxY()-p.Y))
 	}
-	best := mid.add(off)
-	if alt := mid.sub(off); clear(alt) > clear(best) {
+	best := mid.Add(off)
+	if alt := mid.Sub(off); clear(alt) > clear(best) {
 		best = alt
 	}
-	if out, want := best.sub(tail).dot(normal), chord.length()*arrowMinLeave; out < want {
-		best = best.add(normal.mul(want - out))
+	if out, want := best.Sub(tail).Dot(normal), chord.Length()*arrowMinLeave; out < want {
+		best = best.Add(normal.Mul(want - out))
 	}
 	return clampPoint(best, bounds)
 }
 
 func zigzagJoints(tail, end, normal vec, stroke float64) []vec {
-	chord := end.sub(tail)
-	length := chord.length()
+	chord := end.Sub(tail)
+	length := chord.Length()
 	legs := int(math.Round(length / zigzagLegLength))
 	if legs%2 == 0 {
 		legs++
 	}
 	legs = min(max(legs, 3), 7)
-	unit := chord.norm()
-	side := unit.perp()
+	unit := chord.Norm()
+	side := unit.Perp()
 	amp := math.Min(stroke*zigzagAmplitude, length/float64(legs)*0.6)
 	var out []vec
 	for i := 1; i < legs; i++ {
@@ -367,14 +314,14 @@ func zigzagJoints(tail, end, normal vec, stroke float64) []vec {
 		if i%2 == 0 {
 			swing = -1
 		}
-		out = append(out, tail.add(unit.mul(length*float64(i)/float64(legs))).add(side.mul(amp*swing)))
+		out = append(out, tail.Add(unit.Mul(length*float64(i)/float64(legs))).Add(side.Mul(amp*swing)))
 	}
 	// The first leg must head away from the sign: mirror across the chord if not.
-	if len(out) > 0 && out[0].sub(tail).dot(normal) < 0 {
+	if len(out) > 0 && out[0].Sub(tail).Dot(normal) < 0 {
 		for i, p := range out {
-			rel := p.sub(tail)
-			along := unit.mul(rel.dot(unit))
-			out[i] = tail.add(along).sub(rel.sub(along))
+			rel := p.Sub(tail)
+			along := unit.Mul(rel.Dot(unit))
+			out[i] = tail.Add(along).Sub(rel.Sub(along))
 		}
 	}
 	return out
@@ -390,16 +337,16 @@ func spiralPadding(w, h float64, m drawMetrics) (float64, float64) {
 func spiralRoute(sign frect, j junction, tip vec, m drawMetrics, bounds frect) (vec, []vec) {
 	heading := func(loop []vec) float64 {
 		n := len(loop)
-		return loop[n-1].sub(loop[n-2]).norm().dot(tip.sub(loop[n-1]).norm())
+		return loop[n-1].Sub(loop[n-2]).Norm().Dot(tip.Sub(loop[n-1]).Norm())
 	}
 	loop := spiralLoop(sign, j, m, 1)
 	if alt := spiralLoop(sign, j, m, -1); heading(alt) > heading(loop) {
 		loop = alt
 	}
 	exit := loop[len(loop)-1]
-	end := tip.sub(tip.sub(exit).norm().mul(m.headLength * spiralRunIn))
-	tangent := exit.sub(loop[len(loop)-2]).norm()
-	leg := quad{exit, exit.add(tangent.mul(exit.dist(end) * spiralLegTangent)), end}
+	end := tip.Sub(tip.Sub(exit).Norm().Mul(m.headLength * spiralRunIn))
+	tangent := exit.Sub(loop[len(loop)-2]).Norm()
+	leg := quad{exit, exit.Add(tangent.Mul(exit.Dist(end) * spiralLegTangent)), end}
 	pts := append(loop, leg.points(spiralLegSamples)[1:]...)
 	for i := range pts {
 		pts[i] = clampPoint(pts[i], bounds)
@@ -411,16 +358,16 @@ func spiralLoop(sign frect, j junction, m drawMetrics, turn float64) []vec {
 	c := sign.center()
 	gap, growth := m.stroke*spiralGapFactor, m.stroke*spiralGrowthFactor
 	rx, ry := sign.W/2*math.Sqrt2+gap, sign.H/2*math.Sqrt2+gap
-	off := j.point.sub(c)
+	off := j.point.Sub(c)
 	start := math.Atan2(off.Y/ry, off.X/rx)
 	ring := make([]vec, spiralLoopSamples+1)
 	for i := range ring {
 		share := float64(i) / spiralLoopSamples
 		a := start + turn*2*math.Pi*share
 		g := growth * share
-		ring[i] = c.add(vec{(rx + g) * math.Cos(a), (ry + g) * math.Sin(a)})
+		ring[i] = c.Add(vec{X: (rx + g) * math.Cos(a), Y: (ry + g) * math.Sin(a)})
 	}
-	stub := j.point.add(j.normal.mul(m.stroke))
+	stub := j.point.Add(j.normal.Mul(m.stroke))
 	entry := quad{stub, ring[0], ring[spiralEntrySamples]}
 	var out []vec
 	for i := 0; i < spiralEntrySamples; i++ {
@@ -433,12 +380,12 @@ func spiralLoop(sign frect, j junction, m drawMetrics, turn float64) []vec {
 // speech-bubble tail: two cubic flanks leave the sign along its edge
 // and run into the shaft's sides parallel to the shaft.
 func rootPolygon(j junction, shaft quad, stroke float64) []vec {
-	scale := math.Min(1, shaft.a.dist(shaft.b)/(stroke*rootShortShaft))
+	scale := math.Min(1, shaft.a.Dist(shaft.b)/(stroke*rootShortShaft))
 	flare := stroke * rootFlareFactor * scale
 	lo, hi := 0.0, 1.0
 	for i := 0; i < 24; i++ {
 		mid := (lo + hi) / 2
-		if shaft.at(mid).dist(j.point) < flare {
+		if shaft.at(mid).Dist(j.point) < flare {
 			lo = mid
 		} else {
 			hi = mid
@@ -446,28 +393,28 @@ func rootPolygon(j junction, shaft quad, stroke float64) []vec {
 	}
 	t := (lo + hi) / 2
 	neck, tangent := shaft.at(t), shaft.tangent(t)
-	side := tangent.perp()
-	along := j.normal.perp()
+	side := tangent.Perp()
+	along := j.normal.Perp()
 	orient := 1.0
-	if along.dot(side) < 0 {
+	if along.Dot(side) < 0 {
 		orient = -1
 	}
 	base := math.Max(math.Min(j.halfWidth*scale, j.halfWidth), stroke/2)
-	edge := j.point.sub(j.normal.mul(rootCornerInset))
+	edge := j.point.Sub(j.normal.Mul(rootCornerInset))
 	type flank struct{ onEdge, nearEdge, nearShaft, onShaft vec }
 	mk := func(sgn float64) flank {
-		ss := neck.add(side.mul(stroke / 2 * sgn * orient))
+		ss := neck.Add(side.Mul(stroke / 2 * sgn * orient))
 		return flank{
-			edge.add(along.mul(base * sgn)), edge.add(along.mul(base * 0.35 * sgn)),
-			ss.sub(tangent.mul(flare * 0.55)), ss,
+			edge.Add(along.Mul(base * sgn)), edge.Add(along.Mul(base * 0.35 * sgn)),
+			ss.Sub(tangent.Mul(flare * 0.55)), ss,
 		}
 	}
 	f0, f1 := mk(orient), mk(-orient)
-	poly := []vec{f0.onEdge.sub(j.normal.mul(rootDepth)), f0.onEdge}
-	poly = append(poly, cubicPoints(f0.onEdge, f0.nearEdge, f0.nearShaft, f0.onShaft, 16)...)
+	poly := []vec{f0.onEdge.Sub(j.normal.Mul(rootDepth)), f0.onEdge}
+	poly = append(poly, paint.CubicPoints(f0.onEdge, f0.nearEdge, f0.nearShaft, f0.onShaft, 16)...)
 	poly = append(poly, f1.onShaft)
-	poly = append(poly, cubicPoints(f1.onShaft, f1.nearShaft, f1.nearEdge, f1.onEdge, 16)...)
-	return append(poly, f1.onEdge.sub(j.normal.mul(rootDepth)))
+	poly = append(poly, paint.CubicPoints(f1.onShaft, f1.nearShaft, f1.nearEdge, f1.onEdge, 16)...)
+	return append(poly, f1.onEdge.Sub(j.normal.Mul(rootDepth)))
 }
 
 // ---- layout -----------------------------------------------------------
@@ -519,7 +466,7 @@ func planLayout(target frect, isPoint bool, area, bounds frect, signW, signH flo
 	m := o.Size.metrics().scaled(ui)
 	anchor := target.center()
 	if isPoint {
-		anchor = vec{target.X, target.Y}
+		anchor = vec{X: target.X, Y: target.Y}
 	}
 	var mk drawMark
 	// bigarrow's 8pt: just over half the outline (6pt line + 6pt border),
@@ -560,22 +507,22 @@ func planLayout(target frect, isPoint bool, area, bounds frect, signW, signH flo
 	switch mk.kind {
 	case markRing:
 		// The ellipse point in the sign's direction, then the gap.
-		d := sign.center().sub(mk.center).norm()
+		d := sign.center().Sub(mk.center).Norm()
 		k := 1 / math.Hypot(d.X/mk.rx, d.Y/mk.ry)
-		tip = mk.center.add(d.mul(k + gap))
+		tip = mk.center.Add(d.Mul(k + gap))
 	case markBox:
 		r := mk.rect
 		mids := [][2]vec{
-			{{r.center().X, r.minY()}, {0, -1}}, {{r.center().X, r.maxY()}, {0, 1}},
-			{{r.minX(), r.center().Y}, {-1, 0}}, {{r.maxX(), r.center().Y}, {1, 0}},
+			{{X: r.center().X, Y: r.minY()}, {X: 0, Y: -1}}, {{X: r.center().X, Y: r.maxY()}, {X: 0, Y: 1}},
+			{{X: r.minX(), Y: r.center().Y}, {X: -1, Y: 0}}, {{X: r.maxX(), Y: r.center().Y}, {X: 1, Y: 0}},
 		}
 		best := mids[0]
 		for _, c := range mids[1:] {
-			if c[0].dist(sign.center()) < best[0].dist(sign.center()) {
+			if c[0].Dist(sign.center()) < best[0].Dist(sign.center()) {
 				best = c
 			}
 		}
-		tip = best[0].add(best[1].mul(gap))
+		tip = best[0].Add(best[1].Mul(gap))
 	}
 	return drawLayout{
 		mark: mk, sign: sign, radius: radius, from: from, metrics: m, uiScale: ui, anchor: anchor, pointTarget: isPoint,

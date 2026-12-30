@@ -1,6 +1,10 @@
 package engine
 
-import "math"
+import (
+	"math"
+
+	"github.com/muthuishere/aos/internal/paint"
+)
 
 // DrawIcons are the marks a text drawing can carry left of its words. They
 // are drawn from lines and curves, so they look the same on every OS and
@@ -26,8 +30,8 @@ var (
 // icon paints one mark inside the square b; fg is the colour of the words.
 func (cv *canvas) icon(name string, b frect, fg Color) {
 	s := math.Min(b.W, b.H)
-	c := vec{b.X + b.W/2, b.Y + b.H/2}
-	at := func(x, y float64) vec { return vec{c.X + x*s, c.Y + y*s} } // -0.5..0.5 across the square
+	c := vec{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	at := func(x, y float64) vec { return vec{X: c.X + x*s, Y: c.Y + y*s} } // -0.5..0.5 across the square
 	w := 0.09 * s
 	switch name {
 	case "mic":
@@ -49,14 +53,14 @@ func (cv *canvas) icon(name string, b frect, fg Color) {
 			arc = append(arc, at(0.32*math.Cos(a), 0.32*math.Sin(a)))
 		}
 		cv.stroke(arc, 1.3*w, iconAmber)
-		cv.fill(ellipse(at(-0.32, 0), 0.1*s, 0.1*s), iconAmber)
+		cv.fill(paint.Ellipse(at(-0.32, 0), 0.1*s, 0.1*s), iconAmber)
 	case "done":
-		cv.fill(ellipse(c, 0.44*s, 0.44*s), iconGreen)
+		cv.fill(paint.Ellipse(c, 0.44*s, 0.44*s), iconGreen)
 		cv.stroke([]vec{at(-0.2, 0.02), at(-0.05, 0.17), at(0.21, -0.14)}, 1.2*w, Color{R: 1, G: 1, B: 1})
 	case "problem":
-		cv.fill(ellipse(c, 0.44*s, 0.44*s), iconAmber)
+		cv.fill(paint.Ellipse(c, 0.44*s, 0.44*s), iconAmber)
 		dark := Color{R: 0.1, G: 0.1, B: 0.1}
 		cv.stroke([]vec{at(0, -0.22), at(0, 0.04)}, 1.2*w, dark)
-		cv.fill(ellipse(at(0, 0.22), 0.07*s, 0.07*s), dark)
+		cv.fill(paint.Ellipse(at(0, 0.22), 0.07*s, 0.07*s), dark)
 	}
 }

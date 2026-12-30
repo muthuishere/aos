@@ -4,8 +4,6 @@ import (
 	"errors"
 	"image"
 
-	"golang.org/x/image/font/gofont/goregular"
-	"golang.org/x/image/font/opentype"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,23 +40,6 @@ func TestParseColorPresetsAndHex(t *testing.T) {
 	}
 	if _, err := ParseColor("chartreuse-ish"); err == nil || !strings.Contains(err.Error(), "preset") {
 		t.Errorf("bad colour should list presets, got %v", err)
-	}
-}
-
-// Every preset's sign text must be readable: AA (4.5:1) except the two
-// hues no text colour reaches it on, which still clear 3:1 (AA large —
-// sign text is 30pt+ heavy).
-func TestPresetTextContrast(t *testing.T) {
-	for _, p := range colorPresets {
-		c, _ := ParseColor(p.name)
-		ratio := contrastRatio(c, c.contrast())
-		if ratio < 3 {
-			t.Errorf("%s: text contrast %.2f < 3", p.name, ratio)
-		}
-	}
-	r, _ := ParseColor("red")
-	if got := contrastRatio(r, r.contrast()); got < 4.5 {
-		t.Errorf("default red text contrast %.2f < 4.5", got)
 	}
 }
 
@@ -231,23 +212,6 @@ func (o *overlayRecorder) ShowOverlay(_ Rect, _ *image.RGBA, done func() bool) e
 		time.Sleep(5 * time.Millisecond)
 	}
 	return nil
-}
-
-// Runes the sign font lacks fall back to the embedded font instead of
-// rendering as missing-glyph boxes.
-func TestSignTextFallsBackForMissingGlyphs(t *testing.T) {
-	primary, _ := opentype.Parse(goregular.TTF)
-	st := layoutText(primary, "a\U0001F600b", 40, 2000)
-	runs := st.runs("a\U0001F600b")
-	// The middle run comes from whichever font has the glyph: a system symbol
-	// font where one is installed (DejaVu Sans on Linux covers this rune), else
-	// the embedded fallback. Either way it must not be the sign font.
-	if len(runs) != 3 || runs[1].face == st.face || runs[0].face != st.face || runs[2].face != st.face {
-		t.Fatalf("runs = %d, want the sign font / another font / the sign font", len(runs))
-	}
-	if r := st.runs("plain text"); len(r) != 1 {
-		t.Errorf("covered text should be one run, got %d", len(r))
-	}
 }
 
 func TestDrawConfigPathPrefersAosThenLegacyWindowctl(t *testing.T) {

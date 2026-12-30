@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 )
 
@@ -247,94 +246,4 @@ func (o *DrawOptions) applyConfig(c DrawConfig) error {
 		o.FontScale = c.FontScale
 	}
 	return nil
-}
-
-// fontDirs are the system font directories searched for a font name.
-func fontDirs() []string {
-	home, _ := os.UserHomeDir()
-	switch runtime.GOOS {
-	case "darwin":
-		return []string{"/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts", filepath.Join(home, "Library/Fonts")}
-	case "windows":
-		win := os.Getenv("WINDIR")
-		if win == "" {
-			win = `C:\Windows`
-		}
-		return []string{filepath.Join(win, "Fonts"), filepath.Join(os.Getenv("LOCALAPPDATA"), `Microsoft\Windows\Fonts`)}
-	}
-	return []string{"/usr/share/fonts", "/usr/local/share/fonts", filepath.Join(home, ".local/share/fonts")}
-}
-
-func normFontName(s string) string {
-	s = strings.ToLower(strings.TrimSuffix(s, filepath.Ext(s)))
-	return strings.NewReplacer(" ", "", "-", "", "_", "").Replace(s)
-}
-
-// resolveFontPath maps a config/flag font value to a file: a path is
-// used as-is; a name is matched against font file names (exact, then
-// prefix) in the system font directories.
-func resolveFontPath(name string) (string, error) {
-	if name == "" {
-		return "", nil
-	}
-	if strings.ContainsAny(name, `/\`) || filepath.Ext(name) != "" {
-		if _, err := os.Stat(name); err != nil {
-			return "", fmt.Errorf("draw: font file %s: %w", name, err)
-		}
-		return name, nil
-	}
-	want := normFontName(name)
-	var prefix string
-	for _, dir := range fontDirs() {
-		_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
-			switch strings.ToLower(filepath.Ext(p)) {
-			case ".ttf", ".otf", ".ttc":
-			default:
-				return nil
-			}
-			got := normFontName(d.Name())
-			if got == want {
-				prefix = p
-				return filepath.SkipAll
-			}
-			if prefix == "" && strings.HasPrefix(got, want) {
-				prefix = p
-			}
-			return nil
-		})
-		if prefix != "" && normFontName(filepath.Base(prefix)) == want {
-			break
-		}
-	}
-	if prefix == "" {
-		return "", fmt.Errorf("draw: font %q not found in %s — give a file path, or run `aos draw fonts` to list names", name, strings.Join(fontDirs(), ", "))
-	}
-	return prefix, nil
-}
-
-// ListFonts returns the font names (file names without extension)
-// `--font` / the config's "font" can use.
-func ListFonts() []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, dir := range fontDirs() {
-		_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
-			switch strings.ToLower(filepath.Ext(p)) {
-			case ".ttf", ".otf", ".ttc":
-				n := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
-				if !seen[n] {
-					seen[n] = true
-					out = append(out, n)
-				}
-			}
-			return nil
-		})
-	}
-	return out
 }
