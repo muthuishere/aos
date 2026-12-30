@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -655,6 +656,10 @@ func TestExpected(t *testing.T) {
 	// Connected although Alive says no: Alive knows nothing about this one.
 	alive["two"] = false
 	b.join(two, echo("2"))
+	b.eventually("it is known", func() bool {
+		st, err := b.Status(t.Context())
+		return err == nil && slices.ContainsFunc(st.Instances, func(i Instance) bool { return i.ID == "two" && i.Connected })
+	})
 	b = restart(b)
 	b.join(one, echo("1"))
 	if got, d := ask(b, Target{}); got != "one" || d < window/3 {
