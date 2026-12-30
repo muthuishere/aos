@@ -52,8 +52,8 @@ var (
 	combineRgn         = gdi32.NewProc("CombineRgn")
 	createCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
 	createDIBSection   = gdi32.NewProc("CreateDIBSection")
-	createEllipticRgn  = gdi32.NewProc("CreateEllipticRgn")
 	createPolygonRgn   = gdi32.NewProc("CreatePolygonRgn")
+	createRoundRectRgn = gdi32.NewProc("CreateRoundRectRgn")
 	deleteDC           = gdi32.NewProc("DeleteDC")
 	deleteObject       = gdi32.NewProc("DeleteObject")
 	selectObject       = gdi32.NewProc("SelectObject")
@@ -123,6 +123,7 @@ const (
 
 	gwlpWndProc  = ^uintptr(3) // -4
 	perMonitorV2 = ^uintptr(3) // -4
+	perMonitor   = ^uintptr(2) // -3
 	hwndTopmost  = ^uintptr(0) // -1
 )
 

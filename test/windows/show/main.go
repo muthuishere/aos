@@ -207,11 +207,10 @@ func (o *notice) answered(wait time.Duration) string {
 	}
 }
 
-// at is a point of the picture, given in points.
-func (o *notice) at(x, y float64) (int32, int32) {
-	dpi, _, _ := getDpiForWindow.Call(o.picture)
-	k := float64(dpi) / 96
-	return o.area.L + int32(x*k), o.area.T + int32(y*k)
+// beside is a point in the corner of the picture, outside the outline; body is one on the notice.
+func (o *notice) beside() (int32, int32) { return o.area.L + 2, o.area.T + 2 }
+func (o *notice) body() (int32, int32) {
+	return (o.area.L + o.area.R) / 2, o.area.T + (o.area.B-o.area.T)*2/5
 }
 
 // pressed: the mouse, the screen reader's view, the arming, and the clicks that go elsewhere, all while
@@ -249,7 +248,7 @@ func pressed(person *harness.Person, behind *behind, uia *uia) {
 		check(find(uia.buttons(o.control), "Allow once").on, "Allow is on after a second")
 		shot(o.area, "waiting-under-the-mouse")
 
-		move(o.at(5, 5))
+		move(o.beside())
 		time.Sleep(200 * time.Millisecond)
 		plain := shot(o.area, "notice")
 		cx, cy := chat.at.mid()
@@ -257,22 +256,22 @@ func pressed(person *harness.Person, behind *behind, uia *uia) {
 		move(cx, cy)
 		time.Sleep(200 * time.Millisecond)
 		hot := shot(o.area, "hot")
-		px, py := int(cx-o.area.L), int(cy-o.area.T)
-		check(plain.RGBAAt(px, py) != hot.RGBAAt(px, py), "the button under the mouse is drawn differently: %v, %v", plain.RGBAAt(px, py), hot.RGBAAt(px, py))
+		part := image.Rect(int(chat.at.L-o.area.L), int(chat.at.T-o.area.T), int(chat.at.R-o.area.L), int(chat.at.B-o.area.T))
+		check(!same(plain, hot, part), "the button under the mouse is drawn differently")
 		button(true, cx, cy, o, behind)
 		time.Sleep(200 * time.Millisecond)
 		down := shot(o.area, "down")
-		check(down.RGBAAt(px, py) != hot.RGBAAt(px, py), "the pressed button is drawn differently: %v", down.RGBAAt(px, py))
-		move(o.at(230, 100))
+		check(!same(down, hot, part), "the pressed button is drawn differently")
+		move(o.body())
 		button(false, cx, cy, o, behind)
 		check(o.answered(200*time.Millisecond) == "", "let go beside the button: no press")
 
 		behind.reset()
-		ox, oy := o.at(10, 10)
+		ox, oy := o.beside()
 		click(ox, oy, o, behind)
 		time.Sleep(200 * time.Millisecond)
 		check(behind.clicks() == 1 && o.answered(0) == "", "a click outside the outline reaches the window behind")
-		bx, by := o.at(230, 100)
+		bx, by := o.body()
 		click(bx, by, o, behind)
 		time.Sleep(200 * time.Millisecond)
 		check(behind.clicks() == 1 && o.answered(0) == "", "a click on the body stays there and is no answer")
@@ -338,13 +337,13 @@ func timeoutAndClose() {
 	check(a.Answer == show.Closed && there == 0, "Close answers %q and the windows are gone", a.Answer)
 }
 
-// corners opens a notice in every position on every monitor.
+// corners opens a notice in two corners of every monitor; the unit tests have the rest.
 func corners(person *harness.Person, mons []rect) {
 	fmt.Println("\n-- monitors and positions")
 	for i, m := range mons {
 		person.Place(int(m.L)+40, int(m.T)+40, 500, 300)
 		inFront(person)
-		for _, position := range show.Positions {
+		for _, position := range []string{"top-left", "bottom-right"} {
 			n := ask
 			n.Position = position
 			o := open(n)
@@ -575,6 +574,18 @@ func cpu(pid uint32) time.Duration {
 	_ = windows.GetProcessTimes(h, &made, &ended, &kernel, &user)
 	ticks := func(f windows.Filetime) int64 { return int64(f.HighDateTime)<<32 | int64(f.LowDateTime) }
 	return time.Duration(ticks(kernel)+ticks(user)) * 100
+}
+
+// same compares a part of two pictures.
+func same(a, b *image.RGBA, part image.Rectangle) bool {
+	for y := part.Min.Y; y < part.Max.Y; y++ {
+		for x := part.Min.X; x < part.Max.X; x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // shot saves what is on the screen in r, which the window behind covers.

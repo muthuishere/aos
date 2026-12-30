@@ -17,7 +17,7 @@ import (
 
 // A notice is two windows. The lower one is the picture: every pixel has its own transparency and clicks go
 // through it. The upper one, owned by it, is all but invisible (opacity 1 of 255) and cut to the outline and
-// the balls. It holds a STATIC with the text and a real BUTTON over each ball, so the mouse and screen
+// the buttons. It holds a STATIC with the text and a real BUTTON over each drawn one, so the mouse and screen
 // readers meet controls they know, and a click anywhere else reaches the app behind.
 
 const defaultPosition = "bottom-right"
@@ -50,8 +50,11 @@ func prepare() (screen, error) {
 	if setProcessDpiAwarenessContext.Find() == nil {
 		setProcessDpiAwarenessContext.Call(perMonitorV2)
 	}
+	// With it a pixel of the picture is a pixel of the screen: Windows scales nothing.
 	if setThreadDpiAwarenessContext.Find() == nil {
-		setThreadDpiAwarenessContext.Call(perMonitorV2)
+		if r, _, _ := setThreadDpiAwarenessContext.Call(perMonitorV2); r == 0 {
+			setThreadDpiAwarenessContext.Call(perMonitor) // Windows Server 2016
+		}
 	}
 	front, _, _ := getForegroundWindow.Call()
 	mon, _, _ := monitorFromWindow.Call(front, monitorDefaultToPrimary)
@@ -85,7 +88,7 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 
 	var (
 		picture, control uintptr
-		balls            = make([]uintptr, len(v.Buttons))
+		buttons          = make([]uintptr, len(v.Buttons))
 		on               = make([]bool, len(v.Buttons))
 		hot, down        = -1, -1
 		answer           string
@@ -101,7 +104,7 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 	}
 	press := func(i int) {
 		// Looks at the clock itself: a message can be sent to a button that is off.
-		if answer == "" && i >= 0 && i < len(balls) && !seen.IsZero() && time.Since(seen) >= v.Buttons[i].Arm {
+		if answer == "" && i >= 0 && i < len(buttons) && !seen.IsZero() && time.Since(seen) >= v.Buttons[i].Arm {
 			answer = v.Buttons[i].ID
 		}
 	}
@@ -111,8 +114,8 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 		id, _, _ := getDlgCtrlID.Call(hwnd)
 		i := int(id) - firstBtn
 		inside := func() bool {
-			r := float64(px(v.Buttons[i].R, k))
-			return math.Hypot(float64(int16(lp))-r, float64(int16(lp>>16))-r) <= r
+			b := v.Buttons[i]
+			return inPill(int32(int16(lp)), int32(int16(lp>>16)), px(b.W, k), px(b.H, k))
 		}
 		click := func() { sendMessage.Call(control, wmCommand, bnClicked<<16|id, hwnd) }
 		switch m := uint32(m); {
@@ -202,13 +205,13 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 					continue
 				}
 				on[i] = true
-				enableWindow.Call(balls[i], 1)
+				enableWindow.Call(buttons[i], 1)
 				// A mouse that waits over it gets no message until it moves.
 				var p point32
 				getCursorPos.Call(uintptr(unsafe.Pointer(&p)))
-				if under(p) == balls[i] {
+				if under(p) == buttons[i] {
 					look(i, -1)
-					watchLeave(balls[i])
+					watchLeave(buttons[i])
 				}
 			}
 			return 0
@@ -249,7 +252,7 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 		return "", fmt.Errorf("SetLayeredWindowAttributes: %w", err)
 	}
 
-	// The text comes first, as a screen reader reads it, with holes where the balls are.
+	// The text comes first, as a screen reader reads it, with holes where the buttons are.
 	text, err := create(0, "STATIC", v.Label, wsChild|wsVisible|ssNoPrefix, 0, 0, w, h, control, 0)
 	if err != nil {
 		return "", err
@@ -260,23 +263,23 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 	}
 	whole, holes := polygon(body), polygon(body)
 	for i, b := range v.Buttons {
-		r := px(b.R, k)
-		x, y := px(b.At.X, k)-r, px(b.At.Y, k)-r
+		bw, bh := px(b.W, k), px(b.H, k)
+		x, y := px(b.At.X-b.W/2, k), px(b.At.Y-b.H/2, k)
 		style := uintptr(wsChild | wsVisible | wsClipSiblings)
 		if on[i] = b.Arm <= 0; !on[i] {
 			style |= wsDisabled
 		}
 		// A single & would underline the next letter.
 		label := strings.ReplaceAll(b.Label, "&", "&&")
-		if balls[i], err = create(0, "BUTTON", label, style, x, y, 2*r, 2*r, control, uintptr(firstBtn+i)); err != nil {
+		if buttons[i], err = create(0, "BUTTON", label, style, x, y, bw, bh, control, uintptr(firstBtn+i)); err != nil {
 			return "", err
 		}
-		oldButton, _, _ = setWindowLongPtr.Call(balls[i], gwlpWndProc, button)
-		setWindowRgn.Call(balls[i], ellipse(0, 0, 2*r), 0) // Windows owns the region from here on
-		ball := ellipse(x, y, 2*r)
-		combineRgn.Call(whole, whole, ball, rgnOr)
-		combineRgn.Call(holes, holes, ball, rgnDiff)
-		deleteObject.Call(ball)
+		oldButton, _, _ = setWindowLongPtr.Call(buttons[i], gwlpWndProc, button)
+		setWindowRgn.Call(buttons[i], pill(0, 0, bw, bh), 0) // Windows owns the region from here on
+		shape := pill(x, y, bw, bh)
+		combineRgn.Call(whole, whole, shape, rgnOr)
+		combineRgn.Call(holes, holes, shape, rgnDiff)
+		deleteObject.Call(shape)
 	}
 	setWindowRgn.Call(text, holes, 0)
 	if r, _, err := setWindowRgn.Call(control, whole, 0); r == 0 {
@@ -381,16 +384,25 @@ func watchLeave(hwnd uintptr) {
 
 func polygon(p []point32) uintptr {
 	if len(p) == 0 {
-		return ellipse(0, 0, 0)
+		return pill(0, 0, 0, 0)
 	}
 	r, _, _ := createPolygonRgn.Call(uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)), windingFill)
 	return r
 }
 
-// ellipse is a round region; Windows leaves out the last row and column.
-func ellipse(x, y, d int32) uintptr {
-	r, _, _ := createEllipticRgn.Call(uintptr(x), uintptr(y), uintptr(x+d+1), uintptr(y+d+1))
+// pill is the region of a button; Windows leaves out the last row and column.
+func pill(x, y, w, h int32) uintptr {
+	d := uintptr(min(w, h))
+	r, _, _ := createRoundRectRgn.Call(uintptr(x), uintptr(y), uintptr(x+w+1), uintptr(y+h+1), d, d)
 	return r
+}
+
+// inPill says whether x, y is in a w by h pill at 0, 0.
+func inPill(x, y, w, h int32) bool {
+	r := float64(min(w, h)) / 2
+	dx := math.Abs(float64(x)-float64(w)/2) - (float64(w)/2 - r)
+	dy := math.Abs(float64(y)-float64(h)/2) - (float64(h)/2 - r)
+	return math.Hypot(max(dx, 0), max(dy, 0)) <= r
 }
 
 // paint puts img on a layered window.
