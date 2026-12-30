@@ -49,18 +49,11 @@ func trial() view {
 	return v
 }
 
-func TestPlace(t *testing.T) {
+func TestFrame(t *testing.T) {
 	area := nsRect{-1000, 90, 1000, 800} // a monitor to the left, with a Dock
-	for position, want := range map[string]point{
-		"top-right":    {-308, 682},
-		"top-left":     {-992, 682},
-		"bottom-right": {-308, 98},
-		"bottom-left":  {-992, 98},
-		"center":       {-650, 390},
-	} {
-		if r := place(position, area, 300, 200); r != (nsRect{want.X, want.Y, 300, 200}) {
-			t.Errorf("%s: %v", position, r)
-		}
+	v := view{W: 480, H: 280, Position: "top-right", Outline: []point{{40, 30}, {440, 230}}}
+	if got, want := v.frame(area), (nsRect{-1000 + 1000 - 16 - 440, 90 + 800 - (16 - 30) - 280, 480, 280}); got != want {
+		t.Errorf("%v, want %v", got, want)
 	}
 }
 

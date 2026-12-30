@@ -6,7 +6,6 @@ import (
 	"math"
 	"os/exec"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/ebitengine/purego/objc"
@@ -15,7 +14,6 @@ import (
 const (
 	defaultPosition = "top-right"
 
-	margin = 8 // points from the edges of the screen
 	// tick is how often the mouse and Esc are looked at: shorter than a tap on a key.
 	tick = 25 * time.Millisecond
 	// showWait is how long the window may take to come on screen. It is shorter than startWait, so that the
@@ -52,26 +50,19 @@ func prepare() (screen, error) {
 		return screen{}, errors.New("there is no screen")
 	}
 	workArea = objc.Send[nsRect](s, sel("visibleFrame"))
-	return screen{W: workArea.W, H: workArea.H, Scale: objc.Send[float64](s, sel("backingScaleFactor"))}, nil
+	return screen{W: workArea.W, H: workArea.H, Scale: objc.Send[float64](s, sel("backingScaleFactor")), Dark: darkMode()}, nil
 }
 
-// place is where a window of w by h goes in area.
-func place(position string, area nsRect, w, h float64) nsRect {
-	r := nsRect{area.X + (area.W-w)/2, area.Y + (area.H-h)/2, w, h}
-	switch {
-	case strings.HasSuffix(position, "left"):
-		r.X = area.X + margin
-	case strings.HasSuffix(position, "right"):
-		r.X = area.X + area.W - w - margin
-	}
-	switch {
-	case strings.HasPrefix(position, "top"):
-		r.Y = area.Y + area.H - h - margin
-	case strings.HasPrefix(position, "bottom"):
-		r.Y = area.Y + margin
-	}
-	r.X, r.Y = math.Round(r.X), math.Round(r.Y) // whole pixels, or the picture gets soft
-	return r
+// frame is where the window goes, on whole points, or the picture gets soft.
+func (v view) frame(area nsRect) nsRect {
+	at := v.origin(screen{W: area.W, H: area.H})
+	return nsRect{area.X + math.Round(at.X), area.Y + math.Round(area.H-at.Y-v.H), v.W, v.H}
+}
+
+// darkMode is the setting of the system. The key is only there in dark mode.
+func darkMode() bool {
+	style := cls("NSUserDefaults").Send(sel("standardUserDefaults")).Send(sel("stringForKey:"), nsString("AppleInterfaceStyle"))
+	return style != 0 && objc.Send[bool](style, sel("isEqualToString:"), nsString("Dark"))
 }
 
 // has says whether p is on the pill.
@@ -243,7 +234,7 @@ func newPanel(v view) (*panel, error) {
 		}
 	}
 	v.W, v.H = math.Ceil(v.W), math.Ceil(v.H) // whole pixels
-	w := &panel{v: v, press: -1, now: look{hot: -1, down: -1}, frame: place(v.Position, workArea, v.W, v.H)}
+	w := &panel{v: v, press: -1, now: look{hot: -1, down: -1}, frame: v.frame(workArea)}
 	current = w
 	w.mode = nsString("kCFRunLoopDefaultMode")
 	w.app = cls("NSApplication").Send(sel("sharedApplication"))
