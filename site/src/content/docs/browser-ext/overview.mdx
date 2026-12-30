@@ -1,0 +1,27 @@
+---
+title: Browser extension (browser-ext)
+description: Run JavaScript, reusable recipes, and event listeners inside the real browser you already use, through a bundled MV3 extension.
+---
+
+`aos browser-ext` runs JavaScript in pages of the browser you already use, with the sessions you are already signed in to. It ships an unpacked Manifest V3 extension inside the `aos` binary and talks to it over a small token-protected server on `127.0.0.1` that starts on first use and exits after 300 seconds idle.
+
+Supported browsers: Chrome, Edge, Brave, Vivaldi, and Chromium (135 or newer). `aos tab` is unchanged and stays accessibility-only with nothing to install.
+
+## `aos tab` vs `aos browser-ext`
+
+| | `aos tab` | `aos browser-ext` |
+|---|---|---|
+| Setup | None | One-time manual extension load per browser |
+| Reads | Native OS accessibility tree | Anything JavaScript in the page's `MAIN` world can reach |
+| Actions | Click, type, focus, open, close | Any script, reusable recipes, page events, page `fetch` |
+| Apps | Browsers (incl. Safari) and terminals | Chromium browsers (135+) |
+
+Use [`aos tab`](/aos/tabs/overview/) first for ordinary reading, clicking, and typing. Use `aos browser-ext` when data is not in the visible accessibility tree, when you need structured DOM extraction or the page's own API, or when you want to stream events from a page.
+
+## More on this
+
+- [Set up a browser](/aos/browser-ext/setup/): load the extension once in each browser, give it a name, and choose when it connects.
+- [Run scripts in a tab](/aos/browser-ext/scripts/): run JavaScript in a page of the browser you already use, and get the result back.
+- [Recipes: ready-made and your own](/aos/browser-ext/recipes/): named scripts for common jobs, and how to add your own.
+- [Listen for page events](/aos/browser-ext/events/): stream clicks, changes, console messages or your own events from a page.
+- [Connection, WSL and SSH](/aos/browser-ext/server/): how browsers find aos, when the local server starts and stops, and how it works from WSL and over SSH.

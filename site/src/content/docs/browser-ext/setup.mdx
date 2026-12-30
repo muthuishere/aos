@@ -1,0 +1,31 @@
+---
+title: Set up a browser
+description: "Load the extension once in each browser, give it a name, and choose when it connects."
+---
+
+## One-time setup per browser
+
+```console
+$ aos browser-ext install
+$ aos browser-ext status
+```
+
+There is one extension folder for every browser. `install` unpacks it, prints where it is, and waits for a new browser to connect. In each browser and each profile you want:
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and select the folder printed by `install` (on a Mac press Cmd+Shift+G and paste it).
+3. On the page that opens, give this browser a **name** and turn on **Allow user scripts**.
+
+`aos` does not need to know which browser or profile it is: the name is all it uses. It never modifies browser preferences or flips these toggles itself. To keep an agent away from your everyday signed-in sessions, load the extension only into a separate browser profile.
+
+Exit code `6` means a person is needed (extension not installed, browser closed, or "Allow user scripts" is off).
+
+## The aos icon
+
+![The popup of the aos icon: looking for aos, Connect now, Connect only when I click, and the name of this browser](/aos/shots/browser-ext-popup.webp)
+
+The extension has an icon in the toolbar (Chrome puts it in the puzzle menu until you pin it). Its popup shows whether this browser is connected, and has:
+
+- **Connect now**, to connect at once instead of at the next try.
+- **Connect only when I click.** Then `aos` cannot use this browser until you press Connect now, and after the server stops you press it again. A command that needs it exits `6` and says so.
+- **Name of this browser**, such as `work`. Commands take it as `--name=work`, and `aos browser-ext status` lists the names. Until you choose one it is a short one like `chrome-91a9`; save it empty to get that back.

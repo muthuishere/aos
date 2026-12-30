@@ -2,13 +2,13 @@
 title: What it's not
 description: Eight things aos is often mistaken for, and what each one gets wrong.
 ---
-import Shot from '../../components/Shot.astro';
+import Shot from '../../../components/Shot.astro';
 
 Knowing what aos does not do saves time. Each point below clears up one common confusion.
 
 ## Not an agent
 
-There is no model in it. Nothing decides, plans, or retries on its own. aos is the hands, not the brain. Bring your own agent, such as Claude Code, a script, or your own loop. The [skill](/aos/agent-skill/) and [MCP](/aos/mcp/) are where the two meet.
+There is no model in it. Nothing decides, plans, or retries on its own. aos is the hands, not the brain. Bring your own agent, such as Claude Code, a script, or your own loop. The [skill](/aos/agents/skill/) and [MCP](/aos/agents/mcp/) are where the two meet.
 
 ## Not a cloud service
 
@@ -38,7 +38,7 @@ $ aos window list
 
 ## Not unrestricted system access
 
-Most desktop-automation MCP servers hand an agent a shell, a click and a keystroke with nothing in between. aos blunts the dangerous edges and writes down where. See the [safety model](/aos/safety/). One example: `remote share` runs until interrupted, so it is never an MCP tool. Only a person at a terminal can start it.
+Most desktop-automation MCP servers hand an agent a shell, a click and a keystroke with nothing in between. aos blunts the dangerous edges and writes down where. See the [safety model](/aos/agents/safety/). One example: `remote share` runs until interrupted, so it is never an MCP tool. Only a person at a terminal can start it.
 
 ## Not omarchy, and not Linux-only
 
@@ -58,10 +58,10 @@ It uses native tools when they are present, such as ffmpeg for `capture video`. 
 
 ## Not desktop-only
 
-Most commands need no display. `exec`, `file`, `pkg`, `network`, `system`, `power`, `battery`, `font`, `debug` and `serve` work the same on a server, in CI, or in a container. On Linux, `aos headless start` provides a display when something needs one. See [headless machines](/aos/headless/).
+Most commands need no display. `exec`, `file`, `pkg`, `network`, `system`, `power`, `battery`, `font`, `debug` and `serve` work the same on a server, in CI, or in a container. On Linux, `aos headless start` provides a display when something needs one. See [headless machines](/aos/machines/headless/).
 
 `aos commands` on a screenless machine lists only what will run. `aos serve mcp` offers an agent only the tools that can succeed.
 
 ## Not a remote-desktop product
 
-`remote share` prints a LAN URL, is started by a person, and stops when they press Ctrl-C. There is no tunnel and no relay. It is a way to watch a machine you already have access to, for as long as you are watching it. See [watching a machine](/aos/remote-share/).
+`remote share` prints a LAN URL, is started by a person, and stops when they press Ctrl-C. There is no tunnel and no relay. It is a way to watch a machine you already have access to, for as long as you are watching it. See [watching a machine](/aos/machines/share-screen/).

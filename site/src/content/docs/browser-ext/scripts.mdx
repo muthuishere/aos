@@ -1,0 +1,16 @@
+---
+title: Run scripts in a tab
+description: "Run JavaScript in a page of the browser you already use, and get the result back."
+---
+
+```bash
+aos browser-ext tabs --json
+id=$(aos browser-ext open https://example.com)
+aos browser-ext exec 'document.title' --tab="$id"
+aos browser-ext exec --file=scrape.js --input='{"page": 2}' --tab="$id" --json
+echo 'return (await fetch("/api/me")).json()' | aos browser-ext exec - --tab=example.com
+```
+
+- A script can be a single expression or the body of an `async` function (`await` and `return` both work; `--input` JSON is passed as `input`).
+- Scripts run via `chrome.userScripts.execute` in the page's `MAIN` world. The page's Content-Security-Policy does not block the script itself, though it still governs what the script does (`eval`, `connect-src`, TrustedHTML).
+- When several browsers are connected, `aos` looks for `--tab` in all of them and runs the script in the one that has it. `tabs` lists the tabs of all of them, grouped by name. If tabs in two browsers match, or you give no `--tab`, it exits `4` without running anything; then pick one with `--name`.

@@ -20,7 +20,7 @@ Click-through drawings on the real screen for a person to follow: an arrow, ring
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw (--at=<x,y> | --rect=<x,y,w,h> | <app> | --app=<name> | --title=<s> | --mouse) [--find=<text> [--role=<r>] [--source=<s>] [--exact] [--nth=<n>]] --text=<sign> [--style=arrow|ring|box] [--shape=bend|straight|zigzag|spiral] [--size=S|M|L] [--color=<name|#hex>] [--from=<side>] [--monitor=<n>] [--position=<side>] [--duration=<seconds>] [--detach] [--animate=on|off] [--preview=<out.png>] [--json]
@@ -68,7 +68,7 @@ aos draw stop
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw bubble <text...> (--app=<name> | --title=<s> | --at=<x,y> | --rect=<x,y,w,h> | --mouse) [--find=<text> [--role=<r>] [--source=<s>] [--exact] [--nth=<n>]] [--position=top|bottom|left|right] [--size=S|M|L|XL] [--color=<bubble colour>] [--text-color=<c>] [--font=<name>] [--font-scale=<k>] [--weight=regular|bold] [--max-width=<px|N%>] [--monitor=<n>] [--duration=<seconds>] [--detach] [--animate=on|off] [--preview=<out.png>] [--json]
@@ -116,7 +116,7 @@ aos draw bubble "Your files live here" --app=Finder --position=right --color=#fe
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw character [<preset>] [--role=<role>] [--gender=man|woman] [--skin=<tone|#hex>] [--hair=<colour|#hex>] [--hair-style=<style>] [--outfit=<#hex>] [--beard] [--moustache] [--glasses] [--frame=rest|blink|talk] [--save=<file.svg>] [--list] [--height=<px|N%>] [--app=<name> | --monitor=<n> | --rect=<x,y,w,h> | --at=<x,y>] [--position=<side>] [--duration=<seconds>] [--detach] [--preview=<out.png>] [--json]
@@ -165,7 +165,7 @@ aos draw character arjun --save=arjun.svg   # the rigged SVG, for draw image --s
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw config [--init] [--force]
@@ -187,7 +187,7 @@ aos draw config --init
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw cover (--rect=<x,y,w,h> | --monitor=<n> | <app> | --app=<name> | --title=<s> [--rect=<x,y,w,h|N%>] [--find=<text> [--role=<r>] [--nth=<n>] [--pad=<px>]]) [--color=<name|#hex|#rrggbbaa>] [--text=<s>] [--text-color=<c>] [--font=<name>] [--font-scale=<k>] [--size=S|M|L|XL] [--weight=regular|bold] [--align=left|center|right] [--position=center|top-left|...] [--margin=<px|N%>] [--border=<px>] [--border-color=<c>] [--radius=<px>] [--preset=<name>] [--block-input] [--no-follow] [--id=<name>] [--duration=<seconds>] [--detach] [--preview=<out.png>] [--json]
@@ -245,7 +245,7 @@ aos draw cover stop --id=scan
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw cover list [--json]
@@ -265,7 +265,7 @@ aos draw cover list
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw cover stop [--id=<name>] [--json]
@@ -287,7 +287,7 @@ aos draw cover stop
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw cover update --id=<name> [--color=<c>] [--text=<s>] [--text-color=<c>] [--size=S|M|L|XL] [--font=<name>] [--weight=<w>] [--align=<a>] [--position=<p>] [--margin=<m>] [--border=<px>] [--border-color=<c>] [--radius=<px>] [--preset=<name>] [--json]
@@ -321,7 +321,7 @@ aos draw cover update --id=scan --text="Private" --color=#000
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw fonts
@@ -337,7 +337,7 @@ aos draw fonts
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw image <file | -> [--width=<px|N%>] [--height=<px|N%>] [--opacity=<0-1>] [--show=<ids>] [--hide=<ids>] [--recolor=<part>=<#hex>,...] [--app=<name> | --title=<s> | --monitor=<n> | --rect=<x,y,w,h> | --at=<x,y> | --mouse] [--position=center|top-center|bottom-center|left|right|top-left|top-right|bottom-left|bottom-right] [--margin=<px|N%>] [--offset=<dx,dy>] [--duration=<seconds>] [--detach] [--animate=on|off] [--preview=<out.png>] [--json]
@@ -384,7 +384,7 @@ aos draw image priya.svg --show=mouth-open --hide=mouth-closed --recolor=shirt=#
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw stop [--json]
@@ -404,7 +404,7 @@ aos draw stop
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos draw text <text...> [--app=<name> | --title=<s> | --monitor=<n> | --rect=<x,y,w,h> | --at=<x,y> | --mouse] [--position=bottom-center|top-center|center|left|right|top-left|top-right|bottom-left|bottom-right] [--margin=<px|N%>] [--offset=<dx,dy>] [--color=<text colour>] [--bg=auto|none|<colour>] [--font=<name>] [--font-scale=<k>] [--size=S|M|L|XL] [--weight=regular|bold] [--align=left|center|right] [--max-width=<px|N%>] [--duration=<seconds>] [--detach] [--preview=<out.png>] [--json]

@@ -1,0 +1,69 @@
+---
+title: "SSH: control your own screen from a server"
+description: "Let an agent on a server you reached over SSH use the screen in front of you."
+---
+
+The agent runs on a server. Your laptop has the screen. SSH carries the screen commands back to the laptop, the same way ssh-agent forwarding works. No network port is opened.
+
+## 1. On your laptop (the machine with the screen)
+
+Install aos, then start the socket server. Keep it running, or make it a service that starts at login:
+
+```console
+$ aos serve mcp --socket=~/.aos/serve.sock
+#   or start it at every login:
+$ aos service create aos-host --autostart --now -- aos serve mcp --socket=~/.aos/serve.sock
+```
+
+Add the forward to `~/.ssh/config`, under the server you connect to. `ssh_config` does not expand `~` here, so use `%d`, which stands for your local home folder:
+
+```
+Host myserver
+  RemoteForward /tmp/aos-%r.sock %d/.aos/serve.sock
+```
+
+## 2. On the server, once
+
+Install aos as usual. Then let a new SSH session replace the socket an old session left behind. Add this line to `/etc/ssh/sshd_config` and restart sshd:
+
+```
+StreamLocalBindUnlink yes
+```
+
+Without it, the second time you connect SSH warns `remote port forwarding failed`, and aos stays local until you delete `/tmp/aos-$USER.sock`.
+
+## 3. Check it
+
+```console
+laptop$ ssh myserver
+server$ aos doctor | grep host
+ok   host         /tmp/aos-you.sock (via auto: SSH)
+server$ aos screenshot --out=shot.png    # your laptop's screen, saved on the server
+server$ aos draw --at=400,300 --text="click here"
+```
+
+The arrow appears on your laptop, along with a caption, "aos controlled from myserver". On the laptop, `aos obs audit` lists every call.
+
+## What gets through
+
+- **Only screen commands.** The laptop refuses `exec`, `file`, `process` and every other local command sent over the socket. This is not remote exec.
+- `--out` files, such as screenshots, `--preview` images and saved layouts, come back to the path you gave on the server.
+- **Refused, each with a reason:**
+  - commands that run until interrupted: every `watch`, `serve files`, `remote share`
+  - video files
+  - commands that read a file on the server. For a layout, pipe it in instead: `aos window arrange - < layout.json`
+
+## Security
+
+- The socket is created `0600` in a `0700` folder, and the file permission is the only gate.
+- On the server, aos only uses a socket that you own and that nobody else can read, so another user cannot plant one at `/tmp/aos-you.sock` and capture your screenshots.
+- Files that come back over the socket are written `0600` and never through a symlink.
+
+## If it does not work
+
+| Symptom | Fix |
+|---|---|
+| `doctor` says `host local (via auto)` over SSH | Check that the laptop's server is running and the `RemoteForward` line is under the right `Host`. On the server, check `ls -l /tmp/aos-$USER.sock`. |
+| `remote port forwarding failed` | An old socket is in the way. Set `StreamLocalBindUnlink yes` on the server, or `rm /tmp/aos-$USER.sock` and reconnect. |
+| `… is not owned by you; refusing it` or `… must be 0600` | Someone else created that path. Remove it and reconnect. |
+| `an aos server is already listening` | The laptop's server is already running. Nothing to do. |

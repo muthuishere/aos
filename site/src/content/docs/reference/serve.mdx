@@ -10,7 +10,7 @@ sidebar:
 
 3 commands. Run `aos serve --help` for the same list from the binary, or [see every group](../commands/).
 
-Serve things over HTTP. `mcp` exposes every available non-blocking command as a typed tool on loopback, guarded by a per-run or pinned token (see [using it from an agent (MCP)](/aos/mcp/)); `tools` previews the catalogue without starting a server. `files` serves a folder read-only with listings, on loopback or, with `--lan`, behind a random token for a phone on the same Wi-Fi (see [serving files](/aos/serve-files/)).
+Serve things over HTTP. `mcp` exposes every available non-blocking command as a typed tool on loopback, guarded by a per-run or pinned token (see [using it from an agent (MCP)](/aos/agents/mcp/)); `tools` previews the catalogue without starting a server. `files` serves a folder read-only with listings, on loopback or, with `--lan`, behind a random token for a phone on the same Wi-Fi (see [serving files](/aos/machines/serve-files/)).
 
 ## Commands
 
@@ -18,7 +18,7 @@ Serve things over HTTP. `mcp` exposes every available non-blocking command as a 
 
 <p class="cmd-lead">Serve a directory read-only over HTTP, with listings</p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos serve files <dir> [--lan] [--port=<n>] [--for=<dur>] [--hidden] [--json]
@@ -44,7 +44,7 @@ aos service create share --now -- aos serve files ~/share --lan --port=8080   # 
 
 <p class="cmd-lead">Serve every command as an MCP tool over streamable HTTP</p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos serve mcp [--addr=<host:port> | --socket=<path>] [--token=<k>] [--groups=<a,b>] [--gui=on|off|auto] [--quiet]
@@ -70,7 +70,7 @@ aos serve mcp --gui=off   # screenless tools only
 
 <p class="cmd-lead">Print the MCP tool catalogue this machine would expose</p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos serve tools [--groups=<a,b>]

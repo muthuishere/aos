@@ -10,7 +10,7 @@ sidebar:
 
 4 commands. Run `aos headless --help` for the same list from the binary, or [see every group](../commands/).
 
-Run aos on a machine with no screen. `status` says whether a display is available and where it came from. On Linux, `start` launches a virtual display with Xvfb and an optional window manager, later commands adopt it automatically, and `stop` tears it down. `run` executes one command against the managed display explicitly. See [headless machines](/aos/headless/).
+Run aos on a machine with no screen. `status` says whether a display is available and where it came from. On Linux, `start` launches a virtual display with Xvfb and an optional window manager, later commands adopt it automatically, and `stop` tears it down. `run` executes one command against the managed display explicitly. See [headless machines](/aos/machines/headless/).
 
 ## Commands
 
@@ -18,7 +18,7 @@ Run aos on a machine with no screen. `status` says whether a display is availabl
 
 <p class="cmd-lead">Run a command against the managed virtual display</p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos headless run <command> [args...]
@@ -38,7 +38,7 @@ aos headless run aos window list
 
 <p class="cmd-badges"><span class="cmd-badge">linux only</span></p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos headless start [--display=:99] [--size=<WxH>] [--wm]
@@ -59,7 +59,7 @@ aos headless start --display=:101 --size=1920x1080 --wm
 
 <p class="cmd-lead">Report whether a display is available, and where it came from</p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos headless status
@@ -75,7 +75,7 @@ aos headless status
 
 <p class="cmd-badges"><span class="cmd-badge">linux only</span></p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos headless stop

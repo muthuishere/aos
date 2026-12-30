@@ -50,7 +50,7 @@ function html(p, w, h) {
 		? { t: '44px', m: '19px', pad: '56px 64px', gap: '28px', rp: '16px 20px', rg: '14px' }
 		: { t: '32px', m: '15px', pad: '36px 56px', gap: '16px', rp: '10px 16px', rg: '10px' };
 	return `<!doctype html><meta charset="utf-8"><style>${css}:root{--w:${w}px;--h:${h}px;--t:${v.t};--m:${v.m};--pad:${v.pad};--gap:${v.gap};--rp:${v.rp};--rg:${v.rg}}</style>
-<div class="card"><div class="brand"><span class="mark">aos</span><span class="sub">hands for your AI agent</span></div>
+<div class="card"><div class="brand"><span class="mark">aos</span><span class="sub">computer control for AI agents</span></div>
 <h1>${esc(p.title)}</h1><div class="rows">${rows(p)}</div><div class="foot">${esc(data.footer)}</div></div>`;
 }
 

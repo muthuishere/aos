@@ -65,9 +65,9 @@ const features = [
 	</head>
 	<body>
 		<header class="nav wrap">
-			<a class="brand" href={`${base}/`}><span class="brand-mark">aos</span><span class="brand-sub">The hands your agent needs</span></a>
+			<a class="brand" href={`${base}/`}><span class="brand-mark">aos</span><span class="brand-sub">Computer control for AI agents</span></a>
 			<nav>
-				<a href={`${base}/quickstart/`}>Docs</a>
+				<a href={`${base}/start/quickstart/`}>Docs</a>
 				<a href={`${base}/reference/commands/`}>Commands</a>
 				<a href={repo}>GitHub</a>
 			</nav>
@@ -91,7 +91,7 @@ const features = [
 				</svg></div>
 				<p class="eyebrow">macOS · Windows · Linux · one binary</p>
 				<h1>Let your AI use your computer, without taking it over.</h1>
-				<p class="sub">aos is a CLI and an agent skill. Install it once, and your agent can arrange your windows, open apps, click, type, show you where to click, and record what it did, on macOS, Windows and Linux.</p>
+				<p class="sub">A command-line tool that lets AI agents, and you, control a computer: windows, browser tabs, mouse, keyboard, screen and files, on macOS, Windows and Linux. It comes with a skill, so your agent knows how to use it.</p>
 
 				<div class="install" data-tabs>
 					<div class="tabs" role="tablist">
@@ -102,11 +102,11 @@ const features = [
 					<div class="cmdline" data-panel="sh"><code>{installSh}</code><button class="copy" data-copy={installSh}>Copy</button></div>
 					<div class="cmdline" data-panel="cmd" hidden><code>{installCmd}</code><button class="copy" data-copy={installCmd}>Copy</button></div>
 					<div class="cmdline" data-panel="npm" hidden><code>{installNpm}</code><button class="copy" data-copy={installNpm}>Copy</button></div>
-					<p class="note">The agent skill installs itself on first run (opt out: <code>AOS_NO_SKILL_AUTOINSTALL=1</code>). Then run <code>aos doctor</code>. <a href={`${base}/install/`}>More install options</a>.</p>
+					<p class="note">The agent skill installs itself on first run (opt out: <code>AOS_NO_SKILL_AUTOINSTALL=1</code>). Then run <code>aos doctor</code>. <a href={`${base}/start/install/`}>More install options</a>.</p>
 				</div>
 
 				<div class="cta">
-					<a class="btn primary" href={`${base}/quickstart/`}>Get started</a>
+					<a class="btn primary" href={`${base}/start/quickstart/`}>Get started</a>
 					<a class="btn" href={repo}>View on GitHub</a>
 				</div>
 			</section>
@@ -188,12 +188,12 @@ const features = [
 			<section class="wrap block">
 				<h2>Read more</h2>
 				<div class="grid small">
-					<a class="card link" href={`${base}/quickstart/`}><h3>Quickstart</h3><p>Install, check the machine, run a command.</p></a>
-					<a class="card link" href={`${base}/agent-skill/`}><h3>Agent skill</h3><p>How agents learn the CLI.</p></a>
-					<a class="card link" href={`${base}/tabs/`}><h3>Tabs</h3><p>Browser and terminal tabs.</p></a>
-					<a class="card link" href={`${base}/host/`}><h3>WSL and SSH</h3><p>Where screen commands run.</p></a>
-					<a class="card link" href={`${base}/mcp/`}><h3>MCP</h3><p>Typed tools over HTTP.</p></a>
-					<a class="card link" href={`${base}/safety/`}><h3>Safety model</h3><p>What it refuses, and why.</p></a>
+					<a class="card link" href={`${base}/start/quickstart/`}><h3>Quickstart</h3><p>Install, check the machine, run a command.</p></a>
+					<a class="card link" href={`${base}/agents/skill/`}><h3>Agent skill</h3><p>How agents learn the CLI.</p></a>
+					<a class="card link" href={`${base}/tabs/overview/`}><h3>Tabs</h3><p>Browser and terminal tabs.</p></a>
+					<a class="card link" href={`${base}/host/overview/`}><h3>WSL and SSH</h3><p>Where screen commands run.</p></a>
+					<a class="card link" href={`${base}/agents/mcp/`}><h3>MCP</h3><p>Typed tools over HTTP.</p></a>
+					<a class="card link" href={`${base}/agents/safety/`}><h3>Safety model</h3><p>What it refuses, and why.</p></a>
 				</div>
 			</section>
 		</main>

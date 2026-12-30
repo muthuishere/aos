@@ -1,0 +1,38 @@
+---
+title: "Recipes: ready-made and your own"
+description: "Named scripts for common jobs, and how to add your own."
+---
+
+Run `aos browser-ext recipes` to list ready-to-use scripts before writing your own:
+
+- **`exec` recipes:** `links`, `text`, `tables`, `form-fields`, `fill` (fills inputs without submitting), `wait-for`
+- **`listen` recipes:** `clicks`, `changes`, `console`
+
+```bash
+aos browser-ext exec --recipe=tables --tab="$id"
+aos browser-ext exec --recipe=fill --input='{"#email": "a@example.com"}' --tab="$id"
+aos browser-ext exec --recipe=wait-for --input='{"selector": ".done"}' --timeout=2m --tab="$id"
+```
+
+## Your own recipes
+
+Put a file in `~/.config/aos/browser-ext/recipes/`. Its name is the recipe's name, and it stays on your computer: updating aos does not touch it. This is `headlines.js`:
+
+```js
+// aos:summary=Headlines of the page
+// aos:kind=exec
+// aos:input={"max": 10}
+const found = [...document.querySelectorAll("h1, h2, h3")].map((h) => h.innerText.trim());
+if (!found.length) throw new Error("no headlines on " + location.href);
+return found.slice(0, input?.max || 10);
+```
+
+```bash
+aos browser-ext recipes
+aos browser-ext exec --recipe=headlines --input='{"max": 3}' --tab="$id"
+```
+
+- `aos:kind` is `exec` for a script that returns a value, or `listen` for one that calls `emit(...)`. `aos:summary` and `aos:input` are what `recipes` shows.
+- A recipe with the name of a ready-made one is ignored, so pick another name.
+- Throw an error when nothing was found. Sites change their pages, and an empty list looks like a success.
+- A tab in the background may load only the first items of a page that loads more as you scroll. `open --focus` puts the tab in front.

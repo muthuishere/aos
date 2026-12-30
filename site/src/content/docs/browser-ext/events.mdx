@@ -1,0 +1,13 @@
+---
+title: Listen for page events
+description: "Stream clicks, changes, console messages or your own events from a page."
+---
+
+```bash
+aos browser-ext listen --recipe=clicks --tab="$id" --count=1
+aos browser-ext listen --recipe=changes --input='{"selector": "#status"}' --tab="$id" --timeout=10m
+aos browser-ext listen 'addEventListener("hashchange", () => emit(location.href), {signal})' --tab="$id"
+aos browser-ext unlisten --all
+```
+
+Events stream as one JSON object per line (`{"type": "event", "data": ...}`). Pass `{signal}` to listeners (or return a cleanup function) so the page is cleaned up automatically when listening stops. Add `--follow` to re-attach across navigations in the same tab.

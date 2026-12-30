@@ -2,9 +2,9 @@
 title: What it is
 description: One CLI over the machine that an agent drives the same way you do, through an installed agent skill or over MCP. macOS, Windows and Linux.
 ---
-import Shot from '../../components/Shot.astro';
+import Shot from '../../../components/Shot.astro';
 
-import registry from '../../data/registry.json';
+import registry from '../../../data/registry.json';
 
 **aos is one CLI over the machine that an agent drives the same way you do.**
 {registry.commands} commands across {registry.groups} groups: windows, input,
@@ -30,8 +30,8 @@ Each line works the same on macOS, Windows and Linux. `--app=Chrome` finds the s
 
 ## Two ways in for an agent
 
-- **The skill.** The first `aos` command writes an agent skill to `~/.claude/skills/` and `~/.agents/skills/`. An agent with a shell then runs the same commands you do. Nothing is listening and nothing needs to start. It works over SSH. See [the agent skill](/aos/agent-skill/).
-- **MCP.** `aos serve mcp` exposes every command as a typed tool, guarded by a token. See [MCP](/aos/mcp/).
+- **The skill.** The first `aos` command writes an agent skill to `~/.claude/skills/` and `~/.agents/skills/`. An agent with a shell then runs the same commands you do. Nothing is listening and nothing needs to start. It works over SSH. See [the agent skill](/aos/agents/skill/).
+- **MCP.** `aos serve mcp` exposes every command as a typed tool, guarded by a token. See [MCP](/aos/agents/mcp/).
 
 Both paths run the same code. A `window_move` tool call with `{"app":"Chrome","zone":"1B"}` does exactly what `aos window move Chrome --zone=1B` does. A bug you reproduce in a shell is the bug the agent hit.
 
@@ -43,11 +43,11 @@ Both paths run the same code. A `window_move` tool call with `{"app":"Chrome","z
 - Services are named `aos.<name>`, so removing one cannot reach a system service.
 - Telemetry records how many arguments a command got, never what they were.
 
-The [safety model](/aos/safety/) page has the full list.
+The [safety model](/aos/agents/safety/) page has the full list.
 
 ## Extensible without forking
 
-A JSON file in `~/.config/aos/adapters/` adds a group. An executable named `aos-<group>-<name>` on `PATH` adds a command. Both appear in help and as MCP tools. Neither can replace a built-in. See [extending it](/aos/extending/).
+A JSON file in `~/.config/aos/adapters/` adds a group. An executable named `aos-<group>-<name>` on `PATH` adds a command. Both appear in help and as MCP tools. Neither can replace a built-in. See [extending it](/aos/agents/extending/).
 
 ## Where the command shape came from
 

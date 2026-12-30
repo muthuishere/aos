@@ -52,11 +52,11 @@ aos watch idle --for=10m && ./noisy-build.sh
 
 ## Run it in the background
 
-A watch is a blocking command, so it is not an MCP tool, and the [socket host](/aos/host/) over SSH refuses it with a reason. Run it on the machine with the screen. From a shell an agent runs it in the background, or gives it a `--timeout`.
+A watch is a blocking command, so it is not an MCP tool, and the [socket host](/aos/host/overview/) over SSH refuses it with a reason. Run it on the machine with the screen. From a shell an agent runs it in the background, or gives it a `--timeout`.
 
 ## From a Go program
 
-To follow many conditions in one process, use the [`events` package](/aos/go-events/).
+To follow many conditions in one process, use the [`events` package](/aos/watch/go/).
 
 ## Not for mail or chat
 

@@ -30,7 +30,7 @@ An agent that can run shell commands can already run `aos`. The skill fills in w
 - **Every command is available.** Commands that run until interrupted, like every `watch`, `serve files` and `remote share`, are left out of the MCP tool list. From a shell an agent can run them with `--max=1` or in the background.
 - **The help is always current.** `aos commands --json` and `aos <group> --help` come from the installed binary.
 
-Use [MCP](/aos/mcp/) when your agent wants typed tools with schemas instead of a terminal. Both paths run the same code.
+Use [MCP](/aos/agents/mcp/) when your agent wants typed tools with schemas instead of a terminal. Both paths run the same code.
 
 ## Driving another machine over SSH
 
@@ -78,6 +78,6 @@ node test/skill/run.mjs --model=haiku --judge=off
 
 ## Gotchas
 
-- **A headless server refuses desktop commands.** `ssh server aos window list` exits 2 and says it needs a display. On Linux, `aos headless start --wm` provides one. See [headless machines](/aos/headless/).
+- **A headless server refuses desktop commands.** `ssh server aos window list` exits 2 and says it needs a display. On Linux, `aos headless start --wm` provides one. See [headless machines](/aos/machines/headless/).
 - **The audit trail is per machine.** `ssh server aos obs audit --since=24h` shows what an agent did on that server, not on your laptop.
 - **Agents reading this site** can use [`/aos/llms.txt`](/aos/llms.txt) and `llms-full.txt`, which hold the same documentation in one file.

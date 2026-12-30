@@ -76,4 +76,4 @@ aos commands --check    # lint every adapter; exits non-zero and names the probl
 - **A malformed file is reported, not skipped.** Run `aos commands --check` after editing.
 - **Quoting happens twice.** Your arguments are quoted when appended, and `run` is itself shell. Test with odd input such as spaces and quotes.
 - **Adapters are per machine.** They live in your config directory and are not synced anywhere. The published command reference lists only built-ins.
-- **For a real program, use a plugin instead.** An executable named `aos-<group>-<name>` on `PATH` joins the CLI the same way. See [extending it](/aos/extending/).
+- **For a real program, use a plugin instead.** An executable named `aos-<group>-<name>` on `PATH` joins the CLI the same way. See [extending it](/aos/agents/extending/).

@@ -2,7 +2,7 @@
 title: Safety model
 description: What aos refuses to do, and what it does not protect against.
 ---
-import Shot from '../../components/Shot.astro';
+import Shot from '../../../components/Shot.astro';
 
 aos hands a machine to an agent. These are the limits built into the commands, not warnings in a README.
 
@@ -16,7 +16,7 @@ aos: "window list" needs a display, and this machine has none
 Start one with `aos headless start`, or check `aos headless status`.
 ```
 
-See [headless machines](/aos/headless/).
+See [headless machines](/aos/machines/headless/).
 
 ## `file delete` will not delete what you cannot undo
 
@@ -36,7 +36,7 @@ There is no confirmation prompt, because an agent would answer it.
 
 ## `serve mcp` listens on loopback only
 
-The default address is `127.0.0.1:14320`. Reaching it from another machine takes a deliberate step: an SSH tunnel, or an explicit `--addr`. Every request also needs the per-run token. See [MCP](/aos/mcp/).
+The default address is `127.0.0.1:14320`. Reaching it from another machine takes a deliberate step: an SSH tunnel, or an explicit `--addr`. Every request also needs the per-run token. See [MCP](/aos/agents/mcp/).
 
 ## Long-running commands are not MCP tools
 
@@ -52,7 +52,7 @@ A file in your config directory cannot change what a shipped command does. On a 
 
 ## Telemetry records counts, not contents
 
-A span holds the route, the source (`cli` or `mcp`), the exit code, the duration, and the number of arguments. Never the arguments. Nothing is sent anywhere. See [observability](/aos/observability/).
+A span holds the route, the source (`cli` or `mcp`), the exit code, the duration, and the number of arguments. Never the arguments. Nothing is sent anywhere. See [observability](/aos/agents/observability/).
 
 ## `watch clipboard` hides the text by default
 

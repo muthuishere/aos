@@ -2,7 +2,7 @@
 title: Quickstart
 description: Install aos, check the machine, run a command, and hand it to an agent.
 ---
-import Shot from '../../components/Shot.astro';
+import Shot from '../../../components/Shot.astro';
 
 import { Steps } from '@astrojs/starlight/components';
 
@@ -22,7 +22,7 @@ import { Steps } from '@astrojs/starlight/components';
    curl -fsSL -o install.cmd https://raw.githubusercontent.com/muthuishere/aos/main/install.cmd && install.cmd
    ```
 
-   One binary, no root or administrator. See [installing](/aos/install/) for `--version`, `--dir` and offline installs with `--from`.
+   One binary, no root or administrator. See [installing](/aos/start/install/) for `--version`, `--dir` and offline installs with `--from`.
 
 2. **Check the machine.**
 
@@ -86,12 +86,12 @@ import { Steps } from '@astrojs/starlight/components';
                      --header "Authorization: Bearer YOUR_TOKEN"
    ```
 
-   Run the printed `connect` line. Every command becomes one MCP tool. The token is minted per run and required. See [using it from an agent (MCP)](/aos/mcp/).
+   Run the printed `connect` line. Every command becomes one MCP tool. The token is minted per run and required. See [using it from an agent (MCP)](/aos/agents/mcp/).
 
 </Steps>
 
 ## Where to go next
 
-- [The command surface](/aos/command-surface/): what the groups cover.
+- [The command surface](/aos/start/command-surface/): what the groups cover.
 - [Every command](/aos/reference/commands/): the full reference, generated from the binary.
-- [Safety model](/aos/safety/): what it refuses, and why.
+- [Safety model](/aos/agents/safety/): what it refuses, and why.

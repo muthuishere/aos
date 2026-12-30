@@ -22,6 +22,32 @@ const surface = `${registry.commands} commands across ${registry.groups} groups`
 export default defineConfig({
 	site: 'https://muthuishere.github.io',
 	base: '/aos',
+	// The addresses from before the pages were grouped by topic (v0.26.0). Links
+	// to them are out there, in release notes and in older readmes.
+	redirects: {
+		'/what-it-is': '/aos/start/what-it-is/',
+		'/what-it-is-not': '/aos/start/what-it-is-not/',
+		'/quickstart': '/aos/start/quickstart/',
+		'/install': '/aos/start/install/',
+		'/command-surface': '/aos/start/command-surface/',
+		'/agent-skill': '/aos/agents/skill/',
+		'/mcp': '/aos/agents/mcp/',
+		'/safety': '/aos/agents/safety/',
+		'/extending': '/aos/agents/extending/',
+		'/observability': '/aos/agents/observability/',
+		'/tabs': '/aos/tabs/overview/',
+		'/browser-ext': '/aos/browser-ext/overview/',
+		'/show-notice': '/aos/ask/overview/',
+		'/go-show': '/aos/ask/go/',
+		'/watching': '/aos/watch/overview/',
+		'/go-events': '/aos/watch/go/',
+		'/host': '/aos/host/overview/',
+		'/headless': '/aos/machines/headless/',
+		'/remote-share': '/aos/machines/share-screen/',
+		'/serve-files': '/aos/machines/serve-files/',
+		'/capture-video': '/aos/record/demo/',
+		'/characters': '/aos/record/characters/',
+	},
 	integrations: [
 		starlight({
 			title: 'aos',
@@ -49,53 +75,56 @@ export default defineConfig({
 				{
 					label: 'Start here',
 					items: [
-						{ label: 'What it is', slug: 'what-it-is' },
-						{ label: "What it's not", slug: 'what-it-is-not' },
-						{ label: 'Quickstart', slug: 'quickstart' },
-						{ label: 'Installing', slug: 'install' },
+						{ label: "What it is", slug: 'start/what-it-is' },
+						{ label: "What it's not", slug: 'start/what-it-is-not' },
+						{ label: "Quickstart", slug: 'start/quickstart' },
+						{ label: "Installing", slug: 'start/install' },
+						{ label: "The command surface", slug: 'start/command-surface' },
 					],
 				},
 				{
-					label: 'Using it',
+					label: 'Agents',
 					items: [
-						{ label: 'The command surface', slug: 'command-surface' },
-						{ label: 'Using it from an agent (the skill)', slug: 'agent-skill' },
-						{ label: 'Using it from an agent (MCP)', slug: 'mcp' },
-						{ label: 'Safety model', slug: 'safety' },
-						{ label: 'Headless machines', slug: 'headless' },
-						{ label: 'Browser and terminal tabs', slug: 'tabs' },
-						{ label: 'Browser extension (browser-ext)', slug: 'browser-ext' },
-						{ label: 'WSL and SSH (the host)', slug: 'host' },
-						{ label: 'Extending it', slug: 'extending' },
-						{ label: 'Waiting for things (watch)', slug: 'watching' },
-						{ label: 'Machine events in Go', slug: 'go-events' },
-						{ label: 'Asking the person (show notice)', slug: 'show-notice' },
-						{ label: 'Asking the person, in Go', slug: 'go-show' },
-						{ label: 'Serving files', slug: 'serve-files' },
-						{ label: 'Watching a machine', slug: 'remote-share' },
-						{ label: 'Recording a demo', slug: 'capture-video' },
-						{ label: 'Characters and stories', slug: 'characters' },
-						{ label: 'Observability', slug: 'observability' },
-						{
-							label: 'Scenarios: desktop',
-							collapsed: true,
-							items: [{ autogenerate: { directory: 'scenarios/desktop' } }],
-						},
-						{
-							label: 'Scenarios: guiding and recording',
-							collapsed: true,
-							items: [{ autogenerate: { directory: 'scenarios/guide' } }],
-						},
-						{
-							label: 'Scenarios: the machine',
-							collapsed: true,
-							items: [{ autogenerate: { directory: 'scenarios/machine' } }],
-						},
-						{
-							label: 'Scenarios: agents',
-							collapsed: true,
-							items: [{ autogenerate: { directory: 'scenarios/agents' } }],
-						},
+						{ label: "The skill", slug: 'agents/skill' },
+						{ label: "MCP", slug: 'agents/mcp' },
+						{ label: "Safety model", slug: 'agents/safety' },
+						{ label: "Adding your own commands", slug: 'agents/extending' },
+						{ label: "Observability", slug: 'agents/observability' },
+					],
+				},
+				{
+					label: 'Browser and terminal tabs',
+					items: [
+						{ label: "Overview", slug: 'tabs/overview' },
+						{ label: "Open, type, close", slug: 'tabs/open-type-close' },
+						{ label: "Read and drive a web page", slug: 'tabs/web-pages' },
+						{ label: "Supported apps and fixes", slug: 'tabs/supported-apps' },
+					],
+				},
+				{
+					label: 'Browser extension',
+					items: [
+						{ label: "Overview", slug: 'browser-ext/overview' },
+						{ label: "Set up a browser", slug: 'browser-ext/setup' },
+						{ label: "Run scripts", slug: 'browser-ext/scripts' },
+						{ label: "Recipes, and your own", slug: 'browser-ext/recipes' },
+						{ label: "Page events", slug: 'browser-ext/events' },
+						{ label: "Connection, WSL and SSH", slug: 'browser-ext/server' },
+					],
+				},
+				{
+					label: 'Asking the person',
+					items: [
+						{ label: "Overview (show notice)", slug: 'ask/overview' },
+						{ label: "Run a program with the answer", slug: 'ask/handler' },
+						{ label: "In Go", slug: 'ask/go' },
+					],
+				},
+				{
+					label: 'Waiting for things',
+					items: [
+						{ label: "Overview (watch)", slug: 'watch/overview' },
+						{ label: "Machine events in Go", slug: 'watch/go' },
 					],
 				},
 				{
@@ -105,6 +134,54 @@ export default defineConfig({
 						{ label: 'Text labels', slug: 'drawing/text' },
 						{ label: 'Covers', slug: 'drawing/covers' },
 						{ label: 'Subtitles', slug: 'drawing/subtitles' },
+					],
+				},
+				{
+					label: 'Recording',
+					items: [
+						{ label: "Recording a demo", slug: 'record/demo' },
+						{ label: "Characters and stories", slug: 'record/characters' },
+					],
+				},
+				{
+					label: 'WSL and SSH',
+					items: [
+						{ label: "Overview (the host)", slug: 'host/overview' },
+						{ label: "WSL", slug: 'host/wsl' },
+						{ label: "SSH", slug: 'host/ssh' },
+					],
+				},
+				{
+					label: 'Servers and sharing',
+					items: [
+						{ label: "Headless machines", slug: 'machines/headless' },
+						{ label: "Watching a machine", slug: 'machines/share-screen' },
+						{ label: "Serving files", slug: 'machines/serve-files' },
+					],
+				},
+				{
+					label: 'Scenarios',
+					items: [
+						{
+							label: 'Desktop',
+							collapsed: true,
+							items: [{ autogenerate: { directory: 'scenarios/desktop' } }],
+						},
+						{
+							label: 'Guiding and recording',
+							collapsed: true,
+							items: [{ autogenerate: { directory: 'scenarios/guide' } }],
+						},
+						{
+							label: 'The machine',
+							collapsed: true,
+							items: [{ autogenerate: { directory: 'scenarios/machine' } }],
+						},
+						{
+							label: 'Agents',
+							collapsed: true,
+							items: [{ autogenerate: { directory: 'scenarios/agents' } }],
+						},
 					],
 				},
 				{
