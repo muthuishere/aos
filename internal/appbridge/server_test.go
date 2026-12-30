@@ -711,20 +711,25 @@ func TestAnOldAddOnIsToldToReloadOnce(t *testing.T) {
 func TestEnsure(t *testing.T) {
 	dir := t.TempDir()
 	var mu sync.Mutex
-	started := 0
+	started, trying := 0, 0
+	count := func(n *int, by int) {
+		mu.Lock()
+		defer mu.Unlock()
+		*n += by
+	}
 	start := func(version string) func() error {
 		return func() error {
+			count(&trying, 1)
 			go func() {
 				release, err := Lock(t.Context(), dir)
+				count(&trying, -1)
 				if err != nil {
 					return
 				}
 				defer release()
 				token, _ := Token(dir)
 				l, _ := net.Listen("tcp", "127.0.0.1:0")
-				mu.Lock()
-				started++
-				mu.Unlock()
+				count(&started, 1)
 				s := NewServer(Options{Dir: dir, Token: token, Version: version})
 				WriteAddress(dir, Address{Port: l.Addr().(*net.TCPAddr).Port, PID: os.Getpid()})
 				s.Serve(context.Background(), l)
@@ -744,9 +749,18 @@ func TestEnsure(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+	// A v1 server that still waits for the lock would take over from the one
+	// that v2 stops below.
+	for busy := true; busy; time.Sleep(5 * time.Millisecond) {
+		mu.Lock()
+		busy = trying > 0
+		mu.Unlock()
+	}
+	mu.Lock()
 	if started != 1 {
 		t.Errorf("%d servers for ten first commands", started)
 	}
+	mu.Unlock()
 	// Another aos version brings its own server.
 	c, err := Ensure(t.Context(), dir, "v2", start("v2"))
 	if err != nil {
