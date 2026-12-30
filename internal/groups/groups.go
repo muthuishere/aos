@@ -36,6 +36,7 @@ var guiGroups = map[string]bool{
 	"open":       true,
 	"permission": true,
 	"remote":     true, // sharing a screen needs a screen
+	"show":       true,
 	"subtitle":   true,
 	"tab":        true,
 	// The watch group is GUI (but see screenless), not just `watch window`: a clipboard
