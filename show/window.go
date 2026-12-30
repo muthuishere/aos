@@ -18,16 +18,16 @@ type screen struct {
 
 type viewButton struct {
 	ID    string
-	Label string // for a screen reader
-	At    point  // centre of the ball
-	R     float64
+	Label string        // for a screen reader
+	At    point         // centre
+	W, H  float64       // a pill: the corners have a radius of half the shorter side, so W == H is a ball
 	Arm   time.Duration // off until this long after the window is on screen
 }
 
 // view is a finished window.
 type view struct {
 	W, H     float64
-	Outline  []point // of the body, closed; clicks outside it and the balls go to what is behind
+	Outline  []point // of the body, closed; clicks outside it and the buttons go to what is behind
 	Buttons  []viewButton
 	Label    string // everything written on it, for a screen reader
 	Position string // one of Positions

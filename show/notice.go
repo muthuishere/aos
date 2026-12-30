@@ -14,7 +14,7 @@ func layoutNotice(n Notice, _ screen) (view, error) {
 		v.Outline = append(v.Outline, point{230 + 140*math.Cos(a), 160 + 140*math.Sin(a)})
 	}
 	for i, b := range n.Buttons {
-		q := viewButton{ID: b.ID, Label: b.Text, At: point{140 + 90*float64(i), 270}, R: 36}
+		q := viewButton{ID: b.ID, Label: b.Text, At: point{140 + 90*float64(i), 270}, W: 72, H: 72}
 		if b.ID == n.NeedsAll {
 			q.Arm = time.Second
 		}
@@ -41,7 +41,7 @@ func layoutNotice(n Notice, _ screen) (view, error) {
 			if i == down {
 				g = 20
 			}
-			disc(b.At, b.R, g)
+			disc(b.At, b.W/2, g)
 		}
 		return img
 	}
