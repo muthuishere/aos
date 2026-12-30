@@ -46,7 +46,7 @@ func prepare() (screen, error) {
 		return screen{}, errors.New("there is no desktop to show a window on: nobody is logged in at the screen, or this runs outside their session")
 	}
 	cfRelease(session)
-	// mainScreen is the monitor with the keyboard focus, not the first one.
+	// mainScreen is, by its documentation, the monitor with the keyboard focus and not the first one.
 	s := cls("NSScreen").Send(sel("mainScreen"))
 	if s == 0 {
 		return screen{}, errors.New("there is no screen")
@@ -130,7 +130,6 @@ type panel struct {
 	shown  float64 // uptime when it came on screen, 0 before
 	takes  bool    // it takes clicks now; otherwise they go to what is behind
 	press  int     // the button the mouse went down on, -1
-	calm   int     // rounds since the window last had to do with the mouse
 	now    look
 	drawn  look
 	answer string
@@ -185,7 +184,7 @@ func (w *panel) mouseUp(p point, t float64) {
 func (w *panel) follow(p point, t float64) {
 	on, i := w.v.hit(p)
 	if on != w.takes && w.press < 0 {
-		w.takes, w.calm = on, 0
+		w.takes = on
 		w.id.Send(sel("setIgnoresMouseEvents:"), !on)
 	}
 	if i >= 0 && !w.armed(i, t) {
@@ -351,13 +350,7 @@ func (w *panel) buttonsOn(t float64) {
 func (w *panel) step(shown func()) error {
 	pool := poolPush()
 	defer poolPop(pool)
-	// Asking AppKit for events is most of the work here. While the mouse is elsewhere there are hardly any,
-	// so then it is done in every tenth round.
-	if w.calm++; w.shown == 0 || w.takes || w.press >= 0 || w.calm < 5 || w.calm%10 == 0 {
-		w.turn(tick)
-	} else {
-		time.Sleep(tick)
-	}
+	w.turn(tick)
 	t := uptime()
 	if w.shown == 0 {
 		// Asking for a window is not having it on screen: only the window server says that it can be seen.

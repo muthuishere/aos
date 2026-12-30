@@ -158,6 +158,16 @@ func TestDragShowsWhereItWouldPress(t *testing.T) {
 	}
 }
 
+func TestNoSessionIsAnError(t *testing.T) {
+	needWindows(t)
+	was := sessionInfo
+	defer func() { sessionInfo = was }()
+	sessionInfo = func() uintptr { return 0 }
+	if _, err := prepare(); err == nil || !strings.Contains(err.Error(), "nobody is logged in") {
+		t.Error(err)
+	}
+}
+
 func TestCGImage(t *testing.T) {
 	if err := load(); err != nil {
 		t.Skip(err)
