@@ -2,15 +2,436 @@ package show
 
 import (
 	"errors"
+	"fmt"
+	"image"
+	"math"
 	"os/exec"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
+
+// A notice is two windows. The lower one is the picture: every pixel has its own transparency and clicks go
+// through it. The upper one, owned by it, is all but invisible (opacity 1 of 255) and cut to the outline and
+// the balls. It holds a STATIC with the text and a real BUTTON over each ball, so the mouse and screen
+// readers meet controls they know, and a click anywhere else reaches the app behind.
 
 const defaultPosition = "bottom-right"
 
-func hideConsole(*exec.Cmd) {}
+const (
+	edge     = 8                     // points between the picture and the corner of the work area
+	tick     = 50 * time.Millisecond // for Esc, the timeout, the end of quit, and buttons that are still off
+	firstBtn = 100                   // control ID of the first button
+)
 
-func prepare() (screen, error) { return screen{W: 1440, H: 900, Scale: 1}, nil }
+var monitor struct {
+	work  rect // in pixels of the desktop; left and top are below zero on a monitor left of or above the main one
+	scale float64
+}
 
-func showWindow(view, func(), <-chan struct{}) (string, error) {
-	return "", errors.New("not built yet")
+// hideConsole keeps a console program from opening a console window for its copy.
+func hideConsole(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+}
+
+func prepare() (screen, error) {
+	// Without this, a service or an SSH session would "show" a window that nobody can see.
+	var flags struct{ Inherit, Reserved, Flags uint32 }
+	station, _, _ := getProcessWindowStation.Call()
+	r, _, _ := getUserObjectInformation.Call(station, uoiFlags, uintptr(unsafe.Pointer(&flags)), unsafe.Sizeof(flags), 0)
+	if r == 0 || flags.Flags&wsfVisible == 0 {
+		return screen{}, errors.New("there is no desktop to show a window on: this runs as a service or over SSH")
+	}
+	// The first call fails when a manifest has decided already; the second is for this thread and its windows.
+	if setProcessDpiAwarenessContext.Find() == nil {
+		setProcessDpiAwarenessContext.Call(perMonitorV2)
+	}
+	if setThreadDpiAwarenessContext.Find() == nil {
+		setThreadDpiAwarenessContext.Call(perMonitorV2)
+	}
+	front, _, _ := getForegroundWindow.Call()
+	mon, _, _ := monitorFromWindow.Call(front, monitorDefaultToPrimary)
+	info := struct {
+		Size          uint32
+		Monitor, Work rect
+		Flags         uint32
+	}{}
+	info.Size = uint32(unsafe.Sizeof(info))
+	if r, _, err := getMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&info))); r == 0 {
+		return screen{}, fmt.Errorf("no monitor was found: %w", err)
+	}
+	var dx, dy uint32
+	if hr, _, _ := getDpiForMonitor.Call(mon, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); hr != 0 || dx == 0 {
+		dx = 96
+	}
+	monitor.work, monitor.scale = info.Work, float64(dx)/96
+	return screen{
+		W:     float64(info.Work.Right-info.Work.Left) / monitor.scale,
+		H:     float64(info.Work.Bottom-info.Work.Top) / monitor.scale,
+		Scale: monitor.scale,
+	}, nil
+}
+
+// showWindow runs once in a process, on the thread that called prepare.
+func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
+	k := monitor.scale
+	img := v.Draw(k, -1, -1)
+	w, h := int32(img.Rect.Dx()), int32(img.Rect.Dy())
+	at := place(monitor.work, w, h, px(edge, k), v.Position)
+
+	var (
+		picture, control uintptr
+		balls            = make([]uintptr, len(v.Buttons))
+		on               = make([]bool, len(v.Buttons))
+		hot, down        = -1, -1
+		answer           string
+		since            time.Time // on screen since; zero before that
+		seen             time.Time // the same, but later when the screen was locked at first
+	)
+	look := func(newHot, newDown int) {
+		if newHot == hot && newDown == down {
+			return
+		}
+		hot, down = newHot, newDown
+		_ = paint(picture, at, v.Draw(k, hot, down)) // the old picture stays when this fails
+	}
+	press := func(i int) {
+		// Looks at the clock itself: a message can be sent to a button that is off.
+		if answer == "" && i >= 0 && i < len(balls) && !seen.IsZero() && time.Since(seen) >= v.Buttons[i].Arm {
+			answer = v.Buttons[i].ID
+		}
+	}
+
+	var oldButton uintptr
+	button := syscall.NewCallback(func(hwnd, m, wp, lp uintptr) uintptr {
+		id, _, _ := getDlgCtrlID.Call(hwnd)
+		i := int(id) - firstBtn
+		inside := func() bool {
+			r := float64(px(v.Buttons[i].R, k))
+			return math.Hypot(float64(int16(lp))-r, float64(int16(lp>>16))-r) <= r
+		}
+		click := func() { sendMessage.Call(control, wmCommand, bnClicked<<16|id, hwnd) }
+		switch m := uint32(m); {
+		// A BUTTON takes the focus when it is clicked, so the mouse is handled here.
+		case m == wmLButtonDown || m == wmLButtonDblClk:
+			setCapture.Call(hwnd)
+			look(i, i)
+			return 0
+		case m == wmMouseMove:
+			held, _, _ := getCapture.Call()
+			switch {
+			case !inside():
+				look(-1, -1)
+			case held == hwnd:
+				look(i, i)
+			default:
+				look(i, -1)
+				watchLeave(hwnd)
+			}
+			return 0
+		case m == wmLButtonUp:
+			held, _, _ := getCapture.Call()
+			if held != hwnd {
+				return 0 // pressed somewhere else
+			}
+			hit := inside()
+			releaseCapture.Call()
+			if hit {
+				look(i, -1)
+				watchLeave(hwnd)
+				click()
+			}
+			return 0
+		case m == wmMouseLeave || m == wmCaptureChanged:
+			look(-1, -1)
+			return 0
+		case m == bmClick: // how a screen reader presses it
+			click()
+			return 0
+		case m >= wmKeyFirst && m <= wmKeyLast: // no key presses a button, even if something gives it the focus
+			return 0
+		}
+		r, _, _ := callWindowProc.Call(oldButton, hwnd, m, wp, lp)
+		return r
+	})
+
+	// Esc is only read: the app in front gets it too.
+	esc := escape{down: true}
+	esc.pressed(keyState(vkEscape))
+	proc := syscall.NewCallback(func(hwnd, m, wp, lp uintptr) uintptr {
+		switch uint32(m) {
+		case wmMouseActivate:
+			return maNoActivate
+		case wmCommand:
+			if wp>>16&0xffff == bnClicked && lp != 0 {
+				press(int(wp&0xffff) - firstBtn)
+			}
+			return 0
+		case wmClose:
+			if answer == "" {
+				answer = Closed
+			}
+			return 0
+		case wmTimer:
+			if answer != "" || since.IsZero() {
+				return 0
+			}
+			select {
+			case <-quit:
+				answer = Closed
+				return 0
+			default:
+			}
+			if esc.pressed(keyState(vkEscape)) {
+				answer = Closed
+				return 0
+			}
+			if v.Timeout > 0 && time.Since(since) >= v.Timeout {
+				answer = Timeout
+				return 0
+			}
+			if slices.Contains(on, false) && !unlocked() {
+				seen = time.Now()
+			}
+			for i, b := range v.Buttons {
+				if on[i] || time.Since(seen) < b.Arm {
+					continue
+				}
+				on[i] = true
+				enableWindow.Call(balls[i], 1)
+				// A mouse that waits over it gets no message until it moves.
+				var p point32
+				getCursorPos.Call(uintptr(unsafe.Pointer(&p)))
+				if under(p) == balls[i] {
+					look(i, -1)
+					watchLeave(balls[i])
+				}
+			}
+			return 0
+		}
+		r, _, _ := defWindowProc.Call(hwnd, m, wp, lp)
+		return r
+	})
+
+	inst, _, _ := getModuleHandle.Call(0)
+	arrow, _, _ := loadCursor.Call(0, idcArrow)
+	class := wndClassEx{Proc: proc, Instance: inst, Cursor: arrow, ClassName: utf16("aos-show")}
+	class.Size = uint32(unsafe.Sizeof(class))
+	if r, _, err := registerClassEx.Call(uintptr(unsafe.Pointer(&class))); r == 0 {
+		return "", fmt.Errorf("RegisterClassEx: %w", err)
+	}
+	create := func(ex uintptr, class, text string, style uintptr, x, y, w, h int32, parent, id uintptr) (uintptr, error) {
+		r, _, err := createWindowEx.Call(ex, uintptr(unsafe.Pointer(utf16(class))), uintptr(unsafe.Pointer(utf16(text))), style,
+			uintptr(x), uintptr(y), uintptr(w), uintptr(h), parent, id, inst, 0)
+		if r == 0 {
+			return 0, fmt.Errorf("CreateWindowEx %s: %w", class, err)
+		}
+		return r, nil
+	}
+	const ex = wsExLayered | wsExTopmost | wsExToolWindow | wsExNoActivate
+	name, _, _ := strings.Cut(v.Label, "\n")
+	var err error
+	if picture, err = create(ex|wsExTransparent, "aos-show", "", wsPopup, at.X, at.Y, w, h, 0, 0); err != nil {
+		return "", err
+	}
+	defer destroyWindow.Call(picture) // and the window it owns
+	if err := paint(picture, at, img); err != nil {
+		return "", err
+	}
+	if control, err = create(ex, "aos-show", name, wsPopup|wsClipChildren, at.X, at.Y, w, h, picture, 0); err != nil {
+		return "", err
+	}
+	if r, _, err := setLayeredWindowAttributes.Call(control, 0, 1, lwaAlpha); r == 0 {
+		return "", fmt.Errorf("SetLayeredWindowAttributes: %w", err)
+	}
+
+	// The text comes first, as a screen reader reads it, with holes where the balls are.
+	text, err := create(0, "STATIC", v.Label, wsChild|wsVisible|ssNoPrefix, 0, 0, w, h, control, 0)
+	if err != nil {
+		return "", err
+	}
+	body := make([]point32, len(v.Outline))
+	for i, p := range v.Outline {
+		body[i] = point32{px(p.X, k), px(p.Y, k)}
+	}
+	whole, holes := polygon(body), polygon(body)
+	for i, b := range v.Buttons {
+		r := px(b.R, k)
+		x, y := px(b.At.X, k)-r, px(b.At.Y, k)-r
+		style := uintptr(wsChild | wsVisible | wsClipSiblings)
+		if on[i] = b.Arm <= 0; !on[i] {
+			style |= wsDisabled
+		}
+		// A single & would underline the next letter.
+		label := strings.ReplaceAll(b.Label, "&", "&&")
+		if balls[i], err = create(0, "BUTTON", label, style, x, y, 2*r, 2*r, control, uintptr(firstBtn+i)); err != nil {
+			return "", err
+		}
+		oldButton, _, _ = setWindowLongPtr.Call(balls[i], gwlpWndProc, button)
+		setWindowRgn.Call(balls[i], ellipse(0, 0, 2*r), 0) // Windows owns the region from here on
+		ball := ellipse(x, y, 2*r)
+		combineRgn.Call(whole, whole, ball, rgnOr)
+		combineRgn.Call(holes, holes, ball, rgnDiff)
+		deleteObject.Call(ball)
+	}
+	setWindowRgn.Call(text, holes, 0)
+	if r, _, err := setWindowRgn.Call(control, whole, 0); r == 0 {
+		return "", fmt.Errorf("SetWindowRgn: %w", err)
+	}
+
+	for _, hwnd := range []uintptr{picture, control} {
+		if r, _, err := setWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate|swpShowWindow); r == 0 {
+			return "", fmt.Errorf("SetWindowPos: %w", err)
+		}
+	}
+	dwmFlush.Call() // returns when the frame with the windows has been drawn
+	if r, _, err := setTimer.Call(control, 1, uintptr(tick.Milliseconds()), 0); r == 0 {
+		return "", fmt.Errorf("SetTimer: %w", err)
+	}
+	since = time.Now()
+	seen = since
+	shown()
+
+	var m message
+	for answer == "" {
+		switch r, _, err := getMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0); int32(r) {
+		case -1:
+			return "", fmt.Errorf("GetMessage: %w", err)
+		case 0:
+			return Closed, nil
+		}
+		dispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+	}
+	return answer, nil
+}
+
+// place is the top left of a w by h picture in a corner of the work area, or in its middle.
+func place(work rect, w, h, gap int32, position string) point32 {
+	left, top := work.Left+gap, work.Top+gap
+	right, bottom := work.Right-gap-w, work.Bottom-gap-h
+	switch position {
+	case "top-left":
+		return point32{left, top}
+	case "top-right":
+		return point32{right, top}
+	case "bottom-left":
+		return point32{left, bottom}
+	case "center":
+		return point32{work.Left + (work.Right-work.Left-w)/2, work.Top + (work.Bottom-work.Top-h)/2}
+	}
+	return point32{right, bottom}
+}
+
+// px turns points into pixels.
+func px(v, scale float64) int32 { return int32(math.Round(v * scale)) }
+
+// escape finds a new press of Esc in what GetAsyncKeyState says. One that is already down does not count
+// until it has been let go.
+type escape struct{ down bool }
+
+func (e *escape) pressed(state uint16) bool {
+	const isDown, wasPressed = 0x8000, 1 // wasPressed: down and up again since the last look
+	if e.down {
+		e.down = state&isDown != 0
+		return false
+	}
+	e.down = state&isDown != 0
+	return state&(isDown|wasPressed) != 0
+}
+
+func keyState(key uintptr) uint16 {
+	r, _, _ := getAsyncKeyState.Call(key)
+	return uint16(r)
+}
+
+// unlocked says whether the person sees the desktop, and not the lock screen or a question from Windows.
+func unlocked() bool {
+	d, _, _ := openInputDesktop.Call(0, 0, desktopReadObjects)
+	if d == 0 {
+		return false
+	}
+	closeDesktop.Call(d)
+	return true
+}
+
+// under is the window that a click at p goes to.
+func under(p point32) uintptr {
+	if unsafe.Sizeof(uintptr(0)) == 4 {
+		r, _, _ := windowFromPoint.Call(uintptr(p.X), uintptr(p.Y))
+		return r
+	}
+	r, _, _ := windowFromPoint.Call(uintptr(uint64(uint32(p.X)) | uint64(uint32(p.Y))<<32))
+	return r
+}
+
+// watchLeave asks for WM_MOUSELEAVE.
+func watchLeave(hwnd uintptr) {
+	t := struct {
+		Size, Flags uint32
+		Window      uintptr
+		Hover       uint32
+	}{Flags: tmeLeave, Window: hwnd}
+	t.Size = uint32(unsafe.Sizeof(t))
+	trackMouseEvent.Call(uintptr(unsafe.Pointer(&t)))
+}
+
+func polygon(p []point32) uintptr {
+	if len(p) == 0 {
+		return ellipse(0, 0, 0)
+	}
+	r, _, _ := createPolygonRgn.Call(uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)), windingFill)
+	return r
+}
+
+// ellipse is a round region; Windows leaves out the last row and column.
+func ellipse(x, y, d int32) uintptr {
+	r, _, _ := createEllipticRgn.Call(uintptr(x), uintptr(y), uintptr(x+d+1), uintptr(y+d+1))
+	return r
+}
+
+// paint puts img on a layered window.
+func paint(hwnd uintptr, at point32, img *image.RGBA) error {
+	w, h := int32(img.Rect.Dx()), int32(img.Rect.Dy())
+	dc, _, _ := createCompatibleDC.Call(0)
+	defer deleteDC.Call(dc)
+	head := struct {
+		Size              uint32
+		W, H              int32
+		Planes, Bits      uint16
+		Compress, Bytes   uint32
+		XPerM, YPerM      int32
+		Used, Importantly uint32
+	}{W: w, H: -h, Planes: 1, Bits: 32} // below zero: the first row is the top
+	head.Size = uint32(unsafe.Sizeof(head))
+	var bits unsafe.Pointer
+	bmp, _, err := createDIBSection.Call(dc, uintptr(unsafe.Pointer(&head)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if bmp == 0 || bits == nil {
+		return fmt.Errorf("CreateDIBSection: %w", err)
+	}
+	defer deleteObject.Call(bmp)
+	bgra(unsafe.Slice((*byte)(bits), int(w)*int(h)*4), img)
+	old, _, _ := selectObject.Call(dc, bmp)
+	defer selectObject.Call(dc, old)
+	size, from := point32{w, h}, point32{}
+	blend := [4]byte{0, 0, 255, 1} // over, no flags, full opacity, transparency per pixel
+	if r, _, err := updateLayeredWindow.Call(hwnd, 0, uintptr(unsafe.Pointer(&at)), uintptr(unsafe.Pointer(&size)), dc, uintptr(unsafe.Pointer(&from)), 0, uintptr(unsafe.Pointer(&blend)), ulwAlpha); r == 0 {
+		return fmt.Errorf("UpdateLayeredWindow: %w", err)
+	}
+	return nil
+}
+
+// bgra copies img to dst in the order Windows wants. Both are premultiplied.
+func bgra(dst []byte, img *image.RGBA) {
+	row := img.Rect.Dx() * 4
+	for y := range img.Rect.Dy() {
+		src := img.Pix[y*img.Stride:][:row]
+		out := dst[y*row:][:row]
+		for i := 0; i < row; i += 4 {
+			out[i], out[i+1], out[i+2], out[i+3] = src[i+2], src[i+1], src[i], src[i+3]
+		}
+	}
 }
