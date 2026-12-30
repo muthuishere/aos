@@ -32,7 +32,9 @@ description: >
   mic busy), text appears in a tab, a window or a URL, a page changes,
   what is eating my disk, is there a captive portal, a QR code to read or to
   join wifi, serve this folder over HTTP, launch the app or focus it if open,
-  dark mode, brightness, bluetooth, now playing, do not disturb, notify.
+  dark mode, brightness, bluetooth, now playing, do not disturb, notify,
+  ask the person at the screen, a popup with buttons, approve or block a command,
+  allow once, yes or no on screen, run my script when they press a button.
   For mail, Teams, WhatsApp or calendar events use apl, not aos.
 ---
 
@@ -125,7 +127,7 @@ there is no logged-in session and the desktop commands cannot work at all.
 
 | you want to | run |
 |---|---|
-| ask the person at the screen, with buttons | `show notice "Run this?" --code="CMD" --button=no=Block --button=yes="Allow once" --needs-all=yes --timeout=60` waits and prints the ID (exit 0), or `timeout` / `closed` (exit 3), which are never a yes. Never press it yourself. `--handler=PROGRAM -- ARGS` starts a program with the answer |
+| ask the person at the screen, with buttons | `show notice "Run this?" --code="CMD" --button=no=Block --button=yes="Allow once" --needs-all=yes --timeout=60` waits and prints the ID (exit 0), or `timeout` / `closed` (exit 3), which are never a yes. Never press it yourself. `--handler=PROGRAM -- ARGS` starts a program with the answer; see `references/show.md` |
 | tell a story with characters | `draw character priya`, `draw character --role=lawyer --gender=woman`, `--frame=talk`; see references/storytelling.md |
 | read text in an image file | `ocr shot.png` (`--json` for boxes) |
 | see the machine | `system info`, `doctor`, `display list`, `network status`, `battery status` |
@@ -178,6 +180,7 @@ command with usage and examples. Load the guide that matches the intent:
 | browser and terminal tabs: list, switch, open, type into, close; read, type into and click a page, wait for text | `references/tabs.md` |
 | run scripts in pages of the person's own browser, listen for page events, recipes, set the extension up | `references/browser-ext.md` |
 | point at / label things on screen, hide private things | `references/draw.md` |
+| ask the person at the screen with buttons, start a program with the answer | `references/show.md` |
 | speak, with a subtitle in step | `references/speech.md` |
 | run many steps from YAML (batch) | `references/batch.md` |
 | one program that calls many aos commands, in parallel, with logic (code mode) | `references/code.md` |

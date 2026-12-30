@@ -1,9 +1,9 @@
 ---
-title: Windows that answer, in Go
+title: Asking the person, in Go
 description: The show package puts a card with buttons on the screen and returns what the person pressed, without cgo.
 ---
 
-`github.com/muthuishere/aos/show` asks the person at the screen and returns the answer. It builds with `CGO_ENABLED=0` and works on macOS and Windows; on Linux it returns an error. From a shell, use [`aos show notice`](/aos/reference/show/).
+`github.com/muthuishere/aos/show` asks the person at the screen and returns the answer. It builds with `CGO_ENABLED=0` and works on macOS and Windows; on Linux it returns an error. From a shell, use [`aos show notice`](/aos/show-notice/).
 
 ```go
 a, err := show.Ask(ctx, show.Notice{

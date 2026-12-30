@@ -2,7 +2,7 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
-## Unreleased
+## v0.26.0 - 2026-12-30
 
 - `aos show notice`: a card with up to four buttons that waits and prints the ID of the pressed one, `timeout` or `closed` (exit 3), for a script or agent that has to ask the person at the screen. It takes no focus, follows light and dark mode, and shows `--code` as it is, with hidden characters written out. `--needs-all=<id>` leaves that button out when the text cannot be shown whole and keeps it off for the first second. `--handler=<program> [-- <args>]` starts a program with the answer, where aos was called. macOS and Windows; from WSL it shows on the Windows desktop.
 - The same as a Go library without cgo: `github.com/muthuishere/aos/show` (`Ask`, `Open`, `Close`, `On`). See docs/adr/0011-show-notice.md.

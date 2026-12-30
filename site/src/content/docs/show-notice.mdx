@@ -1,0 +1,77 @@
+---
+title: Asking the person at the screen
+description: aos show notice puts a card with buttons on the screen, waits, and prints what the person pressed. For scripts, agents and your own small widgets.
+---
+
+`aos show notice` shows a card with up to four buttons, waits, and prints the ID of the one that was pressed. An agent can ask before it runs something; a script can ask before it deploys.
+
+![The card in light and dark mode: the title "Agent wants to run this", the command "docker image prune --force", and the buttons Chat, Block and Allow once.](/aos/shots/show-notice.webp)
+
+```sh
+aos show notice "Agent wants to run this" "in ~/projects/shop" --badge=A \
+  --code="docker image prune --force" \
+  --button=chat=Chat --button=block=Block --button=allow="Allow once" \
+  --warn=block --default=allow --needs-all=allow --timeout=60
+```
+
+It works on macOS and Windows, follows light and dark mode, and does not take the focus from the window you are in. From WSL the card is on the Windows desktop.
+
+## The answer
+
+| printed | exit code | meaning |
+|---|---|---|
+| the button's ID, such as `allow` | 0 | the person pressed it, whichever button it is |
+| `timeout` | 3 | nobody pressed in time |
+| `closed` | 3 | the person pressed Esc |
+| nothing | 1 | it was not shown; the reason is on stderr |
+
+Compare the word, not the exit code: `block` is a button too, so it also exits 0.
+
+```sh
+answer=$(aos show notice "Delete the old build?" --button=no=Keep --button=yes=Delete --timeout=60)
+if [ "$answer" = yes ]; then rm -r build; fi
+```
+
+## Start your own program with the answer
+
+`--handler` names a program in any language. What you write after `--` is passed on to it, followed by the answer and the ID of the notice.
+
+```sh
+aos show notice "Deploy is ready" --button=go=Deploy --button=later=Later \
+  --handler=./deploy.sh -- --env staging
+```
+
+If you press Deploy, aos starts `./deploy.sh --env staging go <notice id>`:
+
+```sh
+#!/bin/sh
+case "$AOS_ANSWER" in
+  go)    echo "deploying to $2" ;;
+  *)     echo "not now" ;;       # later, timeout or closed
+esac
+```
+
+- **What it gets:** the arguments, `AOS_ANSWER` and `AOS_ID` in the environment, and the whole answer as JSON on stdin.
+- **When it starts:** for every answer, `timeout` and `closed` included.
+- **Where it runs:** where you called aos, so inside WSL when you called it there. It is started directly, not through a shell, and its exit code becomes that of aos.
+- **On Windows** name the interpreter of a script: `--handler=python -- deploy.py`.
+
+## Options
+
+| option | what it does |
+|---|---|
+| `--button=<id>=<text>` | a button, up to four; the text has up to 30 characters |
+| `--code=<text>` | shown as it is in a fixed-width font; characters that cannot be seen are written out, such as `\u{202E}` |
+| `--needs-all=<id>` | leaves this button out when the text is too long to show whole, and keeps it off for the first second |
+| `--default=<id>` | draws this button filled; it is never pressed by itself |
+| `--warn=<id>` | draws this button in a warning colour |
+| `--timeout=<time>` | seconds, or `90s`, `5m`; required when there is no button |
+| `--position=<place>` | `top-right`, `top-left`, `bottom-right`, `bottom-left` or `center` |
+| `--badge=<letters>` | one or two letters in a coloured square |
+| `--json` | prints the ID, the answer and the time it took; not together with `--handler` |
+
+## Not there yet
+
+Linux, and a card on your laptop from an SSH session. Tamil, Hindi, Arabic and colour emoji come out as `\u{...}`.
+
+In a Go program, use the [`show` package](/aos/go-show/) instead of starting aos.

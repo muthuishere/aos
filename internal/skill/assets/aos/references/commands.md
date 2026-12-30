@@ -2249,7 +2249,7 @@ Show a window with buttons to the person at the screen and report what they pres
 
 ### `aos show notice`
 
-Show a round notice with up to four buttons, wait, and print the ID of the pressed one, `timeout` or `closed` (exit 3)
+Show a card with up to four buttons, wait, and print the ID of the pressed one, `timeout` or `closed` (exit 3)
 
 *display · blocking · platforms: darwin, windows*
 

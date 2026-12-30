@@ -22,7 +22,7 @@ func init() {
 		r.Describe("show", "Show a window with buttons to the person at the screen and report what they press")
 		r.Add(&cli.Command{
 			Group: "show", Name: "notice",
-			Summary: "Show a round notice with up to four buttons, wait, and print the ID of the pressed one, `timeout` or `closed` (exit 3)",
+			Summary: "Show a card with up to four buttons, wait, and print the ID of the pressed one, `timeout` or `closed` (exit 3)",
 			Args: "<title> [<text>] [--code=<text>] [--button=<id>=<text>]... [--default=<id>] [--warn=<id>] [--needs-all=<id>] [--timeout=<dur>] " +
 				"[--shape=<name>] [--position=<name>] [--badge=<letter>] [--json] [--handler=<program> [-- <args>...]]",
 			Examples: []string{

@@ -438,7 +438,7 @@ aos show notice "Agent wants to run this" --code="docker image prune --force" \
   --button=block=Block --button=allow="Allow once" --needs-all=allow --timeout=60
 ```
 
-A card on macOS and Windows that waits and prints `allow`, `block`, `timeout` or `closed`. `--handler=./deploy.sh` starts your own program with the answer. In Go: `show.Ask` from `github.com/muthuishere/aos/show`, without cgo. More in [the docs](https://muthuishere.github.io/aos/go-show/).
+A card on macOS and Windows that waits and prints `allow`, `block`, `timeout` or `closed`. `--handler=./deploy.sh` starts your own program with the answer. In Go: `show.Ask` from `github.com/muthuishere/aos/show`, without cgo. More in [the docs](https://muthuishere.github.io/aos/show-notice/).
 
 ## Machine events as a Go library
 
