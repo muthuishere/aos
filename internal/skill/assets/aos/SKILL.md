@@ -41,10 +41,10 @@ the program first. The programs are in `assets/scenarios/` next to this file:
 | record a narrated demo (ask first) | `record-demo` | `{"app": "Calculator", "monitor": 2, "out": "/tmp/demo.mp4", "steps": [{"say": "I press seven", "click": "7"}]}`; also `"type": "text"` |
 | two apps side by side for a call | `call-setup` | `{"left": "Google Chrome", "right": "Notes", "monitor": 1, "volume": 40, "save": "/tmp/before.json"}` |
 | why is the machine slow | `machine-health` | `{"top": 5}` |
-| a script in every browser profile with that page | `browser-all-profiles` | `{"tab": "example.com", "script": "document.title"}` |
-| collect data from many pages, signed in | `browser-scrape` | `{"urls": ["https://example.com/a"], "script": "document.title", "waitFor": "main", "profile": "Work"}` |
+| a script in every browser with that page | `browser-every` | `{"tab": "example.com", "script": "document.title"}` |
+| collect data from many pages, signed in | `browser-scrape` | `{"urls": ["https://example.com/a"], "script": "document.title", "waitFor": "main", "name": "work"}` |
 
-Script in one page, whichever profile has it: `aos browser-ext exec 'document.title' --tab=example.com`.
+Script in one page, whichever browser or profile has it: `aos browser-ext exec 'document.title' --tab=example.com`.
 One-line jobs ("when the call is over, start X") and how to change a program:
 [scenarios](assets/scenarios/index.md).
 

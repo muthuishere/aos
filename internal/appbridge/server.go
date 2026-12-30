@@ -4,11 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"maps"
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +34,10 @@ const (
 // once a minute, so that the browser can stop it in between.
 const DefaultReconnect = 65 * time.Second
 
+// backSoon is how long one that has just gone may need to come back: longer
+// means that its app was closed. The add-on tries again after 3 seconds.
+const backSoon = 10 * time.Second
+
 // DefaultHeartbeat keeps the connection, and a browser's extension worker,
 // alive.
 const DefaultHeartbeat = 20 * time.Second
@@ -55,9 +58,6 @@ type Options struct {
 	// Builds is the add-on build this aos ships, by app. An instance that says
 	// another one is asked to reload itself once.
 	Builds map[string]string
-	// PairPage serves the page a person sees while setting an add-on up. The
-	// labels are the ones given to /v1/pair.
-	PairPage func(w http.ResponseWriter, r *http.Request, labels map[string]string)
 }
 
 // Server is the bridge.
@@ -71,13 +71,12 @@ type Server struct {
 	mu       sync.Mutex
 	conns    map[string]*conn // by instance ID
 	known    map[string]Instance
-	pairs    map[string]*pair
 	subs     map[string]*subscription
 	reloaded map[string]bool
 	active   int
 	stopping bool // the state files are no longer this server's
 	lastWork time.Time
-	changed  chan struct{} // closed and replaced when an instance or pair changes
+	changed  chan struct{} // closed and replaced when an instance changes
 }
 
 type conn struct {
@@ -96,12 +95,6 @@ type subscription struct {
 	ended   bool
 }
 
-type pair struct {
-	labels   map[string]string
-	instance string
-	created  time.Time
-}
-
 // NewServer prepares a server; Serve runs it.
 func NewServer(opts Options) *Server {
 	if opts.Reconnect == 0 {
@@ -112,7 +105,7 @@ func NewServer(opts Options) *Server {
 	}
 	s := &Server{
 		opts: opts, started: time.Now(), lastWork: time.Now(), stop: func() {},
-		conns: map[string]*conn{}, known: map[string]Instance{}, pairs: map[string]*pair{},
+		conns: map[string]*conn{}, known: map[string]Instance{},
 		subs: map[string]*subscription{}, reloaded: map[string]bool{}, over: make(chan struct{}), changed: make(chan struct{}),
 	}
 	for _, inst := range readKnown(opts.Dir) {
@@ -209,14 +202,12 @@ func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.handleHealth)
 	mux.HandleFunc("GET /v1/connect", s.handleConnect)
-	mux.HandleFunc("GET /setup", s.handlePairPage)
-	mux.HandleFunc("GET /setup/status", s.handlePairStatus)
 	mux.Handle("GET /v1/status", s.private(s.handleStatus))
 	mux.Handle("POST /v1/request", s.private(s.handleRequest))
 	mux.Handle("POST /v1/subscribe", s.private(s.handleSubscribe))
 	mux.Handle("POST /v1/unsubscribe", s.private(s.handleUnsubscribe))
-	mux.Handle("POST /v1/pair", s.private(s.handlePair))
-	mux.Handle("POST /v1/pair/wait", s.private(s.handlePairWait))
+	mux.Handle("POST /v1/settle", s.private(s.handleSettle))
+	mux.Handle("POST /v1/wait-new", s.private(s.handleWaitNew))
 	mux.Handle("POST /v1/forget", s.private(s.handleForget))
 	mux.Handle("POST /v1/shutdown", s.private(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]bool{"ok": true})
@@ -356,6 +347,7 @@ func (s *Server) serveInstance(ctx context.Context, ws *websocket.Conn, inst Ins
 	}
 
 	inst.Connected, inst.Missing, inst.Expected, inst.LastSeen = true, false, false, time.Now()
+	inst.Unwatched = s.opts.Alive != nil && !s.opts.Alive(inst)
 	c := &conn{inst: inst, ws: ws, done: make(chan struct{}), pending: map[string]chan message{}}
 	s.mu.Lock()
 	if old := s.conns[inst.ID]; old != nil {
@@ -447,26 +439,10 @@ func (s *Server) handleMessage(ctx context.Context, c *conn, m message) {
 		s.remember(c.inst)
 		s.notify()
 		s.mu.Unlock()
-	case "pair":
-		s.mu.Lock()
-		p := s.pairs[m.Session]
-		if p != nil {
-			p.instance = c.inst.ID
-			labels := map[string]string{}
-			maps.Copy(labels, c.inst.Labels)
-			maps.Copy(labels, p.labels)
-			c.inst.Labels = labels
-			s.remember(c.inst)
-		}
-		s.notify()
-		s.mu.Unlock()
-		if p != nil {
-			_ = send(ctx, c.ws, message{Type: "paired", Session: m.Session, Labels: p.labels})
-		}
 	}
 }
 
-// notify wakes everything that waits for an instance or a pairing. Call with
+// notify wakes everything that waits for an instance. Call with
 // the lock held.
 func (s *Server) notify() {
 	close(s.changed)
@@ -485,24 +461,19 @@ func (s *Server) remember(inst Instance) {
 
 // Matches reports whether the instance is one the target can mean.
 func (t Target) Matches(i Instance) bool {
-	if t.App != "" && t.App != i.App || !strings.HasPrefix(i.ID, t.ID) && !strings.EqualFold(i.Labels["name"], t.ID) {
+	if t.App != "" && t.App != i.App {
 		return false
 	}
-	for k, want := range t.Labels {
-		// "profile" is what a person types: the folder or the shown name.
-		got := strings.EqualFold(i.Labels[k], want)
-		if !got && !strings.EqualFold(i.Labels[k+"_name"], want) {
-			return false
-		}
-	}
-	return true
+	return t.ID == "" || t.ID == i.ID || strings.EqualFold(i.Labels["name"], t.ID) ||
+		len(t.ID) >= shortID && strings.HasPrefix(i.ID, t.ID)
 }
 
 // expected reports whether a known instance should connect by itself soon.
 // Call with the lock held.
 func (s *Server) expected(k Instance) bool {
-	return s.conns[k.ID] == nil && !k.Missing && !k.Manual() && time.Since(s.started) < s.opts.Reconnect &&
-		(s.opts.Alive == nil || s.opts.Alive(k))
+	left := k.LastSeen.After(s.started) && time.Since(k.LastSeen) > backSoon
+	return s.conns[k.ID] == nil && !left && !k.Missing && !k.Manual() && time.Since(s.started) < s.opts.Reconnect &&
+		(s.opts.Alive == nil || k.Unwatched || s.opts.Alive(k))
 }
 
 // find returns the one connected instance the target means, waiting for it to
@@ -542,7 +513,7 @@ func (s *Server) find(ctx context.Context, t Target, wait time.Duration) (*conn,
 		case len(match) > 1:
 			sort.Strings(names)
 			return nil, errf(CodeAmbiguous, "several are connected, pick one:\n  %s", strings.Join(names, "\n  "))
-		case len(match) == 1 && (expected == 0 || t.ID != ""):
+		case len(match) == 1 && expected == 0:
 			return match[0], nil
 		}
 		// One that is expected is worth waiting for, however long the caller
@@ -565,16 +536,11 @@ func (s *Server) find(ctx context.Context, t Target, wait time.Duration) (*conn,
 }
 
 func describe(i Instance) string {
-	out := i.ID
-	if len(out) > 8 {
-		out = out[:8]
+	id := i.ID[:min(shortID, len(i.ID))]
+	if name := i.Labels["name"]; name != "" {
+		return name + "  (" + id + ")"
 	}
-	for _, k := range []string{"name", "browser", "profile", "profile_name"} {
-		if v := i.Labels[k]; v != "" {
-			out += fmt.Sprintf("  %s=%q", k, v)
-		}
-	}
-	return out
+	return id
 }
 
 // ask sends one request and waits for its answer.
@@ -814,49 +780,42 @@ func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ended": ended})
 }
 
-// handlePair opens a setup session: the add-on that sees the session's page
-// takes the given labels as its own.
-func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
+// handleSettle answers when no instance that the target can mean is expected.
+func (s *Server) handleSettle(w http.ResponseWriter, r *http.Request) {
 	defer s.work()()
-	var labels map[string]string
-	if err := json.NewDecoder(r.Body).Decode(&labels); err != nil {
+	var t Target
+	if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	id := NewID()
-	s.mu.Lock()
-	for old, p := range s.pairs {
-		if time.Since(p.created) > time.Hour {
-			delete(s.pairs, old)
+	for {
+		s.mu.Lock()
+		changed, waiting := s.changed, false
+		for _, k := range s.known {
+			waiting = waiting || t.Matches(k) && s.expected(k)
+		}
+		s.mu.Unlock()
+		if !waiting {
+			writeJSON(w, map[string]bool{"ok": true})
+			return
+		}
+		select {
+		case <-changed:
+		case <-time.After(min(time.Second, s.opts.Reconnect/10)):
+		case <-r.Context().Done():
+			return
 		}
 	}
-	s.pairs[id] = &pair{labels: labels, created: time.Now()}
-	s.mu.Unlock()
-	writeJSON(w, map[string]string{"session": id, "url": fmt.Sprintf("http://127.0.0.1:%d/setup?s=%s", s.port, id)})
 }
 
-// paired is the connected instance of a setup session, if it is there yet.
-func (s *Server) paired(session string) (inst Instance, known bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p := s.pairs[session]
-	if p == nil {
-		return Instance{}, false
-	}
-	if c := s.conns[p.instance]; c != nil {
-		return c.inst, true
-	}
-	return Instance{}, true
-}
-
-// handlePairWait answers when the session's instance is connected and has the
-// capability, or with what there is when the time is over.
-func (s *Server) handlePairWait(w http.ResponseWriter, r *http.Request) {
+// handleWaitNew answers when an instance that is not in the given list is
+// connected and has the capability, or with what there is when the time is over.
+func (s *Server) handleWaitNew(w http.ResponseWriter, r *http.Request) {
 	defer s.work()()
 	var req struct {
-		Session    string `json:"session"`
-		Capability string `json:"capability"`
-		Timeout    int64  `json:"timeout_ms"`
+		Known      []string `json:"known"`
+		Capability string   `json:"capability"`
+		Timeout    int64    `json:"timeout_ms"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -864,14 +823,15 @@ func (s *Server) handlePairWait(w http.ResponseWriter, r *http.Request) {
 	}
 	deadline := time.After(time.Duration(req.Timeout) * time.Millisecond)
 	for {
+		var inst Instance
 		s.mu.Lock()
 		changed := s.changed
-		s.mu.Unlock()
-		inst, known := s.paired(req.Session)
-		if !known {
-			http.Error(w, "no such setup session", http.StatusNotFound)
-			return
+		for id, c := range s.conns {
+			if !slices.Contains(req.Known, id) && (inst.ID == "" || c.inst.Can(req.Capability)) {
+				inst = c.inst
+			}
 		}
+		s.mu.Unlock()
 		if inst.Connected && (req.Capability == "" || inst.Can(req.Capability)) {
 			writeJSON(w, inst)
 			return
@@ -885,32 +845,6 @@ func (s *Server) handlePairWait(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-}
-
-func (s *Server) handlePairPage(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	p := s.pairs[r.URL.Query().Get("s")]
-	s.mu.Unlock()
-	if p == nil || s.opts.PairPage == nil {
-		http.Error(w, "This setup page has expired. Run the install command again.", http.StatusNotFound)
-		return
-	}
-	s.opts.PairPage(w, r, p.labels)
-}
-
-// handlePairStatus tells the setup page how far it is. The random session id
-// is the permission, and it gives away nothing but that.
-func (s *Server) handlePairStatus(w http.ResponseWriter, r *http.Request) {
-	inst, known := s.paired(r.URL.Query().Get("s"))
-	if !known {
-		http.Error(w, "expired", http.StatusNotFound)
-		return
-	}
-	caps := inst.Capabilities
-	if caps == nil {
-		caps = []string{}
-	}
-	writeJSON(w, map[string]any{"connected": inst.Connected, "capabilities": caps})
 }
 
 func (s *Server) handleForget(w http.ResponseWriter, r *http.Request) {

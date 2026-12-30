@@ -1,8 +1,8 @@
 // Open pages in the background in the person's own signed-in browser and collect what a script returns.
-// input: {"urls": ["https://example.com/a"], "script": "document.title", "waitFor": "main", "profile": "Work"}
+// input: {"urls": ["https://example.com/a"], "script": "document.title", "waitFor": "main", "name": "work"}
 // value: [{url, value | error}]. The tabs it opened are closed again.
-const { urls, script, waitFor, profile } = input
-const where = profile ? { profile } : {}
+const { urls, script, waitFor, name } = input
+const where = name ? { name } : {}
 const results = await pmap(urls, async url => {
   let t
   try {

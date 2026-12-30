@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -107,11 +106,11 @@ func site(t *testing.T) string {
 	return s.URL
 }
 
-// setUp runs `aos browser-ext install` and plays the person's part.
-func setUp(t *testing.T, a *aos, b *browser, dataDir, profile string) {
+// setUp runs `aos browser-ext install`, plays the person's part, and returns
+// the name of the browser.
+func setUp(t *testing.T, a *aos, b *browser) string {
 	t.Helper()
-	cmd := a.command("browser-ext", "install", "--browser=test", "--exe="+testBrowser(t), "--data-dir="+dataDir,
-		"--no-open", "--timeout=40s", "--json")
+	cmd := a.command("browser-ext", "install", "--timeout=40s", "--json")
 	var out strings.Builder
 	cmd.Stdout = &out
 	errs, err := cmd.StderrPipe()
@@ -121,25 +120,14 @@ func setUp(t *testing.T, a *aos, b *browser, dataDir, profile string) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	var url string
-	var told strings.Builder
 	scan := bufio.NewScanner(errs)
-	for url == "" && scan.Scan() {
-		told.WriteString(scan.Text() + "\n")
-		url = regexp.MustCompile("http://127[^ ]+").FindString(scan.Text())
-	}
-	if url == "" {
-		t.Fatalf("install gave no page:\n%s", told.String())
+	for scan.Scan() && !strings.HasPrefix(scan.Text(), "Waiting") {
 	}
 	go func() {
 		for scan.Scan() {
 		}
 	}()
-	target, run := b.page(url)
-	id := b.loadExtension(a.dir("extension"))
-	b.allowUserScripts(id, true)
-	eventually(t, "the setup page says done", func() bool { return strings.HasPrefix(run("document.querySelector('#state')?.textContent"), "Done") })
-	b.call("", "Target.closeTarget", map[string]any{"targetId": target}, nil)
+	b.allowUserScripts(b.loadExtension(a.dir("extension")), true)
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("install: %v\n%s", err, out.String())
 	}
@@ -147,9 +135,10 @@ func setUp(t *testing.T, a *aos, b *browser, dataDir, profile string) {
 		OK       bool
 		Instance struct{ Labels map[string]string }
 	}
-	if err := json.Unmarshal([]byte(out.String()), &result); err != nil || !result.OK || result.Instance.Labels["profile"] != profile {
+	if err := json.Unmarshal([]byte(out.String()), &result); err != nil || !result.OK || result.Instance.Labels["name"] == "" {
 		t.Fatalf("install: %v\n%s", err, out.String())
 	}
+	return result.Instance.Labels["name"]
 }
 
 func (a *aos) instance() (i struct{ Connected bool }) {
@@ -172,7 +161,7 @@ func TestScripts(t *testing.T) {
 	data := t.TempDir()
 	b := startBrowser(t, exe, data)
 	t.Logf("browser: %s", b.version())
-	setUp(t, a, b, data, "Default")
+	setUp(t, a, b)
 	tab := a.open(url + "/plain")
 
 	t.Run("values", func(t *testing.T) {
@@ -388,7 +377,7 @@ func TestListeners(t *testing.T) {
 	a := newAOS(t, program(t))
 	data := t.TempDir()
 	b := startBrowser(t, exe, data)
-	setUp(t, a, b, data, "Default")
+	setUp(t, a, b)
 
 	// A listener that shows from outside whether it was cleaned up.
 	const counting = `window.open = (window.open|0) + 1
@@ -506,7 +495,7 @@ func TestListeners(t *testing.T) {
 		s := a.listen(counting, "--tab="+a.open(url+"/plain"))
 		b.stop()
 		s.want("end", "")
-		a.fails(6, "no connected browser", "exec", "1")
+		a.fails(6, "no browser is connected", "exec", "1")
 	})
 }
 
@@ -544,7 +533,7 @@ func TestServerLifeAndSession(t *testing.T) {
 	a := newAOS(t, program(t), "AOS_BROWSER_EXT_IDLE=4")
 	data := t.TempDir()
 	b := startBrowser(t, exe, data)
-	setUp(t, a, b, data, "Default")
+	setUp(t, a, b)
 	status := func() (s serverStatus) { a.json(&s, "status", "--json"); return s }
 
 	tab := a.open(url + "/plain")
@@ -603,14 +592,17 @@ func TestServerLifeAndSession(t *testing.T) {
 		t.Errorf("signed in as %s", got)
 	}
 	b.stop()
-	a.fails(6, "no connected browser", "exec", "1")
+	a.fails(6, "no browser is connected", "exec", "1")
 	b = startBrowser(t, exe, data)
 	if !connects(status, 12*time.Second) {
 		// Newer browsers drop an extension that came through the debugging
 		// pipe when they close (installed_via_cdp in Chromium), unlike one a
 		// person loaded. The profile and its session are what matters here.
 		t.Log("this browser forgot the test's extension; setting it up again")
-		setUp(t, a, b, data, "Default")
+		b.allowUserScripts(b.loadExtension(a.dir("extension")), true)
+		if !connects(status, 15*time.Second) {
+			t.Fatal("it did not come back")
+		}
 	}
 	tab = a.open(url + "/plain")
 	if got := a.run("exec", me+" + (document.cookie || ' (cookie not readable)')", "--tab="+tab); got != "test-person (cookie not readable)" {
@@ -629,7 +621,7 @@ func TestServerLifeAndSession(t *testing.T) {
 		t.Errorf("build %s, want %s", got, build)
 	}
 
-	if got := a.run("uninstall"); !strings.Contains(got, "removed the extension from test / ") {
+	if got := a.run("uninstall"); !strings.Contains(got, "removed the extension from chrom") {
 		t.Error(got)
 	}
 	eventually(t, "it is gone", func() bool { return status().build() == "" })
@@ -645,7 +637,7 @@ func TestLongPause(t *testing.T) {
 	exe, url := testBrowser(t), site(t)
 	a := newAOS(t, program(t), "AOS_BROWSER_EXT_IDLE=1")
 	data := t.TempDir()
-	setUp(t, a, startBrowser(t, exe, data), data, "Default")
+	setUp(t, a, startBrowser(t, exe, data))
 	tab := a.open(url + "/plain")
 	for _, pause := range []time.Duration{35, 47, 61, 78, 93} {
 		time.Sleep(pause * time.Second)
@@ -662,7 +654,7 @@ func TestPopup(t *testing.T) {
 	a := newAOS(t, program(t), "AOS_BROWSER_EXT_IDLE=4")
 	data := t.TempDir()
 	b := startBrowser(t, exe, data)
-	setUp(t, a, b, data, "Default")
+	setUp(t, a, b)
 	status := func() (s serverStatus) { a.json(&s, "status", "--json"); return s }
 	stopped := func() { t.Helper(); eventually(t, "the server stops", func() bool { return !status().Running }) }
 	tab := a.open(url + "/plain")
@@ -678,7 +670,7 @@ func TestPopup(t *testing.T) {
 		}
 	}
 	says("Connected to aos")
-	eventually(t, "the name", func() bool { return strings.HasPrefix(run("document.querySelector('#name').value"), "test-") })
+	eventually(t, "the name", func() bool { return strings.HasPrefix(run("document.querySelector('#name').value"), "chrom") })
 	run("const n = document.querySelector('#name'); n.value = 'My Shop!'; n.dispatchEvent(new Event('input')); 1")
 	time.Sleep(1500 * time.Millisecond) // the popup refreshes every second and must keep what is typed
 	if got := run("document.querySelector('#name').value"); got != "My Shop!" {
@@ -687,12 +679,12 @@ func TestPopup(t *testing.T) {
 	run("document.querySelector('#save').click(); 1")
 	says("Saved as my-shop.")
 	eventually(t, "the new name", func() bool { return strings.Contains(a.run("status"), "my-shop") })
-	if got := a.run("exec", "document.title", "--tab="+tab, "--instance=my-shop"); got != "page /plain" {
+	if got := a.run("exec", "document.title", "--tab="+tab, "--name=my-shop"); got != "page /plain" {
 		t.Error(got)
 	}
 	shot("connected")
 	run("const e = document.querySelector('#name'); e.value = ''; e.dispatchEvent(new Event('input')); document.querySelector('#save').click(); 1")
-	says("Saved as test-") // empty: the browser and profile again
+	says("Saved as chrom") // empty: the first name again
 
 	stopped()
 	says("Looking for aos")
@@ -742,7 +734,7 @@ func TestWorkerRests(t *testing.T) {
 	a := newAOS(t, program(t), "AOS_BROWSER_EXT_IDLE=1")
 	data := t.TempDir()
 	b := startBrowser(t, exe, data)
-	setUp(t, a, b, data, "Default")
+	setUp(t, a, b)
 	tab := a.open(url + "/plain")
 	time.Sleep(90 * time.Second)
 	ran := 0
@@ -764,55 +756,35 @@ func TestWorkerRests(t *testing.T) {
 	}
 }
 
-func TestTwoProfiles(t *testing.T) {
+func TestTwoBrowsers(t *testing.T) {
 	exe, url := testBrowser(t), site(t)
 	a := newAOS(t, program(t))
 	work, home := t.TempDir(), t.TempDir()
 	one, two := startBrowser(t, exe, work), startBrowser(t, exe, home)
-	setUp(t, a, one, work, "Default")
-	setUp(t, a, two, home, "Default")
-
-	var st serverStatus
-	var ids []string
-	var list struct {
-		Instances []struct {
-			ID     string
-			Labels map[string]string
-		}
-	}
-	a.json(&st, "status", "--json")
-	a.json(&list, "status", "--json")
-	if len(list.Instances) != 2 {
-		t.Fatalf("%+v", list)
-	}
-	byDir := map[string]string{}
-	for _, i := range list.Instances {
-		ids = append(ids, i.ID)
-		byDir[i.Labels["data_dir"]] = i.ID
-	}
-	if out := a.run("tabs"); !strings.Contains(out, ids[0][:8]) || !strings.Contains(out, ids[1][:8]) {
+	first, second := setUp(t, a, one), setUp(t, a, two)
+	if out := a.run("tabs"); !strings.Contains(out, first) || !strings.Contains(out, second) {
 		t.Errorf("tabs of both browsers: %s", out)
 	}
-	a.fails(4, "--instance", "exec", "1")
-	a.run("open", url+"/plain", "--instance="+byDir[work])
-	a.run("open", url+"/next", "--instance="+byDir[home][:8])
+	a.fails(4, "--name", "exec", "1")
+	a.run("open", url+"/plain", "--name="+first)
+	a.run("open", url+"/next", "--name="+second)
 
 	var wg sync.WaitGroup
 	for i := range 12 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			id, want := byDir[work], "/plain"
+			name, want := first, "/plain"
 			if i%2 == 1 {
-				id, want = byDir[home], "/next"
+				name, want = second, "/next"
 			}
-			if got := a.run("exec", "location.pathname", "--tab="+want, "--instance="+id); got != want {
+			if got := a.run("exec", "location.pathname", "--tab="+want, "--name="+name); got != want {
 				t.Errorf("%s: %s", want, got)
 			}
 		}()
 	}
 	wg.Wait()
-	a.fails(3, "no tab", "exec", "1", "--tab=/next", "--instance="+byDir[work])
+	a.fails(3, "no tab", "exec", "1", "--tab=/next", "--name="+first)
 	// Without a browser named, aos finds the one that has the tab.
 	for _, want := range []string{"/plain", "/next"} {
 		if got := a.run("exec", "location.pathname", "--tab="+want); got != want {
@@ -829,12 +801,12 @@ func TestTwoProfiles(t *testing.T) {
 		}
 		return string(out)
 	}
-	if out := program("browser-all-profiles.js", `{"tab": "127.0.0.1", "script": "location.pathname"}`); !strings.Contains(out, `"value": "/plain"`) || !strings.Contains(out, `"value": "/next"`) {
+	if out := program("browser-every.js", `{"tab": "127.0.0.1", "script": "location.pathname"}`); !strings.Contains(out, `"value": "/plain"`) || !strings.Contains(out, `"value": "/next"`) {
 		t.Error(out)
 	}
 	before := strings.Count(a.run("tabs"), "http")
-	if out := program("browser-scrape.js", `{"urls": ["`+url+`/plain?1", "`+url+`/plain?2"], "script": "location.search", "waitFor": "body", "profile": "Default", "instance": "x"}`); !strings.Contains(out, "error") {
-		t.Error("the same profile name in two browsers must not be guessed", out)
+	if out := program("browser-scrape.js", `{"urls": ["`+url+`/plain?1", "`+url+`/plain?2"], "script": "location.search", "waitFor": "body", "name": "`+second+`"}`); !strings.Contains(out, `"value": "?1"`) || !strings.Contains(out, `"value": "?2"`) {
+		t.Error(out)
 	}
 	eventually(t, "nothing was left open", func() bool { return strings.Count(a.run("tabs"), "http") == before })
 

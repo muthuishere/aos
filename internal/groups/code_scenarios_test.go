@@ -74,17 +74,17 @@ func TestScenarioRecordDemoAlwaysStops(t *testing.T) {
 }
 
 func TestScenariosRun(t *testing.T) {
-	tabs := `[{"id":1,"title":"A","url":"https://git.example/","instance":"aa","profile":"Work"},{"id":1,"title":"B","url":"https://git.example/","instance":"bb","profile":"Home"},{"id":2,"title":"C","url":"https://other.example/","instance":"bb"}]`
+	tabs := `[{"id":1,"title":"A","url":"https://git.example/","instance":"aa","name":"work"},{"id":1,"title":"B","url":"https://git.example/","instance":"bb","name":"home"},{"id":2,"title":"C","url":"https://other.example/","instance":"bb"}]`
 	for name, c := range map[string]struct {
 		input string
 		want  []string
 	}{
-		"tell-when-done.js":       {`{"command": ["npm", "test"], "name": "Tests", "speak": true}`, []string{"exec capture -- npm test", "notify Tests failed", "say Tests failed"}},
-		"guided-tour.js":          {`{"app": "Calculator", "steps": [{"find": "7", "say": "digits"}]}`, []string{"draw bubble digits --app=Calculator", "draw stop"}},
-		"call-setup.js":           {`{"left": "Chrome", "right": "Notes", "save": "/tmp/b.json"}`, []string{"window save /tmp/b.json", "window move Chrome --monitor=1 --zone=1A", "audio volume 40"}},
-		"machine-health.js":       {`{"top": 3}`, []string{"battery status", "process list --sort=mem --top=3"}},
-		"browser-all-profiles.js": {`{"tab": "git.example", "script": "1"}`, []string{"--instance=aa", "--instance=bb"}},
-		"browser-scrape.js":       {`{"urls": ["https://a.example"], "script": "1", "waitFor": "main"}`, []string{"browser-ext open https://a.example", "--recipe=wait-for", "window.close"}},
+		"tell-when-done.js": {`{"command": ["npm", "test"], "name": "Tests", "speak": true}`, []string{"exec capture -- npm test", "notify Tests failed", "say Tests failed"}},
+		"guided-tour.js":    {`{"app": "Calculator", "steps": [{"find": "7", "say": "digits"}]}`, []string{"draw bubble digits --app=Calculator", "draw stop"}},
+		"call-setup.js":     {`{"left": "Chrome", "right": "Notes", "save": "/tmp/b.json"}`, []string{"window save /tmp/b.json", "window move Chrome --monitor=1 --zone=1A", "audio volume 40"}},
+		"machine-health.js": {`{"top": 3}`, []string{"battery status", "process list --sort=mem --top=3"}},
+		"browser-every.js":  {`{"tab": "git.example", "script": "1"}`, []string{"--name=aa", "--name=bb"}},
+		"browser-scrape.js": {`{"urls": ["https://a.example"], "script": "1", "waitFor": "main"}`, []string{"browser-ext open https://a.example", "--recipe=wait-for", "window.close"}},
 	} {
 		s := &stubs{out: map[string]string{
 			"exec capture": `{"exit":1,"stdout":"","stderr":"boom","duration_ms":10}`, "browser-ext tabs": tabs,

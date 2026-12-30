@@ -8,7 +8,7 @@ test("registers by itself; scripts wait for the person's switch", async ({ lab }
   await lab.pair();
   const [instance, ...others] = (await lab.aos.status()).instances;
   expect(others).toEqual([]);
-  expect(instance).toMatchObject({ app: "browser", connected: true, labels: { browser: "test", profile: "Default", data_dir: lab.profile } });
+  expect(instance).toMatchObject({ app: "browser", connected: true, labels: { name: expect.stringMatching(/^chrom/) } });
   expect(instance.capabilities).toContain("tabs");
   expect(instance.capabilities).not.toContain("exec");
 
@@ -69,8 +69,8 @@ test("the browser restarts: same profile, switch and login; it comes back by its
   const { id } = (await lab.aos.status()).instances[0];
 
   await lab.context.close();
-  await expect.poll(async () => (await lab.aos.try(["tabs"])).code).toBe(6);
-  await lab.openBrowser(); // no setup page and no switch this time
+  await expect.poll(async () => (await lab.aos.try(["tabs"])).code, { timeout: 25_000 }).toBe(6);
+  await lab.openBrowser(); // no switch this time
 
   const again = await lab.open("/account");
   expect(await lab.aos.exec(again.tab, "(await fetch('/api/me')).json()")).toEqual({ user: "dummy" });

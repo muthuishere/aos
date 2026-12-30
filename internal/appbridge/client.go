@@ -212,22 +212,17 @@ func (c *Client) Unsubscribe(ctx context.Context, id string, all bool) ([]string
 	return out.Ended, err
 }
 
-// Pair opens a setup session and returns its id and page.
-func (c *Client) Pair(ctx context.Context, labels map[string]string) (session, url string, err error) {
-	var out struct {
-		Session string `json:"session"`
-		URL     string `json:"url"`
-	}
-	err = c.call(ctx, http.MethodPost, "/v1/pair", labels, &out)
-	return out.Session, out.URL, err
+// Settle waits until no add-on that the target can mean is still expected.
+func (c *Client) Settle(ctx context.Context, target Target) error {
+	return c.call(ctx, http.MethodPost, "/v1/settle", target, nil)
 }
 
-// WaitPaired waits until the add-on of a setup session is connected and has
-// the capability. When the time is over it returns what there is.
-func (c *Client) WaitPaired(ctx context.Context, session, capability string, timeout time.Duration) (Instance, error) {
+// WaitNew waits until an add-on that is not among the known IDs is connected
+// and has the capability. When the time is over it returns what there is.
+func (c *Client) WaitNew(ctx context.Context, known []string, capability string, timeout time.Duration) (Instance, error) {
 	var inst Instance
-	err := c.call(ctx, http.MethodPost, "/v1/pair/wait", map[string]any{
-		"session": session, "capability": capability, "timeout_ms": timeout.Milliseconds(),
+	err := c.call(ctx, http.MethodPost, "/v1/wait-new", map[string]any{
+		"known": known, "capability": capability, "timeout_ms": timeout.Milliseconds(),
 	}, &inst)
 	return inst, err
 }

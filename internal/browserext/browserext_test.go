@@ -116,93 +116,46 @@ func TestUnpack(t *testing.T) {
 	}
 }
 
-func TestSetupPage(t *testing.T) {
-	page, err := SetupPage(t.TempDir(), "chrome", "</script><script>alert(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(page), "alert(1)") && !strings.Contains(string(page), `\u003cscript\u003ealert(1)`) {
-		t.Error("a profile's name got into the page as code")
-	}
-}
-
-func TestDetect(t *testing.T) {
-	home := t.TempDir()
-	env := func(k string) string { return map[string]string{"HOME": home}[k] }
-	data := filepath.Join(home, "Library/Application Support/Vivaldi")
-	exe := filepath.Join(home, "Applications/Vivaldi.app/Contents/MacOS/Vivaldi")
-	os.MkdirAll(data, 0o755)
-	os.MkdirAll(filepath.Dir(exe), 0o755)
-	os.WriteFile(exe, nil, 0o755)
-	find := func() *Browser {
-		for _, b := range Detect("darwin", env) { // this machine may have others
-			if b.Key == "vivaldi" && b.DataDir == data {
-				return &b
-			}
-		}
-		t.Fatal("not found")
-		return nil
-	}
-	if got := find().Profiles; !reflect.DeepEqual(got, []Profile{{Dir: "Default"}}) {
-		t.Errorf("never started: %+v", got)
-	}
-	os.WriteFile(filepath.Join(data, "Local State"), []byte(`{"profile":{"info_cache":{
-		"Profile 1":{"name":"Work","user_name":"me@example.com"},"Default":{"name":"Home"}}}}`), 0o600)
-	b := find()
-	if !reflect.DeepEqual(b.Profiles, []Profile{{"Default", "Home"}, {"Profile 1", "Work"}}) {
-		t.Errorf("%+v", b.Profiles)
-	}
-	if labels := b.Labels(b.Profiles[1]); labels["data_dir"] != "" || labels["profile"] != "Profile 1" {
-		t.Errorf("%v", labels)
-	}
-	for _, goos := range []string{"windows", "linux"} {
-		Detect(goos, env) // must cope with variables that are not set
-	}
-}
-
 func TestRunning(t *testing.T) {
-	dir := t.TempDir()
-	i := appbridge.Instance{Labels: map[string]string{"browser": "test", "data_dir": dir}}
-	env := func(string) string { return "" }
-	is := func(goos string, want bool) {
+	home := t.TempDir()
+	env := func(k string) string {
+		return map[string]string{"HOME": home, "LOCALAPPDATA": filepath.Join(home, "local")}[k]
+	}
+	is := func(goos, browser string, want bool) {
 		t.Helper()
-		if got := Running(goos, env, i); got != want {
-			t.Errorf("%s: %t", goos, got)
+		if got := Running(goos, env, appbridge.Instance{Labels: map[string]string{"browser": browser}}); got != want {
+			t.Errorf("%s %s: %t", goos, browser, got)
 		}
 	}
-	is("darwin", false)
-	is("windows", false)
-	os.WriteFile(filepath.Join(dir, "lockfile"), nil, 0o600)
-	is("windows", true)
-	if !Running("linux", env, appbridge.Instance{Labels: map[string]string{"browser": "unknown"}}) {
-		t.Error("a browser in an unknown folder may be running")
+	none := func(string) string { return "" }
+	for _, goos := range []string{"darwin", "windows", "linux"} {
+		is(goos, "chrome", false)
+		is(goos, "unknown", true) // a browser in an unknown folder may be running
+		if !Running(goos, none, appbridge.Instance{Labels: map[string]string{"browser": "chrome"}}) {
+			t.Error("a folder that cannot be named says nothing", goos)
+		}
 	}
+	put := func(dir string, lock func(dir string)) {
+		os.MkdirAll(filepath.Join(home, dir), 0o755)
+		lock(filepath.Join(home, dir))
+	}
+	put("local/Google/Chrome/User Data", func(dir string) { os.WriteFile(filepath.Join(dir, "lockfile"), nil, 0o600) })
+	is("windows", "chrome", true)
 	if runtime.GOOS == "windows" {
 		return
 	}
-	lock := filepath.Join(dir, "SingletonLock")
-	os.Symlink(fmt.Sprintf("my-host.local-%d", os.Getpid()), lock)
-	is("darwin", true)
-	os.Remove(lock)
+	put("Library/Application Support/Google/Chrome", func(dir string) {
+		os.Symlink(fmt.Sprintf("my-host.local-%d", os.Getpid()), filepath.Join(dir, "SingletonLock"))
+	})
+	is("darwin", "chrome", true)
 	ended := exec.Command("true")
 	if err := ended.Run(); err != nil {
 		t.Fatal(err)
 	}
-	os.Symlink(fmt.Sprintf("host-%d", ended.Process.Pid), lock)
-	is("linux", false)
-}
-
-func TestLaunchArgs(t *testing.T) {
-	mac := map[string]string{"exe": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "profile": "Profile 1"}
-	name, args := launchArgs("darwin", mac, "http://127.0.0.1:1/setup", false)
-	want := []string{"-g", "-n", "-a", "/Applications/Google Chrome.app", "--args", "--profile-directory=Profile 1", "http://127.0.0.1:1/setup"}
-	if name != "open" || !reflect.DeepEqual(args, want) {
-		t.Errorf("%s %q", name, args)
-	}
-	name, args = launchArgs("windows", map[string]string{"exe": `C:\chrome.exe`, "profile": "Default", "data_dir": `D:\agents`}, "", true)
-	if name != `C:\chrome.exe` || !reflect.DeepEqual(args, []string{`--user-data-dir=D:\agents`, "--profile-directory=Default"}) {
-		t.Errorf("%s %q", name, args)
-	}
+	put(".config/google-chrome", func(dir string) {
+		os.Symlink(fmt.Sprintf("host-%d", ended.Process.Pid), filepath.Join(dir, "SingletonLock"))
+	})
+	is("linux", "chrome", false)
 }
 
 func TestRecipes(t *testing.T) {

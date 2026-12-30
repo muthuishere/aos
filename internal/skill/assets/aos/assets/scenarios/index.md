@@ -55,21 +55,21 @@ it. How such programs work: references/code.md.
 
 ## The browser the person is signed in to
 
-These need the aos extension, which the person loads once in each profile
+These need the aos extension, which the person loads once in each browser
 (references/browser-ext.md). One server on this machine talks to all of them:
 the first command starts it, and every browser with the extension connects by
 itself: in seconds, or up to a minute after a long pause. Nobody starts, stops or
-picks a port. Each profile has a name like `chrome-work` for `--instance`.
+picks a port. Each browser has a name for `--name` (`aos browser-ext status`).
 
 | the job | run |
 |---|---|
-| run a script in an open page, whichever profile has it | `aos browser-ext exec 'document.title' --tab=github.com` |
-| see every tab of every profile | `aos browser-ext tabs` |
+| run a script in an open page, whichever browser has it | `aos browser-ext exec 'document.title' --tab=github.com` |
+| see every tab of every browser | `aos browser-ext tabs` |
 | read data from the page's own API, with their login | `aos browser-ext exec 'return (await fetch("/api/me")).json()' --tab=example.com` |
 | tables, links or form fields as JSON | `aos browser-ext exec --recipe=tables --tab=example.com` |
 | X when something changes in a page | `aos browser-ext listen --recipe=changes --input='{"selector": "#status"}' --tab=example.com --count=1 && ./next.sh` |
-| the same script in **all** profiles | [browser-all-profiles.js](browser-all-profiles.js): `tab`, `script` |
-| collect something from many pages | [browser-scrape.js](browser-scrape.js): `urls`, `script`, `waitFor`, `profile` |
+| the same script in **all** browsers | [browser-every.js](browser-every.js): `tab`, `script` |
+| collect something from many pages | [browser-scrape.js](browser-scrape.js): `urls`, `script`, `waitFor`, `name` |
 
-Two tabs match, in one profile or in two: exit 4 with a list, nothing ran. Pass
-the `--tab` id and the `--instance` it prints.
+Two tabs match, in one browser or in two: exit 4 with a list, nothing ran. Pass
+the `--tab` id and the `--name` it prints.

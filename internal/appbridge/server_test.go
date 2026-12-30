@@ -175,20 +175,19 @@ func echo(name string) func(message) (any, *Error) {
 
 func TestRequestsReachTheRightInstance(t *testing.T) {
 	b := startBridge(t, Options{})
-	work := Instance{ID: "aaaa1111", Capabilities: []string{"say"}, Labels: map[string]string{"browser": "chrome", "profile": "Profile 1", "profile_name": "Work"}}
-	home := Instance{ID: "bbbb2222", Capabilities: []string{"say"}, Labels: map[string]string{"browser": "chrome", "profile": "Default", "profile_name": "Home"}}
+	work := Instance{ID: "aaaa1111", Capabilities: []string{"say"}, Labels: map[string]string{"name": "work"}}
+	home := Instance{ID: "bbbb2222", Capabilities: []string{"say"}, Labels: map[string]string{"name": "home"}}
 	b.join(work, echo("work"))
 	b.join(home, echo("home"))
 	for _, c := range []struct {
 		target Target
 		want   string
 	}{
-		{Target{ID: "aaaa"}, `"work1"`},
-		{Target{Labels: map[string]string{"profile": "home"}}, `"home1"`},
-		{Target{Labels: map[string]string{"profile": "Profile 1", "browser": "Chrome"}}, `"work1"`},
+		{Target{ID: "aaaa1111"}, `"work1"`},
+		{Target{ID: "Home"}, `"home1"`},
+		{Target{ID: "aaaa"}, CodeNoInstance}, // could be a name
 		{Target{}, CodeAmbiguous},
-		{Target{Labels: map[string]string{"browser": "chrome"}}, CodeAmbiguous},
-		{Target{Labels: map[string]string{"browser": "edge"}}, CodeNoInstance},
+		{Target{ID: "other"}, CodeNoInstance},
 		{Target{App: "editor"}, CodeNoInstance},
 	} {
 		resp, err := b.Request(t.Context(), Request{Target: c.target, Method: "say", Params: json.RawMessage("1")})
@@ -200,7 +199,7 @@ func TestRequestsReachTheRightInstance(t *testing.T) {
 			t.Errorf("%+v: %s, want %s", c.target, got, c.want)
 		}
 	}
-	if _, err := b.Request(t.Context(), Request{Target: Target{ID: "aaaa"}, Method: "fly"}); code(err) != CodeUnsupported {
+	if _, err := b.Request(t.Context(), Request{Target: Target{ID: "work"}, Method: "fly"}); code(err) != CodeUnsupported {
 		t.Error(err)
 	}
 }
@@ -508,8 +507,8 @@ func TestASlowReaderLosesEventsButIsTold(t *testing.T) {
 func TestReconnect(t *testing.T) {
 	const window = 600 * time.Millisecond
 	dir := t.TempDir()
-	one := Instance{ID: "one", Capabilities: []string{"x"}, Labels: map[string]string{"profile": "A"}}
-	two := Instance{ID: "two", Capabilities: []string{"x"}, Labels: map[string]string{"profile": "B"}}
+	one := Instance{ID: "one", Capabilities: []string{"x"}, Labels: map[string]string{"name": "A"}}
+	two := Instance{ID: "two", Capabilities: []string{"x"}, Labels: map[string]string{"name": "B"}}
 
 	b := startBridge(t, Options{Dir: dir, Reconnect: window})
 	b.join(one, echo("1"))
@@ -548,12 +547,12 @@ func TestReconnect(t *testing.T) {
 		resp, err := b.Request(t.Context(), Request{Method: "x"})
 		return err == nil && strings.HasPrefix(string(resp.Result), `"again`)
 	})
-	// A label that fits both does not mean the one that is back first either.
+	// A name that both have does not mean the one that is back first either.
 	if err := b.Shutdown(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	<-b.ended
-	one.Labels["browser"], two.Labels["browser"] = "chrome", "chrome"
+	one.Labels["name"], two.Labels["name"] = "same", "same"
 	b = startBridge(t, Options{Dir: dir, Reconnect: window})
 	b.join(one, echo("1"))
 	b.join(two, echo("2"))
@@ -567,7 +566,7 @@ func TestReconnect(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 		b.join(two, echo("2"))
 	}()
-	if _, err := b.Request(t.Context(), Request{Target: Target{Labels: map[string]string{"browser": "chrome"}}, Method: "x", Wait: 3000}); code(err) != CodeAmbiguous {
+	if _, err := b.Request(t.Context(), Request{Target: Target{ID: "same"}, Method: "x", Wait: 3000}); code(err) != CodeAmbiguous {
 		t.Errorf("got %v", err)
 	}
 	// Nothing known matches, so nothing is waited for.
@@ -620,8 +619,19 @@ func TestExpected(t *testing.T) {
 		t.Error("by name:", got, d)
 	}
 	// A browser that is closed is not waited for, one that runs is.
+	settled := make(chan time.Duration, 1)
+	go func() {
+		started := time.Now()
+		if err := b.Settle(t.Context(), Target{}); err != nil {
+			t.Error(err)
+		}
+		settled <- time.Since(started)
+	}()
 	if got, d := ask(b, Target{}); got != "one" || d < window/3 {
 		t.Error("did not wait for the other:", got, d)
+	}
+	if d := <-settled; d < window/3 || d > 2*window {
+		t.Errorf("settled after %s", d)
 	}
 	time.Sleep(window) // now "two" has had its time
 
@@ -641,52 +651,35 @@ func TestExpected(t *testing.T) {
 	if got, d := ask(b, Target{ID: "two"}); got != CodeNoInstance || d < window/3 {
 		t.Error("gave up on one that is expected:", got, d)
 	}
+
+	// Connected although Alive says no: Alive knows nothing about this one.
+	alive["two"] = false
+	b.join(two, echo("2"))
+	b = restart(b)
+	b.join(one, echo("1"))
+	if got, d := ask(b, Target{}); got != "one" || d < window/3 {
+		t.Error("did not wait for one that Alive cannot see:", got, d)
+	}
 }
 
-func TestPairing(t *testing.T) {
-	b := startBridge(t, Options{PairPage: func(w http.ResponseWriter, _ *http.Request, labels map[string]string) {
-		fmt.Fprint(w, "setting up ", labels["profile"])
-	}})
-	get := func(url string) (int, string) {
-		resp, err := http.Get(url)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		buf := make([]byte, 4096)
-		n, _ := resp.Body.Read(buf)
-		return resp.StatusCode, string(buf[:n])
+func TestWaitNew(t *testing.T) {
+	b := startBridge(t, Options{})
+	b.join(Instance{ID: "old", Capabilities: []string{"exec"}}, nil)
+	known := []string{"old"}
+	if inst, err := b.WaitNew(t.Context(), known, "", 50*time.Millisecond); err != nil || inst.Connected {
+		t.Errorf("took one that was there before: %+v %v", inst, err)
 	}
-	session, url, err := b.Pair(t.Context(), map[string]string{"profile": "Work"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status, text := get(url); status != 200 || text != "setting up Work" {
-		t.Error(status, text)
-	}
-	if status, _ := get(b.base + "/setup?s=guess"); status != 404 {
-		t.Error(status)
-	}
-	a := b.join(Instance{ID: "one", Labels: map[string]string{"browser": "chrome"}}, nil)
-	if inst, err := b.WaitPaired(t.Context(), session, "", 50*time.Millisecond); err != nil || inst.Connected {
-		t.Errorf("paired by itself: %+v %v", inst, err)
-	}
-	send(t.Context(), a.ws, message{Type: "pair", Session: session})
-	inst, err := b.WaitPaired(t.Context(), session, "", 5*time.Second)
-	if err != nil || inst.Labels["profile"] != "Work" || inst.Labels["browser"] != "chrome" {
+	joined := make(chan *addOn, 1)
+	time.AfterFunc(50*time.Millisecond, func() { joined <- b.join(Instance{ID: "new"}, nil) })
+	if inst, err := b.WaitNew(t.Context(), known, "", 5*time.Second); err != nil || inst.ID != "new" {
 		t.Errorf("%+v %v", inst, err)
 	}
-	if m := a.expect("paired", ""); m.Labels["profile"] != "Work" {
-		t.Errorf("%+v", m)
-	}
+	a := <-joined
 	time.AfterFunc(50*time.Millisecond, func() {
 		send(t.Context(), a.ws, message{Type: "update", Instance: &Instance{Capabilities: []string{"exec"}}})
 	})
-	if inst, err := b.WaitPaired(t.Context(), session, "exec", 5*time.Second); err != nil || !inst.Can("exec") || inst.Labels["profile"] != "Work" {
+	if inst, err := b.WaitNew(t.Context(), known, "exec", 5*time.Second); err != nil || !inst.Can("exec") {
 		t.Errorf("%+v %v", inst, err)
-	}
-	if _, text := get(b.base + "/setup/status?s=" + session); !strings.Contains(text, `"exec"`) || strings.Contains(text, "Work") {
-		t.Error(text)
 	}
 }
 

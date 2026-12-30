@@ -1,5 +1,6 @@
-// The popup of the toolbar icon: is this profile connected to aos, connect it
-// now, connect only by hand, and its name.
+// The popup of the toolbar icon, also shown as a page when the extension was just
+// loaded: is this browser connected to aos, connect it now, connect only by hand,
+// and its name.
 const $ = (id) => document.getElementById(id);
 
 let typed = false; // a name that is not saved yet
@@ -10,9 +11,9 @@ function show(s) {
   $("box").className = s.connected ? "on" : waiting ? "busy" : "";
   $("what").textContent = s.connected ? "Connected to aos" : waiting ? "Looking for aos" : "Not connected";
   const left = Math.max(0, Math.ceil((s.next - Date.now()) / 1000));
-  $("why").textContent = s.connected ? "aos on this computer can use this profile."
+  $("why").textContent = s.connected ? "aos on this computer can use this browser."
     : waiting ? `aos is not running now. It starts with the first aos browser-ext command. ${s.connecting || !left ? "Trying..." : `Next try in ${left} s.`}`
-    : "aos cannot use this profile until you connect it.";
+    : "aos cannot use this browser until you connect it.";
   $("go").textContent = s.connected ? "Disconnect" : "Connect now";
   $("go").hidden = s.connected && !s.manual; // it would connect again by itself
   $("go").disabled = s.connecting;
@@ -20,7 +21,7 @@ function show(s) {
   $("scripts").hidden = s.allowed;
   if (!typed) $("name").value = s.name;
   $("save").disabled = !typed;
-  const note = saved ? `Saved as ${s.name}.` : s.profile ? `Profile ${s.profile} in ${s.browser}.` : "";
+  const note = saved ? `Saved as ${s.name}.` : `In commands: --name=${s.name}`;
   if ($("saved").textContent !== note) $("saved").textContent = note;
 }
 
@@ -37,7 +38,7 @@ $("rename").onsubmit = async (e) => {
   if (!typed) return;
   typed = false;
   saved = true;
-  await tell("name", $("name").value); // empty: back to the browser and profile
+  await tell("name", $("name").value); // empty: back to the first one
 };
 $("scripts").querySelector("a").onclick = () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
 tell("state");

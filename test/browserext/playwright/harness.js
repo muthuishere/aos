@@ -120,10 +120,8 @@ export class Lab {
     lab.profile = join(lab.home, "profile");
     lab.aos = new AOS(lab.home, idle);
     lab.site = await startSite();
-    // What a person runs. Here it only unpacks the extension and gives the
-    // page that tells the extension which profile it is in.
-    lab.setup = JSON.parse(await lab.aos.run("install", "--browser=test", `--exe=${chromium.executablePath()}`,
-      `--data-dir=${lab.profile}`, "--no-open", "--no-wait", "--json"));
+    // What a person runs. Here it only unpacks the extension.
+    lab.setup = JSON.parse(await lab.aos.run("install", "--no-wait", "--json"));
     await lab.openBrowser();
     return lab;
   }
@@ -148,14 +146,11 @@ export class Lab {
     await page.close();
   }
 
-  async pair() {
-    // Re-ensure the server and a fresh setup session right before opening the
-    // page so a slow cold browser launch on Windows cannot hit a short idle timer.
-    this.setup = JSON.parse(await this.aos.run("install", "--browser=test", `--exe=${chromium.executablePath()}`,
-      `--data-dir=${this.profile}`, "--no-open", "--no-wait", "--json"));
-    const page = await this.context.newPage();
-    await page.goto(this.setup.page);
-    await expect.poll(async () => (await this.aos.status()).instances[0]?.labels?.profile, { message: "the extension registers" }).toBeTruthy();
+  async pair(capability = "tabs") {
+    // Starts the server; the extension looks for it by itself.
+    await this.aos.run("install", "--no-wait", "--json");
+    const page = await this.context.newPage(); // using the browser makes it look at once
+    await expect.poll(async () => (await this.aos.status()).instances[0]?.capabilities ?? [], { message: "the extension registers", timeout: 40_000 }).toContain(capability);
     await page.close();
   }
 
@@ -189,7 +184,7 @@ export const test = base.extend({
     try {
       if (ready) {
         await lab.allowUserScripts();
-        await lab.pair();
+        await lab.pair("exec");
       }
       await use(lab);
     } finally {

@@ -20,11 +20,10 @@ let connecting = false;
 let timer = 0;
 let lastTry = 0;
 let config = null;
-let allowed = false;
+let told = false; // whether aos was told that it may run scripts
 const requests = new Map(); // id -> reject, for cancel
 const listeners = new Map(); // sub -> listener
 const ports = new Map(); // channel -> function that takes its port
-const guided = new Set(); // setup sessions that were shown the toggle
 
 class Failure extends Error {
   constructor(code, message, stack) {
@@ -63,25 +62,24 @@ function browserName() {
   return "chromium";
 }
 
-// slug makes the name of this browser and profile, such as chrome-work.
+// slug makes a name that is easy to type, such as my-shop.
 const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 
 async function identity() {
-  let { id, labels, name, manual } = await chrome.storage.local.get(["id", "labels", "name", "manual"]);
+  let { id, name, manual } = await chrome.storage.local.get(["id", "name", "manual"]);
   if (!id) {
     id = random();
     await chrome.storage.local.set({ id });
   }
   const version = (navigator.userAgentData?.brands || []).find((b) => b.brand === "Chromium")?.version || "";
-  allowed = scriptsAllowed();
   return {
     id,
     app: "browser",
     build: chrome.runtime.getManifest().version_name || chrome.runtime.getManifest().version,
-    capabilities: ["tabs", "open", "uninstall", ...(allowed ? ["exec", "listen"] : [])],
+    capabilities: ["tabs", "open", "uninstall", ...(scriptsAllowed() ? ["exec", "listen"] : [])],
     labels: {
-      browser: browserName(), browser_version: version, ...labels,
-      name: name || slug(`${labels?.browser || browserName()} ${labels?.profile_name || labels?.profile || id.slice(0, 4)}`),
+      browser: browserName(), browser_version: version,
+      name: name || `${browserName()}-${id.slice(0, 4)}`,
       connect: manual ? "manual" : "auto",
     },
   };
@@ -115,13 +113,13 @@ async function connect() {
     ws.send(JSON.stringify({ type: "auth", nonce, proof: await proof(config.token, "client", challenge.nonce, nonce) }));
     const welcome = await next();
     if (welcome.proof !== await proof(config.token, "server", nonce, challenge.nonce)) throw new Error("not the aos server");
+    told = scriptsAllowed();
     ws.send(JSON.stringify({ type: "hello", instance: await identity() }));
     socket = ws;
     ws.onmessage = (e) => receive(ws, JSON.parse(e.data));
     ws.onclose = ws.onerror = () => lost(ws);
     inbox.forEach((m) => receive(ws, m));
     if (ws.readyState !== WebSocket.OPEN) lost(ws);
-    for (const tab of await chrome.tabs.query({})) pairFrom(tab);
   } catch {
     try { ws?.close(); } catch { /* not open */ }
   } finally {
@@ -149,8 +147,6 @@ async function receive(ws, m) {
       return chrome.runtime.reload();
     case "cancel":
       return requests.get(m.id)?.(new Failure("timeout", "cancelled"));
-    case "paired":
-      return paired(m);
     case "request": {
       const handler = { tabs, open, exec, listen, unlisten, uninstall }[m.method];
       const cancelled = new Promise((_, reject) => requests.set(m.id, reject));
@@ -165,26 +161,6 @@ async function receive(ws, m) {
         requests.delete(m.id);
       }
     }
-  }
-}
-
-// ---- setup ----
-
-// aos opens its setup page in the profile that is being set up. Seeing it is
-// how this copy of the extension learns which profile it lives in.
-const SETUP = /^http:\/\/127\.0\.0\.1:\d+\/setup\?s=/;
-
-function pairFrom(tab) {
-  const prefix = `http://127.0.0.1:${config?.port}/setup?s=`;
-  if (socket && tab.url?.startsWith(prefix)) send({ type: "pair", session: tab.url.slice(prefix.length) });
-}
-
-async function paired({ session, labels }) {
-  await chrome.storage.local.set({ labels });
-  send({ type: "update", instance: await identity() });
-  if (!allowed && !guided.has(session)) {
-    guided.add(session);
-    await chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}`, active: true });
   }
 }
 
@@ -488,25 +464,23 @@ async function nudge() {
   if (socket) await rest();
 }
 
-async function setUpHere() {
-  if (socket) return;
-  await chrome.storage.session.set({ until: Date.now() + CLICKED });
-  return search();
-}
-
 chrome.tabs.onUpdated.addListener((_id, change, tab) => {
   if (!change.url && change.status !== "complete") return;
-  if (!socket && SETUP.test(tab.url || "")) setUpHere();
-  else if (socket) pairFrom(tab);
-  else nudge();
+  nudge();
 });
 chrome.tabs.onActivated.addListener(nudge);
 chrome.windows.onFocusChanged.addListener((id) => { if (id !== chrome.windows.WINDOW_ID_NONE) nudge(); });
-chrome.runtime.onInstalled.addListener(search);
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  search();
+  // Just loaded: the popup as a page, to give this browser a name and find the switch.
+  if (reason === "install") chrome.tabs.create({ url: "popup.html" });
+});
 chrome.runtime.onStartup.addListener(search);
 chrome.alarms.onAlarm.addListener(attempt);
 setInterval(async () => {
-  if (socket && allowed !== scriptsAllowed()) send({ type: "update", instance: await identity() });
+  if (!socket || told === scriptsAllowed()) return;
+  told = scriptsAllowed();
+  send({ type: "update", instance: await identity() });
 }, 3000);
 // Switched on again in chrome://extensions: neither installed nor started.
 chrome.alarms.get("retry").then((planned) => { if (!planned) attempt(); });
@@ -515,12 +489,12 @@ chrome.alarms.get("retry").then((planned) => { if (!planned) attempt(); });
 
 const asked = {
   async state() {
-    const { manual = false, labels } = await chrome.storage.local.get(["manual", "labels"]);
+    const { manual = false } = await chrome.storage.local.get("manual");
     const { next = 0 } = await chrome.storage.session.get("next");
     const me = await identity();
     return {
       connected: !!socket, connecting, next: (await wanted()) ? next : 0, manual, allowed: scriptsAllowed(),
-      name: me.labels.name, profile: labels?.profile_name || labels?.profile || "", browser: me.labels.browser || browserName(),
+      name: me.labels.name,
     };
   },
   async connect() {

@@ -33,6 +33,9 @@ type Instance struct {
 	Missing bool `json:"missing,omitempty"`
 	// Expected: it should connect by itself soon. Only the running server knows.
 	Expected bool `json:"expected,omitempty"`
+	// Unwatched: Options.Alive said it was not running while it was connected,
+	// so for this one it cannot tell.
+	Unwatched bool `json:"unwatched,omitempty"`
 }
 
 // Manual reports whether the instance connects only when a person says so.
@@ -48,13 +51,14 @@ func (i Instance) Can(name string) bool {
 	return false
 }
 
-// Target picks an instance. Every field that is set must match: ID is a
-// prefix, and labels match whole values without regard to case.
+// Target picks an instance. ID is its name, its ID, or the start of its ID as
+// it is shown (shortID characters or more, so that it is not taken for a name).
 type Target struct {
-	App    string            `json:"app,omitempty"`
-	ID     string            `json:"id,omitempty"`
-	Labels map[string]string `json:"labels,omitempty"`
+	App string `json:"app,omitempty"`
+	ID  string `json:"id,omitempty"`
 }
+
+const shortID = 8
 
 // Error is a failure with a code the caller can act on.
 type Error struct {
@@ -103,10 +107,6 @@ type message struct {
 	Event  string          `json:"event,omitempty"`
 	Data   json.RawMessage `json:"data,omitempty"`
 	Reason string          `json:"reason,omitempty"`
-
-	// pair
-	Session string            `json:"session,omitempty"`
-	Labels  map[string]string `json:"labels,omitempty"`
 }
 
 // Request is one question for one instance.

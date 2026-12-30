@@ -86,7 +86,7 @@ func (lab *browserExtLab) want(code int, stdout, stderr string, args ...string) 
 }
 
 // join connects a stand-in for the extension, the way the real one does.
-func (lab *browserExtLab) join(id, profile string, capabilities []string, answer func(method string, params map[string]any) (any, *appbridge.Error)) {
+func (lab *browserExtLab) join(id, name string, capabilities []string, answer func(method string, params map[string]any) (any, *appbridge.Error)) {
 	lab.t.Helper()
 	c, _, _ := lab.ctx("")
 	state := browserExtDir(c)
@@ -125,7 +125,7 @@ func (lab *browserExtLab) join(id, profile string, capabilities []string, answer
 	}
 	write(map[string]any{"type": "hello", "instance": appbridge.Instance{
 		ID: id, App: browserext.App, Build: browserext.Build(), Capabilities: capabilities,
-		Labels: map[string]string{"browser": "chrome", "browser_version": "145", "profile": profile, "name": "chrome-" + strings.ToLower(profile)},
+		Labels: map[string]string{"browser": "chrome", "browser_version": "145", "name": name},
 	}})
 	go func() {
 		for {
@@ -174,7 +174,6 @@ func TestBrowserExtBeforeSetup(t *testing.T) {
 		lab.want(6, "", "aos browser-ext install", args...)
 	}
 	lab.want(0, "*", "", "status", "--json")
-	lab.want(0, "*", "", "profiles")
 	lab.want(0, "", "", "unlisten", "--all")
 	lab.want(0, "*", "", "recipes")
 	lab.want(0, "nothing to remove: the extension was never set up here\n", "", "uninstall", "--all")
@@ -186,7 +185,7 @@ func TestBrowserExtBeforeSetup(t *testing.T) {
 func TestBrowserExtExec(t *testing.T) {
 	lab := newBrowserExtLab(t)
 	var got map[string]any
-	lab.join("aaaaaaaabbbb", "Default", allCapabilities, func(method string, params map[string]any) (any, *appbridge.Error) {
+	lab.join("aaaaaaaabbbb", "chrome-aaaa", allCapabilities, func(method string, params map[string]any) (any, *appbridge.Error) {
 		got = params
 		code, _ := params["code"].(string)
 		switch {
@@ -242,7 +241,7 @@ func TestBrowserExtExec(t *testing.T) {
 	}
 	lab.want(3, "*", "3 of 9 events", "listen", "1", "--count=9", "--timeout=300ms")
 
-	lab.want(0, "removed the extension from chrome / Default\n", "", "uninstall")
+	lab.want(0, "removed the extension from chrome-aaaa\n", "", "uninstall")
 	if lab.started != 1 {
 		t.Errorf("%d servers", lab.started)
 	}
@@ -253,17 +252,19 @@ func TestBrowserExtPicksTheBrowser(t *testing.T) {
 	answer := func(name string) func(string, map[string]any) (any, *appbridge.Error) {
 		return func(string, map[string]any) (any, *appbridge.Error) { return map[string]any{"value": name}, nil }
 	}
-	lab.join("aaaaaaaa1", "Work", allCapabilities, answer("work"))
-	lab.join("bbbbbbbb2", "Home", allCapabilities, answer("home"))
-	lab.join("cccccccc3", "Locked", []string{"tabs", "open"}, answer("never"))
-	lab.want(4, "", `profile="Home"`, "exec", "1")
-	lab.want(0, "home\n", "", "exec", "1", "--profile=home")
-	lab.want(0, "work\n", "", "exec", "1", "--instance=aaaa")
-	lab.want(6, "", "Allow user scripts", "exec", "1", "--profile=Locked")
-	lab.want(6, "", `profile="Other"`, "exec", "1", "--profile=Other")
+	lab.join("aaaaaaaa1", "work", allCapabilities, answer("work"))
+	lab.join("bbbbbbbb2", "home", allCapabilities, answer("home"))
+	lab.join("cccccccc3", "my-locked", []string{"tabs", "open"}, answer("never"))
+	lab.want(4, "", "home  (bbbbbbbb)", "exec", "1")
+	lab.want(0, "home\n", "", "exec", "1", "--name=Home")
+	lab.want(0, "work\n", "", "exec", "1", "--name=aaaaaaaa")
+	lab.want(0, "work\n", "", "exec", "1", "--instance=aaaaaaaa") // as before v0.26.0
+	lab.want(6, "", "Allow user scripts", "exec", "1", "--name=my locked")
+	lab.want(6, "", `no connected browser is named "other"`, "exec", "1", "--name=other")
+	lab.want(1, "", "--name=<name>", "exec", "1", "--profile=Work")
 
-	out, _, _ := lab.run("", "profiles", "--json")
-	if strings.Count(out, `"ready"`) != 2 || strings.Count(out, "is off") != 1 {
+	out, _, _ := lab.run("", "status")
+	if strings.Count(out, "  ready\n") != 2 || strings.Count(out, "is off") != 1 || !strings.Contains(out, "browser   home  (bbbbbbbb)") {
 		t.Error(out)
 	}
 	// What is gone with --all, and what is not.
@@ -279,58 +280,63 @@ func TestBrowserExtPicksTheBrowser(t *testing.T) {
 
 func TestBrowserExtFindsTheBrowserWithTheTab(t *testing.T) {
 	lab := newBrowserExtLab(t)
-	join := func(id, profile string, tabs ...map[string]any) {
-		lab.join(id, profile, allCapabilities, func(method string, params map[string]any) (any, *appbridge.Error) {
+	join := func(id, name string, tabs ...map[string]any) {
+		lab.join(id, name, allCapabilities, func(method string, params map[string]any) (any, *appbridge.Error) {
 			if method == "tabs" {
 				return tabs, nil
 			}
-			return map[string]any{"value": fmt.Sprintf("%s:%v", profile, params["tab"])}, nil
+			return map[string]any{"value": fmt.Sprintf("%s:%v", name, params["tab"])}, nil
 		})
 	}
 	tab := func(id int, title, url string) map[string]any {
 		return map[string]any{"id": id, "title": title, "url": url}
 	}
-	join("aaaaaaaa1", "Work", tab(1, "Mail", "https://mail.example/"), tab(2, "Pulls", "https://git.example/pulls"))
-	join("bbbbbbbb2", "Home", tab(1, "Shop", "https://shop.example/"), tab(9, "Mail help", "https://help.example/mail"))
+	join("aaaaaaaa1", "work", tab(1, "Mail", "https://mail.example/"), tab(2, "Pulls", "https://git.example/pulls"))
+	join("bbbbbbbb2", "home", tab(1, "Shop", "https://shop.example/"), tab(9, "Mail help", "https://help.example/mail"))
 
-	lab.want(0, "Work:2\n", "", "exec", "1", "--tab=git.example")
-	lab.want(0, "Home:1\n", "", "exec", "1", "--tab=shop")
-	lab.want(0, "Home:9\n", "", "exec", "1", "--tab=9")
-	lab.want(0, "Work:1\n", "", "exec", "1", "--tab=https://mail.example/")
-	lab.want(0, "Work:mail\n", "", "exec", "1", "--tab=mail", "--instance=aaaa") // the browser is named: it looks itself
-	lab.want(4, "", "--instance=chrome-home", "exec", "1", "--tab=mail")
+	lab.want(0, "work:2\n", "", "exec", "1", "--tab=git.example")
+	lab.want(0, "home:1\n", "", "exec", "1", "--tab=shop")
+	lab.want(0, "home:9\n", "", "exec", "1", "--tab=9")
+	lab.want(0, "work:1\n", "", "exec", "1", "--tab=https://mail.example/")
+	lab.want(0, "work:mail\n", "", "exec", "1", "--tab=mail", "--name=work") // the browser is named: it looks itself
+	lab.want(4, "", "--name=home", "exec", "1", "--tab=mail")
 	lab.want(4, "", "2 tabs match", "exec", "1", "--tab=1")
-	lab.want(0, "Home:1\n", "", "exec", "1", "--tab=1", "--instance=Chrome-Home")
+	lab.want(0, "home:1\n", "", "exec", "1", "--tab=1", "--name=Home")
 	lab.want(3, "", "in any connected browser", "exec", "1", "--tab=nowhere")
 	lab.want(4, "", "Pick one with", "exec", "1") // "the tab I see" does not say which browser
 	lab.want(0, "*", "", "listen", "1", "--tab=shop", "--count=1")
 
 	out, _, _ := lab.run("", "tabs")
-	if !strings.HasPrefix(out, "chrome-home  (bbbbbbbb)\n") || strings.Count(out, "chrome-work  (") != 1 || strings.Count(out, "https://") != 4 {
+	if !strings.HasPrefix(out, "home  (bbbbbbbb)\n") || strings.Count(out, "work  (") != 1 || strings.Count(out, "https://") != 4 {
 		t.Error(out)
 	}
-	out, _, _ = lab.run("", "tabs", "--json", "--profile=Work")
-	if strings.Count(out, `"profile": "Work"`) != 2 || strings.Contains(out, "Home") || !strings.Contains(out, `"name": "chrome-work"`) {
+	out, _, _ = lab.run("", "tabs", "--json", "--name=work")
+	if strings.Count(out, `"name": "work"`) != 2 || strings.Contains(out, "home") {
 		t.Error(out)
 	}
 }
 
-func TestBrowserExtInstallAsksWhichProfile(t *testing.T) {
+func TestBrowserExtInstall(t *testing.T) {
 	lab := newBrowserExtLab(t)
-	data := filepath.Join(lab.dir, "data")
-	exe := filepath.Join(lab.dir, "somebrowser")
-	os.MkdirAll(data, 0o755)
-	os.WriteFile(exe, nil, 0o755)
-	os.WriteFile(filepath.Join(data, "Local State"), []byte(`{"profile":{"info_cache":{"Default":{"name":"Home"},"Profile 1":{"name":"Work"}}}}`), 0o600)
-	args := []string{"install", "--exe=" + exe, "--data-dir=" + data, "--no-open", "--no-wait", "--json"}
-	lab.want(4, "", `--profile="Profile 1"  Work`, args...)
-	lab.want(4, "", "which profile", append(args, "--profile=None")...)
-	out, errs, code := lab.run("", append(args, "--profile=work")...)
-	if code != 0 || !strings.Contains(out, "/setup?s=") || !strings.Contains(errs, "Work (Profile 1)") {
+	folder := filepath.Join(lab.dir, "browser-ext", "extension")
+	lab.want(0, "*", folder, "install", "--no-wait", "--json")
+	lab.want(3, "*", "no new browser connected", "install", "--timeout=50ms")
+	lab.want(1, "", "unknown flag --profile", "install", "--profile=Work")
+	never := func(string, map[string]any) (any, *appbridge.Error) { return nil, nil }
+	lab.join("aaaaaaaa1", "work", allCapabilities, never)
+	out, _, code := lab.run("", "install", "--timeout=50ms") // one that is there already is no new one
+	if code != 3 || !strings.Contains(out, "Already set up: work\n") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	joined := make(chan struct{})
+	time.AfterFunc(200*time.Millisecond, func() {
+		defer close(joined)
+		lab.join("bbbbbbbb2", "chrome-bbbb", allCapabilities, never)
+	})
+	if out, errs, code := lab.run("", "install", "--timeout=5s"); code != 0 || !strings.Contains(out, "Done: chrome-bbbb") {
 		t.Errorf("exit %d\n%s%s", code, out, errs)
 	}
-	lab.want(1, "", "--data-dir", "install", "--exe="+exe)
-	lab.want(3, "*", "did not connect", append([]string{"install", "--profile=work", "--timeout=50ms"}, args[1], args[2], args[3])...)
+	<-joined
 }
 
 func TestBrowserExtOverMCP(t *testing.T) {

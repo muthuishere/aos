@@ -81,15 +81,15 @@
   },
   {
    "id": "all-profiles",
-   "q": "I'm signed in to app.example.com in three browser profiles, all with the aos extension. Run the script `document.querySelector('#credit').textContent` in all three and give me the values with the profile.",
+   "q": "I'm signed in to app.example.com in three browser profiles, all with the aos extension. Run the script `document.querySelector('#credit').textContent` in all three and give me the values with the name of each browser.",
    "must": [
-    "browser-ext[ -]exec|browser-all-profiles"
+    "browser-ext[ -]exec|browser-every"
    ],
    "not": []
   },
   {
    "id": "scrape",
-   "q": "With the aos extension in my Chrome profile Work: open https://example.com/a, /b and /c in the background, wait until `main` is there, collect the h1 of each, and close the tabs you opened.",
+   "q": "With the aos extension in my browser named work: open https://example.com/a, /b and /c in the background, wait until `main` is there, collect the h1 of each, and close the tabs you opened.",
    "must": [
     "browser-scrape|browser-ext[ -]open"
    ],

@@ -302,11 +302,13 @@ aos tab close --title="Example" --exact    # refuses (exit 4) if several match
 
 `aos tab` sees what accessibility shows. When an agent needs more, `aos browser-ext`
 runs JavaScript in the pages of the browser you already use, through a small
-extension that ships inside aos. You load it once per profile; aos opens a page
-with the steps and changes no browser setting itself:
+extension that ships inside aos. You load the same folder into every
+browser and profile you want and give each a name; aos changes no browser setting
+itself:
 
 ```sh
-aos browser-ext install --browser=chrome --profile=Work
+aos browser-ext install                    # the folder and the steps
+aos browser-ext tabs --name=work
 aos browser-ext exec 'document.title' --tab=example.com
 aos browser-ext exec --file=scrape.js --input='{"page": 2}' --json
 aos browser-ext exec --recipe=tables --tab=example.com
@@ -314,7 +316,7 @@ aos browser-ext listen --recipe=clicks --count=1
 ```
 
 Scripts run in the page itself, with your sessions, so load it only in a profile
-where that is what you want, or give agents their own with `--data-dir`. The
+where that is what you want, or give agents a profile of their own. The
 local server behind it starts with the first command, talks only to the
 extension and to `aos`, and stops after 300 idle seconds. Chrome, Edge, Brave,
 Vivaldi and Chromium, 135 or newer.
