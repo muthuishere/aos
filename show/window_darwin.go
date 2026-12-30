@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -35,6 +36,8 @@ func prepare() (screen, error) {
 	if err := load(); err != nil {
 		return screen{}, err
 	}
+	runtime.LockOSThread() // a pool belongs to its thread
+	defer runtime.UnlockOSThread()
 	pool := poolPush()
 	defer poolPop(pool)
 	// Without a session (SSH with nobody logged in, a system service) AppKit can end the process: ask first.

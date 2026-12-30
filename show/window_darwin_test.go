@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"math"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -66,9 +67,9 @@ func TestPlace(t *testing.T) {
 func TestHit(t *testing.T) {
 	v := trial()
 	for _, c := range []struct {
-		p    point
-		on   bool
-		i    int
+		p  point
+		on bool
+		i  int
 	}{
 		{point{150, 110}, true, -1},
 		{point{100, 210}, true, 0},
@@ -363,6 +364,8 @@ func livePress(v view, shown func(), quit <-chan struct{}) (string, error) {
 		return paint(k, hot, down)
 	}
 	post := func(event func() objc.ID) { // postEvent: works from other threads
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
 		pool := poolPush()
 		defer poolPop(pool)
 		current.app.Send(sel("postEvent:atStart:"), event(), false)
