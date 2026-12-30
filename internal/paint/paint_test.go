@@ -58,7 +58,15 @@ func TestHasGlyph(t *testing.T) {
 }
 
 func TestLoadFontFile(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "regular.ttf")
+	dir := t.TempDir()
+	t.Cleanup(func() { // before the directory goes
+		for _, f := range openFonts {
+			f.Close()
+		}
+		openFonts = nil
+		clear(collections)
+	})
+	p := filepath.Join(dir, "regular.ttf")
 	if err := os.WriteFile(p, goregular.TTF, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +78,7 @@ func TestLoadFontFile(t *testing.T) {
 			t.Errorf("index %d: got %v", i, err)
 		}
 	}
-	p = filepath.Join(t.TempDir(), "both.ttc")
+	p = filepath.Join(dir, "both.ttc")
 	if err := os.WriteFile(p, collection(goregular.TTF, gobold.TTF), 0o644); err != nil {
 		t.Fatal(err)
 	}

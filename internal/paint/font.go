@@ -41,6 +41,7 @@ var (
 	fontMu      sync.Mutex
 	fontCache   = map[string]*opentype.Font{}
 	collections = map[string]*opentype.Collection{}
+	openFonts   []*os.File // of collections; tests close them, or Windows cannot delete the files
 )
 
 func parseFontFile(path string) *opentype.Font {
@@ -246,6 +247,7 @@ func LoadFontFile(name string, index int) (*opentype.Font, error) {
 			return nil, fmt.Errorf("%s is not a readable TrueType/OpenType font: %w", p, err)
 		}
 		collections[p] = c
+		openFonts = append(openFonts, r)
 	}
 	if index < 0 || index >= c.NumFonts() {
 		return nil, fmt.Errorf("%s has %d font(s), there is no index %d", p, c.NumFonts(), index)
