@@ -58,7 +58,8 @@ it. How such programs work: references/code.md.
 These need the aos extension, which the person loads once in each profile
 (references/browser-ext.md). One server on this machine talks to all of them:
 the first command starts it, and every browser with the extension connects by
-itself within seconds. Nobody starts, stops or picks a port.
+itself: in seconds, or up to a minute after a long pause. Nobody starts, stops or
+picks a port. Each profile has a name like `chrome-work` for `--instance`.
 
 | the job | run |
 |---|---|

@@ -98,10 +98,17 @@ slow is told how many events it missed.
 - Ends after 300 s (`browser-ext-idle`, `AOS_BROWSER_EXT_IDLE`; 0 is never)
   without a request or an open listener. Connections, heartbeats and status
   checks do not count, or a connected browser would keep it up for ever.
-- The browser comes back by itself: the extension tries every 3 s, and an alarm
-  revives its worker, which the browser stops after 30 s. Measured on Chrome 158:
-  about 1 s after a short pause, 1 to 4.2 s after pauses of 35 to 93 s.
-  Commands wait up to 8 s for it.
+- The browser comes back by itself. Since v0.26.0 the extension backs off: it
+  tries after 3, 6, 12 and 30 s and then once a minute, and when the person uses
+  the browser. Between attempts the browser can stop its worker: with no server it
+  ran 120 of 240 s in Chromium 145, where the old alarm started it again every 30 s.
+  The price is the first command after a long pause: 22 and 32 s measured, a minute
+  at most. A command waits for a known profile as long as that, and says so.
+- It does not wait for a profile whose browser is closed (by the lock on its data
+  folder), that did not come during the last server's first 65 s, or that connects
+  only by hand. So an answer never depends on which profile is back first.
+- The toolbar popup has Connect now, Connect only when I click, and the profile's
+  name (`chrome-work`), which `--instance` takes.
 - Port 14330, or a free one. The address and the token are written to
   `config.json` in the unpacked extension's folder, where the extension reads
   them before each attempt.
@@ -200,7 +207,8 @@ Vivaldi; any browser on Windows; a real WSL or SSH session.
 - A person has to act once per profile, and again if they turn Developer mode
   off: the browser then disables extensions loaded from a folder.
 - Browsers show a notice about such extensions now and then.
-- The extension's worker tries to connect every 3 s while the browser runs.
+- The extension's worker looks for the server while the browser runs, at most
+  once a minute after a while.
 - `exec --timeout` stops waiting; it cannot stop the script.
 - Top-level pages only, no frames.
 

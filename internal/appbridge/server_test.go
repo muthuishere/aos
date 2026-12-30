@@ -578,6 +578,71 @@ func TestReconnect(t *testing.T) {
 	}
 }
 
+// Which known add-ons a request waits for.
+func TestExpected(t *testing.T) {
+	const window = 500 * time.Millisecond
+	dir := t.TempDir()
+	alive := map[string]bool{"one": true, "two": true, "hand": true}
+	opts := Options{Dir: dir, Reconnect: window, Alive: func(i Instance) bool { return alive[i.ID] }}
+	one := Instance{ID: "one", Capabilities: []string{"x"}, Labels: map[string]string{"name": "chrome-work"}}
+	two := Instance{ID: "two", Capabilities: []string{"x"}}
+	hand := Instance{ID: "hand", Capabilities: []string{"x"}, Labels: map[string]string{"connect": "manual"}}
+	restart := func(b *bridge) *bridge {
+		t.Helper()
+		if b != nil {
+			if err := b.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			<-b.ended
+		}
+		return startBridge(t, opts)
+	}
+	ask := func(b *bridge, target Target) (string, time.Duration) {
+		started := time.Now()
+		resp, err := b.Request(t.Context(), Request{Target: target, Method: "x", Wait: 50})
+		if err != nil {
+			return code(err), time.Since(started)
+		}
+		return resp.Instance.ID, time.Since(started)
+	}
+	b := restart(nil)
+	b.join(one, echo("1"))
+	b.join(two, echo("2"))
+	b.join(hand, echo("3"))
+
+	// By hand only: said at once, and nobody waits for it.
+	b = restart(b)
+	if got, d := ask(b, Target{ID: "hand"}); got != CodeManual || d > window/2 {
+		t.Error(got, d)
+	}
+	b.join(one, echo("1"))
+	if got, d := ask(b, Target{ID: "Chrome-Work"}); got != "one" || d > window/2 {
+		t.Error("by name:", got, d)
+	}
+	// A browser that is closed is not waited for, one that runs is.
+	if got, d := ask(b, Target{}); got != "one" || d < window/3 {
+		t.Error("did not wait for the other:", got, d)
+	}
+	time.Sleep(window) // now "two" has had its time
+
+	b = restart(b)
+	b.join(one, echo("1"))
+	if got, d := ask(b, Target{}); got != "one" || d > window/2 {
+		t.Error("waited again for one that did not come the last time:", got, d)
+	}
+	b.join(two, echo("2")) // it is back
+	alive["two"] = false
+	b = restart(b)
+	b.join(one, echo("1"))
+	if got, d := ask(b, Target{}); got != "one" || d > window/2 {
+		t.Error("waited for a closed browser:", got, d)
+	}
+	alive["two"] = true
+	if got, d := ask(b, Target{ID: "two"}); got != CodeNoInstance || d < window/3 {
+		t.Error("gave up on one that is expected:", got, d)
+	}
+}
+
 func TestPairing(t *testing.T) {
 	b := startBridge(t, Options{PairPage: func(w http.ResponseWriter, _ *http.Request, labels map[string]string) {
 		fmt.Fprint(w, "setting up ", labels["profile"])

@@ -21,7 +21,7 @@ Run JavaScript and listen for events in the pages of the browser you already use
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext exec <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--timeout=30s] [--browser=<name>] [--profile=<name>] [--instance=<id>] [--json]
+aos browser-ext exec <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--timeout=30s] [--browser=<name>] [--profile=<name>] [--instance=<name|id>] [--json]
 ```
 
 | flag | values | meaning |
@@ -33,7 +33,7 @@ aos browser-ext exec <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>]
 | `--timeout` | `<30s>` | Optional. default 30s |
 | `--browser` | `<name>` | Optional |
 | `--profile` | `<name>` | Optional |
-| `--instance` | `<id>` | Optional |
+| `--instance` | `name`, `id` | Optional |
 | `--json` |  | Optional |
 
 ```sh
@@ -76,7 +76,7 @@ aos browser-ext install --browser=chrome --data-dir=~/aos-chrome   # a separate 
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext listen <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--count=<n>] [--timeout=<d>] [--follow] [--browser=<name>] [--profile=<name>] [--instance=<id>]
+aos browser-ext listen <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--count=<n>] [--timeout=<d>] [--follow] [--browser=<name>] [--profile=<name>] [--instance=<name|id>]
 ```
 
 | flag | values | meaning |
@@ -90,7 +90,7 @@ aos browser-ext listen <js | - | --file=<f.js> | --recipe=<name>> [--input=<json
 | `--follow` |  | Optional |
 | `--browser` | `<name>` | Optional |
 | `--profile` | `<name>` | Optional |
-| `--instance` | `<id>` | Optional |
+| `--instance` | `name`, `id` | Optional |
 
 ```sh
 aos browser-ext listen --recipe=clicks --tab=example.com --count=1
@@ -105,7 +105,7 @@ aos browser-ext listen --recipe=console --follow   # also on the pages the tab g
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext open <url> [--focus] [--no-wait] [--browser=<name>] [--profile=<name>] [--instance=<id>] [--json]
+aos browser-ext open <url> [--focus] [--no-wait] [--browser=<name>] [--profile=<name>] [--instance=<name|id>] [--json]
 ```
 
 | flag | values | meaning |
@@ -115,7 +115,7 @@ aos browser-ext open <url> [--focus] [--no-wait] [--browser=<name>] [--profile=<
 | `--no-wait` |  | Optional |
 | `--browser` | `<name>` | Optional |
 | `--profile` | `<name>` | Optional |
-| `--instance` | `<id>` | Optional |
+| `--instance` | `name`, `id` | Optional |
 | `--json` |  | Optional |
 
 ```sh
@@ -184,14 +184,14 @@ aos browser-ext status --json
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext tabs [--browser=<name>] [--profile=<name>] [--instance=<id>] [--json]
+aos browser-ext tabs [--browser=<name>] [--profile=<name>] [--instance=<name|id>] [--json]
 ```
 
 | flag | values | meaning |
 |---|---|---|
 | `--browser` | `<name>` | Optional |
 | `--profile` | `<name>` | Optional |
-| `--instance` | `<id>` | Optional |
+| `--instance` | `name`, `id` | Optional |
 | `--json` |  | Optional |
 
 ```sh
@@ -205,14 +205,14 @@ aos browser-ext tabs --json
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext uninstall [--browser=<name>] [--profile=<name>] [--instance=<id>] [--all]
+aos browser-ext uninstall [--browser=<name>] [--profile=<name>] [--instance=<name|id>] [--all]
 ```
 
 | flag | values | meaning |
 |---|---|---|
 | `--browser` | `<name>` | Optional |
 | `--profile` | `<name>` | Optional |
-| `--instance` | `<id>` | Optional |
+| `--instance` | `name`, `id` | Optional |
 | `--all` |  | Optional |
 
 ```sh

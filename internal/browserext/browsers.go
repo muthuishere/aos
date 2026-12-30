@@ -2,12 +2,15 @@ package browserext
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/muthuishere/aos/internal/appbridge"
 )
@@ -148,6 +151,37 @@ func readProfiles(dataDir string) []Profile {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Dir < list[j].Dir })
 	return list
+}
+
+// Running reports whether the browser of an instance is running, by the lock
+// that a Chromium browser holds on its data folder. It is true when aos does
+// not know the folder.
+func Running(goos string, env func(string) string, i appbridge.Instance) bool {
+	dir := i.Labels["data_dir"]
+	if dir == "" {
+		for _, l := range locations(goos, env) {
+			if l.key == i.Labels["browser"] {
+				dir = l.dataDir
+			}
+		}
+	}
+	if dir == "" {
+		return true
+	}
+	if goos == "windows" { // removed when the browser ends, however it ends
+		_, err := os.Lstat(filepath.Join(dir, "lockfile"))
+		return err == nil
+	}
+	owner, err := os.Readlink(filepath.Join(dir, "SingletonLock")) // host-pid
+	if err != nil {
+		return false
+	}
+	pid, err := strconv.Atoi(owner[strings.LastIndex(owner, "-")+1:])
+	if err != nil {
+		return true
+	}
+	p, err := os.FindProcess(pid)
+	return err == nil && !errors.Is(p.Signal(syscall.Signal(0)), os.ErrProcessDone) // left over from a crash
 }
 
 // Labels are how an instance of this browser and profile is found again, and

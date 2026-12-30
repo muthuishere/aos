@@ -152,6 +152,15 @@ func setUp(t *testing.T, a *aos, b *browser, dataDir, profile string) {
 	}
 }
 
+func (a *aos) instance() (i struct{ Connected bool }) {
+	var st struct{ Instances []struct{ Connected bool } }
+	a.json(&st, "status", "--json")
+	if len(st.Instances) > 0 {
+		i.Connected = st.Instances[0].Connected
+	}
+	return i
+}
+
 func (a *aos) open(url string) string {
 	a.t.Helper()
 	return a.run("open", url)
@@ -643,6 +652,107 @@ func TestLongPause(t *testing.T) {
 		started := time.Now()
 		a.run("exec", "1", "--tab="+tab)
 		t.Logf("after %ds: %s", pause, time.Since(started).Round(time.Millisecond))
+	}
+}
+
+// The popup of the toolbar icon, opened as a page: connect only by hand, the
+// name, and that a browser without a server lets the worker go.
+func TestPopup(t *testing.T) {
+	exe, url := testBrowser(t), site(t)
+	a := newAOS(t, program(t), "AOS_BROWSER_EXT_IDLE=4")
+	data := t.TempDir()
+	b := startBrowser(t, exe, data)
+	setUp(t, a, b, data, "Default")
+	status := func() (s serverStatus) { a.json(&s, "status", "--json"); return s }
+	stopped := func() { t.Helper(); eventually(t, "the server stops", func() bool { return !status().Running }) }
+	tab := a.open(url + "/plain")
+
+	popup, run := b.page("chrome-extension://meklcbamophjdgjcdkafekjdmhkgiegk/popup.html")
+	says := func(want string) {
+		t.Helper()
+		eventually(t, want, func() bool { return strings.Contains(run("document.body.innerText"), want) })
+	}
+	shot := func(name string) {
+		if dir := os.Getenv("AOS_BROWSER_EXT_SHOTS"); dir != "" {
+			b.shot(popup, filepath.Join(dir, name+".png"))
+		}
+	}
+	says("Connected to aos")
+	eventually(t, "the name", func() bool { return strings.HasPrefix(run("document.querySelector('#name').value"), "test-") })
+	run("const n = document.querySelector('#name'); n.value = 'My Shop!'; n.dispatchEvent(new Event('change')); 1")
+	eventually(t, "the new name", func() bool { return strings.Contains(a.run("status"), "my-shop") })
+	if got := a.run("exec", "document.title", "--tab="+tab, "--instance=my-shop"); got != "page /plain" {
+		t.Error(got)
+	}
+	shot("connected")
+
+	stopped()
+	says("Looking for aos")
+	shot("looking")
+
+	// "Connect now" while aos is away tries at once; the next command brings it back.
+	run("document.querySelector('#go').click(); 1")
+	if got := a.run("exec", "document.title", "--tab="+tab); got != "page /plain" {
+		t.Error(got)
+	}
+
+	run("document.querySelector('#manual').click(); 1")
+	eventually(t, "aos knows", func() bool {
+		var st struct {
+			Instances []struct{ Labels map[string]string }
+		}
+		a.json(&st, "status", "--json")
+		return st.Instances[0].Labels["connect"] == "manual"
+	})
+	a.run("exec", "1", "--tab="+tab) // it stays connected
+	stopped()
+	says("Not connected")
+	shot("manual")
+	started := time.Now()
+	a.fails(6, "Connect now", "exec", "1", "--tab="+tab)
+	if d := time.Since(started); d > 5*time.Second {
+		t.Errorf("said so after %s", d)
+	}
+	run("document.querySelector('#go').click(); 1") // the server that command started still runs
+	eventually(t, "connected by hand", func() bool { return a.instance().Connected })
+	if got := a.run("exec", "document.title", "--tab="+tab); got != "page /plain" {
+		t.Error(got)
+	}
+	run("document.querySelector('#go').click(); 1")
+	says("Not connected")
+	run("document.querySelector('#manual').click(); 1")
+	says("Connected to aos")
+}
+
+// Without a server the worker must not run all the time, and the first command
+// after a pause still gets its answer. AOS_BROWSER_EXT_LONG, takes 8 minutes.
+func TestWorkerRests(t *testing.T) {
+	if os.Getenv("AOS_BROWSER_EXT_LONG") == "" {
+		t.Skip("AOS_BROWSER_EXT_LONG is not set")
+	}
+	exe, url := testBrowser(t), site(t)
+	a := newAOS(t, program(t), "AOS_BROWSER_EXT_IDLE=1")
+	data := t.TempDir()
+	b := startBrowser(t, exe, data)
+	setUp(t, a, b, data, "Default")
+	tab := a.open(url + "/plain")
+	time.Sleep(90 * time.Second)
+	ran := 0
+	for range 240 {
+		if b.workerRuns() {
+			ran++
+		}
+		time.Sleep(time.Second)
+	}
+	t.Logf("the worker ran for %d of 240 s", ran)
+	if ran > 180 {
+		t.Error("the browser cannot let the worker go")
+	}
+	for range 2 {
+		started := time.Now()
+		a.run("exec", "1", "--tab="+tab)
+		t.Logf("first answer after a long pause: %s", time.Since(started).Round(time.Millisecond))
+		time.Sleep(80 * time.Second)
 	}
 }
 

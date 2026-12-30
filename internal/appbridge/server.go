@@ -31,8 +31,9 @@ const (
 )
 
 // DefaultReconnect is how long a known instance may need to notice that the
-// server is back. The browser add-on retries every 3 seconds.
-const DefaultReconnect = 5 * time.Second
+// server is back. The browser add-on tries after 3, 6, 12 and 30 seconds and then
+// once a minute, so that the browser can stop it in between.
+const DefaultReconnect = 65 * time.Second
 
 // DefaultHeartbeat keeps the connection, and a browser's extension worker,
 // alive.
@@ -46,6 +47,8 @@ type Options struct {
 	Version string   // of aos, so a newer CLI can replace an older server
 	// Idle stops the server after this long without work; 0 means never.
 	Idle time.Duration
+	// Alive says whether the instance's app is running at all; nil means yes.
+	Alive func(Instance) bool
 	// Reconnect and Heartbeat are for tests; 0 means the defaults.
 	Reconnect time.Duration
 	Heartbeat time.Duration
@@ -140,6 +143,13 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	case err = <-failed:
 	}
 	s.mu.Lock()
+	if time.Since(s.started) >= s.opts.Reconnect {
+		for id, k := range s.known {
+			k.Missing = s.conns[id] == nil && !k.Manual()
+			s.known[id] = k
+		}
+		writeKnown(s.opts.Dir, s.known)
+	}
 	s.stopping = true
 	for _, c := range s.conns {
 		go c.ws.Close(websocket.StatusGoingAway, "aos bridge stopped")
@@ -345,7 +355,7 @@ func (s *Server) serveInstance(ctx context.Context, ws *websocket.Conn, inst Ins
 		}
 	}
 
-	inst.Connected, inst.LastSeen = true, time.Now()
+	inst.Connected, inst.Missing, inst.Expected, inst.LastSeen = true, false, false, time.Now()
 	c := &conn{inst: inst, ws: ws, done: make(chan struct{}), pending: map[string]chan message{}}
 	s.mu.Lock()
 	if old := s.conns[inst.ID]; old != nil {
@@ -475,7 +485,7 @@ func (s *Server) remember(inst Instance) {
 
 // Matches reports whether the instance is one the target can mean.
 func (t Target) Matches(i Instance) bool {
-	if t.App != "" && t.App != i.App || !strings.HasPrefix(i.ID, t.ID) {
+	if t.App != "" && t.App != i.App || !strings.HasPrefix(i.ID, t.ID) && !strings.EqualFold(i.Labels["name"], t.ID) {
 		return false
 	}
 	for k, want := range t.Labels {
@@ -486,6 +496,13 @@ func (t Target) Matches(i Instance) bool {
 		}
 	}
 	return true
+}
+
+// expected reports whether a known instance should connect by itself soon.
+// Call with the lock held.
+func (s *Server) expected(k Instance) bool {
+	return s.conns[k.ID] == nil && !k.Missing && !k.Manual() && time.Since(s.started) < s.opts.Reconnect &&
+		(s.opts.Alive == nil || s.opts.Alive(k))
 }
 
 // find returns the one connected instance the target means, waiting for it to
@@ -502,13 +519,18 @@ func (s *Server) find(ctx context.Context, t Target, wait time.Duration) (*conn,
 				match = append(match, c)
 			}
 		}
-		expected := 0
+		expected, manual, others := 0, 0, 0
 		for _, k := range s.known {
-			if t.Matches(k) && s.conns[k.ID] == nil {
+			switch {
+			case !t.Matches(k):
+			case s.expected(k):
 				expected++
+			case k.Manual():
+				manual++
+			default:
+				others++
 			}
 		}
-		settled := expected == 0 || time.Since(s.started) >= s.opts.Reconnect
 		changed := s.changed
 		var names []string
 		for _, c := range match {
@@ -520,23 +542,24 @@ func (s *Server) find(ctx context.Context, t Target, wait time.Duration) (*conn,
 		case len(match) > 1:
 			sort.Strings(names)
 			return nil, errf(CodeAmbiguous, "several are connected, pick one:\n  %s", strings.Join(names, "\n  "))
-		case len(match) == 1 && (settled || t.ID != ""):
+		case len(match) == 1 && (expected == 0 || t.ID != ""):
 			return match[0], nil
 		}
-		left := time.Until(deadline)
-		if len(match) == 1 {
-			left = time.Until(s.started.Add(s.opts.Reconnect))
-		} else if left <= 0 || (expected == 0 && time.Since(s.started) >= s.opts.Reconnect) {
-			// Waiting only helps for an instance that has been here before.
-			return nil, errf(CodeNoInstance, "nothing that matches is connected")
-		} else if expected == 0 {
-			left = min(left, time.Until(s.started.Add(s.opts.Reconnect)))
+		// One that is expected is worth waiting for, however long the caller
+		// meant to wait for one that may never come.
+		if expected == 0 {
+			if manual > 0 && others == 0 {
+				return nil, errf(CodeManual, "it connects only when a person says so")
+			}
+			if time.Now().After(deadline) || time.Since(s.started) >= s.opts.Reconnect {
+				return nil, errf(CodeNoInstance, "nothing that matches is connected")
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return nil, errf(CodeTimeout, "stopped waiting")
 		case <-changed:
-		case <-time.After(left):
+		case <-time.After(min(time.Second, s.opts.Reconnect/10)): // or it was closed
 		}
 	}
 }
@@ -546,7 +569,7 @@ func describe(i Instance) string {
 	if len(out) > 8 {
 		out = out[:8]
 	}
-	for _, k := range []string{"browser", "profile", "profile_name"} {
+	for _, k := range []string{"name", "browser", "profile", "profile_name"} {
 		if v := i.Labels[k]; v != "" {
 			out += fmt.Sprintf("  %s=%q", k, v)
 		}
@@ -609,6 +632,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		if c := s.conns[id]; c != nil {
 			k = c.inst
 		}
+		k.Expected = s.expected(k)
 		st.Instances = append(st.Instances, k)
 	}
 	for _, sub := range s.subs {

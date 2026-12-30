@@ -40,6 +40,16 @@ aos browser-ext install --browser=chrome --data-dir=~/aos-chrome
 
 Exit code `6` means a person is needed (extension not installed, browser closed, or "Allow user scripts" is off).
 
+## The aos icon
+
+![The popup of the aos icon: looking for aos, Connect now, Connect only when I click, and the name](/aos/shots/browser-ext-popup.webp)
+
+The extension has an icon in the toolbar (Chrome puts it in the puzzle menu until you pin it). Its popup shows whether this profile is connected, and has:
+
+- **Connect now**, to connect at once instead of at the next try.
+- **Connect only when I click.** Then `aos` cannot use this profile until you press Connect now, and after the server stops you press it again. A command that needs the profile exits `6` and says so.
+- **Name**, such as `chrome-work`: the browser and the profile. It is what `aos browser-ext profiles` and `tabs` show, and what `--instance=chrome-work` takes.
+
 ## 2. Run scripts in a tab
 
 ```bash
@@ -82,7 +92,7 @@ Events stream as one JSON object per line (`{"type": "event", "data": ...}`). Pa
 
 ## 5. Server lifecycle, WSL, and SSH
 
-- **One server for all profiles:** every browser profile with the extension looks for the server every few seconds and connects by itself, so there is no port to choose and nothing to start in a certain order.
+- **One server for all profiles:** every browser profile with the extension looks for the server and connects by itself, so there is no port to choose and nothing to start in a certain order. While there is no server it looks after 3, 6, 12 and 30 seconds, then once a minute, and also when you use that browser. In between, the browser can stop the extension's worker and free its memory. The first command after a long pause can therefore wait up to a minute; it says so, and **Connect now** ends the wait.
 - **No always-on service:** the first `aos browser-ext` command starts the loopback server (`127.0.0.1`, mutual token proof) and it stops automatically after 300 s without requests or listeners (override with `browser-ext-idle` in `~/.config/aos/config` or `AOS_BROWSER_EXT_IDLE`).
 - **WSL and SSH:** `browser-ext` follows the screen (`windows-host` in `hostTable`). Under WSL it drives your Windows browsers and translates `--file` paths automatically; over SSH pass scripts inline or on stdin (`exec - < script.js`).
 - **Full command reference:** see [`aos browser-ext`](../reference/browser-ext/).

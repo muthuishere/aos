@@ -28,7 +28,15 @@ type Instance struct {
 	Labels       map[string]string `json:"labels,omitempty"`
 	Connected    bool              `json:"connected"`
 	LastSeen     time.Time         `json:"last_seen"`
+	// Missing: the last server waited for it long enough and it did not come,
+	// so it is not waited for again until it has connected.
+	Missing bool `json:"missing,omitempty"`
+	// Expected: it should connect by itself soon. Only the running server knows.
+	Expected bool `json:"expected,omitempty"`
 }
+
+// Manual reports whether the instance connects only when a person says so.
+func (i Instance) Manual() bool { return i.Labels["connect"] == "manual" }
 
 // Can reports whether the instance declared a capability.
 func (i Instance) Can(name string) bool {
@@ -64,6 +72,7 @@ func errf(code, format string, args ...any) *Error {
 // Error codes the server itself produces. Add-ons add their own.
 const (
 	CodeNoInstance   = "no_instance"  // nothing matching is connected
+	CodeManual       = "manual"       // the instance connects only by hand
 	CodeAmbiguous    = "ambiguous"    // several instances match
 	CodeDisconnected = "disconnected" // the app went away before it answered
 	CodeTimeout      = "timeout"

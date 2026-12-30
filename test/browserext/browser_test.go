@@ -167,6 +167,36 @@ func (b *browser) page(url string) (id string, run func(js string) string) {
 	return target.ID, b.attach(target.ID)
 }
 
+// workerRuns reports whether the extension's worker is running now.
+func (b *browser) workerRuns() bool {
+	b.t.Helper()
+	var out struct {
+		Infos []struct{ Type string } `json:"targetInfos"`
+	}
+	b.call("", "Target.getTargets", map[string]any{}, &out)
+	for _, i := range out.Infos {
+		if i.Type == "service_worker" {
+			return true
+		}
+	}
+	return false
+}
+
+// shot saves a picture of a page, in the popup's size.
+func (b *browser) shot(target, path string) {
+	b.t.Helper()
+	var session struct {
+		ID string `json:"sessionId"`
+	}
+	b.call("", "Target.attachToTarget", map[string]any{"targetId": target, "flatten": true}, &session)
+	b.call(session.ID, "Emulation.setDeviceMetricsOverride", map[string]any{"width": 280, "height": 250, "deviceScaleFactor": 2, "mobile": false}, nil)
+	var out struct{ Data []byte }
+	b.call(session.ID, "Page.captureScreenshot", map[string]any{"format": "png"}, &out)
+	if err := os.WriteFile(path, out.Data, 0o600); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
 func (b *browser) attach(target string) func(js string) string {
 	b.t.Helper()
 	var session struct {

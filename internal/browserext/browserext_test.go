@@ -4,11 +4,16 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/muthuishere/aos/internal/appbridge"
 )
 
 func TestParseScript(t *testing.T) {
@@ -153,6 +158,38 @@ func TestDetect(t *testing.T) {
 	for _, goos := range []string{"windows", "linux"} {
 		Detect(goos, env) // must cope with variables that are not set
 	}
+}
+
+func TestRunning(t *testing.T) {
+	dir := t.TempDir()
+	i := appbridge.Instance{Labels: map[string]string{"browser": "test", "data_dir": dir}}
+	env := func(string) string { return "" }
+	is := func(goos string, want bool) {
+		t.Helper()
+		if got := Running(goos, env, i); got != want {
+			t.Errorf("%s: %t", goos, got)
+		}
+	}
+	is("darwin", false)
+	is("windows", false)
+	os.WriteFile(filepath.Join(dir, "lockfile"), nil, 0o600)
+	is("windows", true)
+	if !Running("linux", env, appbridge.Instance{Labels: map[string]string{"browser": "unknown"}}) {
+		t.Error("a browser in an unknown folder may be running")
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	lock := filepath.Join(dir, "SingletonLock")
+	os.Symlink(fmt.Sprintf("my-host.local-%d", os.Getpid()), lock)
+	is("darwin", true)
+	os.Remove(lock)
+	ended := exec.Command("true")
+	if err := ended.Run(); err != nil {
+		t.Fatal(err)
+	}
+	os.Symlink(fmt.Sprintf("host-%d", ended.Process.Pid), lock)
+	is("linux", false)
 }
 
 func TestLaunchArgs(t *testing.T) {

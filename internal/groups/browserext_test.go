@@ -125,7 +125,7 @@ func (lab *browserExtLab) join(id, profile string, capabilities []string, answer
 	}
 	write(map[string]any{"type": "hello", "instance": appbridge.Instance{
 		ID: id, App: browserext.App, Build: browserext.Build(), Capabilities: capabilities,
-		Labels: map[string]string{"browser": "chrome", "browser_version": "145", "profile": profile},
+		Labels: map[string]string{"browser": "chrome", "browser_version": "145", "profile": profile, "name": "chrome-" + strings.ToLower(profile)},
 	}})
 	go func() {
 		for {
@@ -298,18 +298,19 @@ func TestBrowserExtFindsTheBrowserWithTheTab(t *testing.T) {
 	lab.want(0, "Home:9\n", "", "exec", "1", "--tab=9")
 	lab.want(0, "Work:1\n", "", "exec", "1", "--tab=https://mail.example/")
 	lab.want(0, "Work:mail\n", "", "exec", "1", "--tab=mail", "--instance=aaaa") // the browser is named: it looks itself
-	lab.want(4, "", "Home, --instance=bbbbbbbb", "exec", "1", "--tab=mail")
+	lab.want(4, "", "--instance=chrome-home", "exec", "1", "--tab=mail")
 	lab.want(4, "", "2 tabs match", "exec", "1", "--tab=1")
+	lab.want(0, "Home:1\n", "", "exec", "1", "--tab=1", "--instance=Chrome-Home")
 	lab.want(3, "", "in any connected browser", "exec", "1", "--tab=nowhere")
 	lab.want(4, "", "Pick one with", "exec", "1") // "the tab I see" does not say which browser
 	lab.want(0, "*", "", "listen", "1", "--tab=shop", "--count=1")
 
 	out, _, _ := lab.run("", "tabs")
-	if strings.Index(out, "chrome / Home") > strings.Index(out, "Shop") || strings.Count(out, "--instance=") != 2 || strings.Count(out, "https://") != 4 {
+	if !strings.HasPrefix(out, "chrome-home  (bbbbbbbb)\n") || strings.Count(out, "chrome-work  (") != 1 || strings.Count(out, "https://") != 4 {
 		t.Error(out)
 	}
 	out, _, _ = lab.run("", "tabs", "--json", "--profile=Work")
-	if strings.Count(out, `"profile": "Work"`) != 2 || strings.Contains(out, "Home") {
+	if strings.Count(out, `"profile": "Work"`) != 2 || strings.Contains(out, "Home") || !strings.Contains(out, `"name": "chrome-work"`) {
 		t.Error(out)
 	}
 }

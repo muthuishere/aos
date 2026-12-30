@@ -8,11 +8,17 @@
 
 import { finish, prelude, relay } from "./page.js";
 
-const RETRY = 3000; // ms between attempts to reach the server
+// Seconds until the next attempt to reach the server; the last one repeats. Few
+// attempts let the browser stop this worker in between, which frees its memory.
+const DELAYS = [3, 6, 12, 30, 60];
+const ALARM = 30; // the browser stops an idle worker, and its timers, after this
+const CLICKED = 10 * 60 * 1000; // how long "Connect now" goes on trying in manual mode
 const LOAD_WAIT = 30000;
 
 let socket = null; // open and authenticated
 let connecting = false;
+let timer = 0;
+let lastTry = 0;
 let config = null;
 let allowed = false;
 const requests = new Map(); // id -> reject, for cancel
@@ -57,8 +63,11 @@ function browserName() {
   return "chromium";
 }
 
+// slug makes the name of this browser and profile, such as chrome-work.
+const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+
 async function identity() {
-  let { id, labels } = await chrome.storage.local.get(["id", "labels"]);
+  let { id, labels, name, manual } = await chrome.storage.local.get(["id", "labels", "name", "manual"]);
   if (!id) {
     id = random();
     await chrome.storage.local.set({ id });
@@ -70,7 +79,11 @@ async function identity() {
     app: "browser",
     build: chrome.runtime.getManifest().version_name || chrome.runtime.getManifest().version,
     capabilities: ["tabs", "open", "uninstall", ...(allowed ? ["exec", "listen"] : [])],
-    labels: { browser: browserName(), browser_version: version, ...labels },
+    labels: {
+      browser: browserName(), browser_version: version, ...labels,
+      name: name || slug(`${labels?.browser || browserName()} ${labels?.profile_name || labels?.profile || id.slice(0, 4)}`),
+      connect: manual ? "manual" : "auto",
+    },
   };
 }
 
@@ -121,6 +134,7 @@ function lost(ws) {
   socket = null;
   // Whoever asked is gone, so nothing may go on listening in pages.
   for (const sub of [...listeners.keys()]) unlisten({ sub });
+  later(0);
 }
 
 function send(m) {
@@ -158,6 +172,8 @@ async function receive(ws, m) {
 
 // aos opens its setup page in the profile that is being set up. Seeing it is
 // how this copy of the extension learns which profile it lives in.
+const SETUP = /^http:\/\/127\.0\.0\.1:\d+\/setup\?s=/;
+
 function pairFrom(tab) {
   const prefix = `http://127.0.0.1:${config?.port}/setup?s=`;
   if (socket && tab.url?.startsWith(prefix)) send({ type: "pair", session: tab.url.slice(prefix.length) });
@@ -420,18 +436,117 @@ function uninstall() {
   setTimeout(() => chrome.management.uninstallSelf(), 300); // after the answer
 }
 
-async function tick() {
-  await connect();
-  if (socket && allowed !== scriptsAllowed()) send({ type: "update", instance: await identity() });
+// May it look for the server? In manual mode only for a while after a click.
+async function wanted() {
+  const { manual } = await chrome.storage.local.get("manual");
+  if (!manual) return true;
+  const { until = 0 } = await chrome.storage.session.get("until");
+  return Date.now() < until;
 }
 
-chrome.tabs.onUpdated.addListener((_id, change, tab) => { if (change.url || change.status === "complete") pairFrom(tab); });
-chrome.runtime.onInstalled.addListener(tick);
-chrome.runtime.onStartup.addListener(tick);
-// The browser stops an idle worker after 30 s; the alarm starts it again, and
-// while it runs it tries every few seconds. So the first aos command after a
-// pause waits seconds, not half a minute.
-chrome.alarms.onAlarm.addListener(tick);
-chrome.alarms.create("tick", { periodInMinutes: 0.5 });
-setInterval(tick, RETRY);
-tick();
+// later plans attempt number `step`. A timer is exact but ends with the worker;
+// the alarm starts the worker again.
+async function later(step) {
+  clearTimeout(timer);
+  const wait = DELAYS[Math.min(step, DELAYS.length - 1)];
+  if (!(await wanted())) return rest();
+  await chrome.storage.session.set({ step, next: Date.now() + wait * 1000 });
+  await chrome.alarms.create("retry", { when: Date.now() + Math.max(wait, ALARM) * 1000 });
+  if (wait < ALARM) timer = setTimeout(attempt, wait * 1000);
+}
+
+async function rest() {
+  clearTimeout(timer);
+  await chrome.alarms.clear("retry");
+  await chrome.storage.session.set({ step: 0, next: 0, until: 0 });
+}
+
+async function attempt() {
+  if (socket) return;
+  if (connecting) return later((await chrome.storage.session.get("step")).step ?? 0);
+  if (!(await wanted())) return rest();
+  lastTry = Date.now();
+  await connect();
+  if (!socket) return later(((await chrome.storage.session.get("step")).step ?? -1) + 1);
+  await rest();
+  // Should the browser ever end this worker while it is connected.
+  await chrome.alarms.create("retry", { periodInMinutes: 1 });
+}
+
+// search starts over with quick attempts.
+async function search() {
+  await chrome.storage.session.set({ step: -1 });
+  return attempt();
+}
+
+// The person is using this browser, so the worker runs anyway: one attempt more,
+// and aos rarely has to wait for the next planned one.
+async function nudge() {
+  if (socket || connecting || Date.now() - lastTry < 5000 || !(await wanted())) return;
+  lastTry = Date.now();
+  await connect();
+  if (socket) await rest();
+}
+
+async function setUpHere() {
+  if (socket) return;
+  await chrome.storage.session.set({ until: Date.now() + CLICKED });
+  return search();
+}
+
+chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+  if (!change.url && change.status !== "complete") return;
+  if (!socket && SETUP.test(tab.url || "")) setUpHere();
+  else if (socket) pairFrom(tab);
+  else nudge();
+});
+chrome.tabs.onActivated.addListener(nudge);
+chrome.windows.onFocusChanged.addListener((id) => { if (id !== chrome.windows.WINDOW_ID_NONE) nudge(); });
+chrome.runtime.onInstalled.addListener(search);
+chrome.runtime.onStartup.addListener(search);
+chrome.alarms.onAlarm.addListener(attempt);
+setInterval(async () => {
+  if (socket && allowed !== scriptsAllowed()) send({ type: "update", instance: await identity() });
+}, 3000);
+// Switched on again in chrome://extensions: neither installed nor started.
+chrome.alarms.get("retry").then((planned) => { if (!planned) attempt(); });
+
+// ---- popup ----
+
+const asked = {
+  async state() {
+    const { manual = false, labels } = await chrome.storage.local.get(["manual", "labels"]);
+    const { next = 0 } = await chrome.storage.session.get("next");
+    const me = await identity();
+    return {
+      connected: !!socket, connecting, next: (await wanted()) ? next : 0, manual, allowed: scriptsAllowed(),
+      name: me.labels.name, profile: labels?.profile_name || labels?.profile || "",
+    };
+  },
+  async connect() {
+    await chrome.storage.session.set({ until: Date.now() + CLICKED });
+    await search();
+  },
+  async disconnect() {
+    const ws = socket;
+    if (!ws) return rest();
+    ws.close();
+    lost(ws);
+  },
+  async manual(on) {
+    await chrome.storage.local.set({ manual: !!on });
+    if (socket) return send({ type: "update", instance: await identity() });
+    return on ? rest() : search();
+  },
+  async name(text) {
+    const name = slug(String(text));
+    await (name ? chrome.storage.local.set({ name }) : chrome.storage.local.remove("name"));
+    send({ type: "update", instance: await identity() });
+  },
+};
+
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("popup.html") || !Object.hasOwn(asked, m?.do)) return;
+  asked[m.do](m.value).then(() => asked.state()).then(reply);
+  return true; // the reply comes later
+});
