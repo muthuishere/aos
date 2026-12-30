@@ -2242,6 +2242,24 @@ aos shortcuts run "Start Focus Timer"
 ```
 
 
+## show
+
+Show a window with buttons to the person at the screen and report what they press
+
+### `aos show notice`
+
+Show a round notice with up to four buttons, wait, and print the ID of the pressed one, `timeout` or `closed` (exit 3)
+
+*display · blocking · platforms: darwin, windows*
+
+```bash
+aos show notice <title> [<text>] [--code=<text>] [--button=<id>=<text>]... [--default=<id>] [--warn=<id>] [--needs-all=<id>] [--timeout=<dur>] [--shape=<name>] [--position=<name>] [--badge=<letter>] [--json] [--handler=<program> [-- <args>...]]
+aos show notice "Agent wants to run this" --code="docker image prune --force" --button=chat=Chat --button=block=Block --button=allow="Allow once" --warn=block --default=allow --needs-all=allow --timeout=60
+aos show notice "Deploy is ready" --button=go=Deploy --button=later=Later --handler=./deploy.sh -- --env staging
+aos show notice "Tea is ready" --timeout=10
+```
+
+
 ## skill
 
 The agent skill bundled in this binary

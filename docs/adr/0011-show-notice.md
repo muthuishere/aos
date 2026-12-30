@@ -1,6 +1,6 @@
 # ADR 0011: `aos show`, windows that answer back, and a public `show` package
 
-- Status: **Accepted** for steps 1 to 3 (owner, issue #165, 2026-12-30); the default shape is still the owner's to confirm
+- Status: **Accepted** for steps 1 to 3 (owner, issue #165, 2026-12-30)
 - Date: 2026-12-30
 
 ## Context
@@ -14,8 +14,8 @@ Askx is the first caller; it is a Go program built with `CGO_ENABLED=0`.
 
 A command group, `aos show`, and a public package,
 `github.com/muthuishere/aos/show`. aos shows and reports what was pressed; it
-never decides. This ADR covers the first kind, `notice`: a drawn, round
-bubble with ball buttons on its edge. Popups, HTML pages, buttons on the
+never decides. This ADR covers the first kind, `notice`: a drawn card
+with a title, a text, code in a box of its own, and up to four pill buttons. Popups, HTML pages, buttons on the
 system's own notifications, `--on`, `--detach`, the queue and `list` /
 `close` follow (issue #165).
 
@@ -52,7 +52,7 @@ wins, under one lock in the caller. `On` is called once with it, `Close` and
 For a button that must not be pressed on a half-read text.
 
 - Title, text and code are drawn whole or the button is not there, and the
-  notice says why. The shape grows up to a limit first.
+  notice says why. The card grows up to a limit first.
 - Code is shown as it is: spaces and line breaks kept, long words broken, and
   a character that cannot be seen or drawn (control characters, text direction
   marks, missing glyphs) is written out as `\u{202E}`.
@@ -93,7 +93,7 @@ both. `aos draw` output stays the same to the byte.
 ## Platforms and host (required)
 
 1. **macOS:** a borderless, non-activating `NSPanel` through purego, with the
-   picture as its layer and a real `NSButton` over each ball, so VoiceOver sees
+   picture as its layer and a real `NSButton` over each pill, so VoiceOver sees
    buttons. No permission needed.
    **Windows:** the picture is a layered, click-through window with per-pixel
    transparency. Over it lies a window of opacity 1/255, cut to the outline,
@@ -116,10 +116,14 @@ both. `aos draw` output stays the same to the byte.
 - A caller that replaces its own binary while running starts the new one for
   the next window. The version in the variable catches a different protocol.
 - Text is drawn without shaping: Latin, Greek, Cyrillic and the like are fine;
-  Tamil, Hindi, Arabic and colour emoji are not yet.
+  Tamil, Hindi, Arabic and colour emoji are not yet, and come out as
+  `\u{...}`.
 
 ## Alternatives considered
 
+- **Round shapes (pebble, moon, cloud) with ball buttons:** the first plan. On
+  screen the owner found them bad: the text is cramped and centred, and the
+  command is the thing to read.
 - **Call the `aos` binary from the library:** the caller would need aos
   installed, at a matching version.
 - **Ask the caller to run `show.Main()` first in `main`:** forgetting it would

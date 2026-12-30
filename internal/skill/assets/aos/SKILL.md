@@ -125,6 +125,7 @@ there is no logged-in session and the desktop commands cannot work at all.
 
 | you want to | run |
 |---|---|
+| ask the person at the screen, with buttons | `show notice "Run this?" --code="CMD" --button=no=Block --button=yes="Allow once" --needs-all=yes --timeout=60` waits and prints the ID (exit 0), or `timeout` / `closed` (exit 3), which are never a yes. Never press it yourself. `--handler=PROGRAM -- ARGS` starts a program with the answer |
 | tell a story with characters | `draw character priya`, `draw character --role=lawyer --gender=woman`, `--frame=talk`; see references/storytelling.md |
 | read text in an image file | `ocr shot.png` (`--json` for boxes) |
 | see the machine | `system info`, `doctor`, `display list`, `network status`, `battery status` |

@@ -55,6 +55,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `serve` |  | `mcp`, `tools`, `files` |
 | `service` |  | `create`, `remove`, `start`, `stop`, `status`, `list` |
 | `shortcuts` | `list`, `run` |  |
+| `show` | `notice` |  |
 | `skill` |  | `install`, `uninstall`, `show`, `path` |
 | `subtitle` | `show`, `stop`, `test` |  |
 | `system` | `lock`, `sleep` | `load`, `uptime`, `memory`, `restart`, `shutdown`, `logout`, `info`, `thermal` |

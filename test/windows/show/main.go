@@ -198,6 +198,12 @@ func open(n show.Notice) *notice {
 }
 
 func (o *notice) answered(wait time.Duration) string {
+	select { // an answer that is there wins over a wait of 0
+	case a := <-o.got:
+		o.got <- a
+		return a.Answer
+	default:
+	}
 	select {
 	case a := <-o.got:
 		o.got <- a
@@ -237,7 +243,7 @@ func pressed(person *harness.Person, behind *behind, uia *uia) {
 		if !check(chat != nil && allow != nil, "a screen reader finds both buttons by name") {
 			return
 		}
-		check(find(els, "Run this?") != nil, "a screen reader finds the text")
+		check(find(els, "Run this?\nls") != nil, "a screen reader finds the text")
 		check(chat.on && !allow.on && took < time.Second, "Allow is off at first, the other is on (%v after opening)", took)
 
 		behind.reset()
@@ -348,20 +354,23 @@ func corners(person *harness.Person, mons []rect) {
 			n.Position = position
 			o := open(n)
 			dpi, _, _ := getDpiForWindow.Call(o.picture)
-			gap := int32(dpi) * 8 / 96
-			a := o.area
+			// The card is 16 points from the edges; its shadow may lie outside.
+			at := func(points int32) int32 { return (points*int32(dpi) + 48) / 96 }
+			a := rect{o.area.L + at(42), o.area.T + at(34), o.area.R - at(42), o.area.B - at(52)}
+			near := func(x, want int32) bool { return x-want <= 1 && want-x <= 1 }
+			gap := at(16)
 			ok := a.L >= m.L && a.T >= m.T && a.R <= m.R && a.B <= m.B
 			if strings.HasSuffix(position, "left") {
-				ok = ok && a.L == m.L+gap
+				ok = ok && near(a.L, m.L+gap)
 			}
 			if strings.HasSuffix(position, "right") {
-				ok = ok && a.R == m.R-gap
+				ok = ok && near(a.R, m.R-gap)
 			}
 			if strings.HasPrefix(position, "top") {
-				ok = ok && a.T == m.T+gap
+				ok = ok && near(a.T, m.T+gap)
 			}
 			if strings.HasPrefix(position, "bottom") {
-				ok = ok && a.B == m.B-gap
+				ok = ok && near(a.B, m.B-gap)
 			}
 			check(ok, "monitor %d at %d dpi, %s: %v", i, dpi, position, a)
 			o.Close()

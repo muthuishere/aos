@@ -1,0 +1,52 @@
+---
+title: aos show
+description: Show a window with buttons to the person at the screen and report what they press
+sidebar:
+  label: show
+  order: 1
+---
+
+<p class="cmd-lead">Show a window with buttons to the person at the screen and report what they press</p>
+
+1 command. Run `aos show --help` for the same list from the binary, or [see every group](../commands/).
+
+A window that answers back. `aos show notice` puts a card with up to four buttons on the screen, waits, and prints the ID of the one that was pressed, so a script or an agent can ask the person before it does something. `aos notify` posts and forgets; `aos draw` shows pictures that ignore clicks. It runs on macOS and Windows, takes no focus, and follows the host: from WSL the card is on the Windows desktop, while a `--handler` runs inside WSL. In Go, use the [`show` package](/aos/go-show/).
+
+## Commands
+
+### aos show notice
+
+<p class="cmd-lead">Show a round notice with up to four buttons, wait, and print the ID of the pressed one, `timeout` or `closed` (exit 3)</p>
+
+<p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
+
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+
+```sh
+aos show notice <title> [<text>] [--code=<text>] [--button=<id>=<text>]... [--default=<id>] [--warn=<id>] [--needs-all=<id>] [--timeout=<dur>] [--shape=<name>] [--position=<name>] [--badge=<letter>] [--json] [--handler=<program> [-- <args>...]]
+```
+
+| flag | values | meaning |
+|---|---|---|
+| `<title>` | | Required positional argument |
+| `<text>` | | Optional positional argument |
+| `<text>` | | Optional positional argument |
+| `<args>` | | Optional positional argument |
+| `--code` | `<text>` | Optional |
+| `--button` | `<id>` | Optional |
+| `--default` | `<id>` | Optional |
+| `--warn` | `<id>` | Optional |
+| `--needs-all` | `<id>` | Optional |
+| `--timeout` | `<dur>` | Optional |
+| `--shape` | `<name>` | Optional |
+| `--position` | `<name>` | Optional |
+| `--badge` | `<letter>` | Optional |
+| `--json` |  | Optional |
+| `--handler` | `<program>` | Optional |
+| `--` |  | Optional |
+
+```sh
+aos show notice "Agent wants to run this" --code="docker image prune --force" --button=chat=Chat --button=block=Block --button=allow="Allow once" --warn=block --default=allow --needs-all=allow --timeout=60
+aos show notice "Deploy is ready" --button=go=Deploy --button=later=Later --handler=./deploy.sh -- --env staging
+aos show notice "Tea is ready" --timeout=10
+```
