@@ -1,0 +1,34 @@
+---
+title: "WSL: control the Windows desktop"
+description: "Install aos inside WSL and drive the Windows desktop from there."
+---
+
+## 1. Install inside WSL
+
+```console
+$ curl -fsSL https://raw.githubusercontent.com/muthuishere/aos/main/install.sh | sh
+#   or
+$ npm i -g @muthuishere/aos
+```
+
+Inside WSL, the installer puts the Linux build on your `PATH` and also installs `aos.exe` into `%LOCALAPPDATA%\aos` on Windows. If you already installed aos on Windows with `install.cmd`, aos finds that copy as well.
+
+## 2. Check it
+
+```console
+$ aos doctor | grep host
+ok   host         windows-host (/mnt/c/Users/you/AppData/Local/aos/aos.exe, via auto: WSL)
+$ aos window list                 # windows on the Windows desktop
+$ aos screenshot --out=~/s.png    # a Windows screenshot, saved in WSL
+```
+
+That is all. aos translates path arguments with `wslpath`, so files land back in WSL.
+
+## If it does not work
+
+| Symptom | Fix |
+|---|---|
+| `… aos.exe was not found (tried …)` | Run `install.sh` again inside WSL, or install on Windows with `install.cmd`. |
+| `… Windows programs cannot be started from here` | WSL's Windows interop is off. Set `[interop] enabled=true` in `/etc/wsl.conf`, then run `wsl --shutdown` from Windows. |
+| `doctor` warns about a version mismatch | Run the installer again so both sides match. |
+| You want WSL's own Linux desktop | Add `--host=local` to the command. |

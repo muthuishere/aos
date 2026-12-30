@@ -1,0 +1,26 @@
+---
+title: Start your own program with the answer
+description: "Hand the pressed button to a program of yours, where aos was called."
+---
+
+`--handler` names a program in any language. What you write after `--` is passed on to it, followed by the answer and the ID of the notice.
+
+```sh
+aos show notice "Deploy is ready" --button=go=Deploy --button=later=Later \
+  --handler=./deploy.sh -- --env staging
+```
+
+If you press Deploy, aos starts `./deploy.sh --env staging go <notice id>`:
+
+```sh
+#!/bin/sh
+case "$AOS_ANSWER" in
+  go)    echo "deploying to $2" ;;
+  *)     echo "not now" ;;       # later, timeout or closed
+esac
+```
+
+- **What it gets:** the arguments, `AOS_ANSWER` and `AOS_ID` in the environment, and the whole answer as JSON on stdin.
+- **When it starts:** for every answer, `timeout` and `closed` included.
+- **Where it runs:** where you called aos, so inside WSL when you called it there. It is started directly, not through a shell, and its exit code becomes that of aos.
+- **On Windows** name the interpreter of a script: `--handler=python -- deploy.py`.

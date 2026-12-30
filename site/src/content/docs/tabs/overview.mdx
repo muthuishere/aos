@@ -1,0 +1,83 @@
+---
+title: Browser and terminal tabs
+description: List, switch to, open, type into and close the tabs inside browsers and terminals, by title, URL, folder or id.
+---
+
+People switch between tabs, not windows. `aos window` sees one Chrome window; the thing you want is the pull request in its ninth tab, or the terminal tab sitting in `~/src/aos`. `aos tab` reaches inside the window. To run JavaScript in a page, or to be told about events in it, see [`aos browser-ext`](/aos/browser-ext/overview/): it needs an extension you load once.
+
+- A browser or a terminal is just a window **kind**: `aos window list` now prints `browser`, `terminal`, `editor`, `files` or `other`, and `--kind=` filters on it.
+- Each app is asked in the language it speaks: AppleScript (JXA) on macOS, UI Automation on Windows, the accessibility tree as the catch-all.
+- Apps that are not running are skipped, never launched.
+
+## See what is open
+
+```console
+$ aos window list --kind=terminal
+* Ghostty   terminal  mon 2  1920x963+0+30     host.local: deemwar-one-os
+  Ghostty   terminal  mon 1  864x1084-864+33   me@host:/private/tmp
+
+$ aos tab list --app=chrome
+  chrome:1658109204:1658109205  browser   Example Domain  https://example.com/
+* chrome:1658109204:1658109210  browser   Example Domains  https://www.iana.org/help/example-domains
+  chrome:1658109204:1658109212  browser   aos-bg-test  data:text/html,<title>aos-bg-test</title>bg
+```
+
+`*` marks the selected tab of each window. Terminals print the folder instead of a URL, and split panes indented under their tab:
+
+```console
+$ aos tab list --app=ghostty --window=tab-group-8039faee0
+  ghostty:tab-group-8039faee0:tab-802a71200  terminal  me@host:/private/tmp  /private/tmp
+* ghostty:tab-group-8039faee0:tab-802a71c00  terminal  me@host:/usr  /usr
+    * ghostty:tab-group-8039faee0:tab-802a71c00:41E9EDB7-DBC0-43E6-9A86-EE7ED8CCF27F  me@host:/usr  /usr
+      ghostty:tab-group-8039faee0:tab-802a71c00:C8A30C61-013D-4EB2-A97E-2D301201105D  me@host:/var  /var
+```
+
+`--json` gives every field an agent needs:
+
+```console
+$ aos tab list --app=ghostty --json
+[
+  {
+    "id": "ghostty:tab-group-8039faee0:tab-802a71200",
+    "app": "Ghostty",
+    "kind": "terminal",
+    "window": "22626",
+    "native_window": "tab-group-8039faee0",
+    "index": 1,
+    "title": "me@host:/private/tmp",
+    "cwd": "/private/tmp",
+    "active": true,
+    "source": "applescript"
+  }
+]
+```
+
+`window` is the aos window id from `window list`, matched by app, bounds and title. `native_window` is the app's own id. Listing 63 Chrome tabs takes about 100 ms: aos reads every title and URL in one request instead of one per tab.
+
+## Switch to a tab
+
+Name it by title, URL, folder or id. aos raises the window and selects the tab.
+
+```console
+$ aos tab focus --title=aos-bg-test --app=chrome
+chrome:1658109204:1658109212  aos-bg-test
+
+$ aos tab focus --url=iana.org --app=safari
+safari:22718:2  Example Domains
+
+$ aos tab focus --cwd=/usr --app=ghostty
+ghostty:tab-group-8039faee0:tab-802a73a00  me@host:/usr
+
+$ aos tab focus --title=nomatchxyz
+aos: no tab matched title="nomatchxyz"
+$ echo $?
+3
+```
+
+Matching is a case-insensitive substring; `--exact` wants the whole title, URL or folder. When several tabs match, the selected one wins, else the first. A pane id focuses that split.
+
+## More on this
+
+- [Open, type into and close tabs](/aos/tabs/open-type-close/): open a tab in the background, type into a terminal tab without focus, and close one tab at a time.
+- [Read and drive a web page](/aos/tabs/web-pages/): read the page in a browser tab as text, and click or type into it, without a mouse or an extension.
+- [Supported apps and fixes](/aos/tabs/supported-apps/): what aos tab can do in each browser and terminal, and what to do when it does not work.

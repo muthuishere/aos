@@ -16,7 +16,7 @@ sidebar:
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos tab click (--id=<tab id> | --url=<substring> | --title=<substring>) [--app=<name>] (--element=<ref> | --find=<label>) [--role=button|link|checkbox|radio|...] [--exact] [--nth=<n>] [--allow-focus] [--focus]
@@ -48,7 +48,7 @@ aos tab click --title="Telegram" --find=Send --role=button
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos tab close (--id=<tab id> | --title=<substring> | --url=<substring>) [--app=<name>] [--kind=<kind>] [--exact] [--expect-title=<substring>]
@@ -77,7 +77,7 @@ aos tab close --id=safari:22718:2 --expect-title=Example
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos tab focus (--title=<substring> | --url=<substring> | --cwd=<substring> | --id=<tab id>) [--app=<name>] [--kind=<kind>] [--exact]
@@ -106,7 +106,7 @@ aos tab focus --cwd=aos --kind=terminal
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos tab list [--app=<name>] [--kind=browser|terminal|editor|files|other] [--window=<aos window id>] [--json]
@@ -131,7 +131,7 @@ aos tab list --app=Ghostty
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos tab open [<url>] --app=<name> [--window=<id> | --new-window] [--cwd=<dir>] [--command=<cmd>] [--title=<t>] [--wt-window=<name>] [--focus] [--background]
@@ -165,7 +165,7 @@ aos tab open --app=WindowsTerminal --wt-window=agents --title=build --cwd=C:\\sr
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos tab read (--id=<tab id> | --url=<substring> | --title=<substring>) [--app=<name>] [--md | --json] [--focus]
@@ -195,7 +195,7 @@ aos tab read --url=web.whatsapp.com --json
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos tab send --id=<tab id> (--text=<text> | --key=<combo>) [--expect-title=<substring>]
@@ -220,7 +220,7 @@ aos tab send --id=iterm:31:1 --key=ctrl+c
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos tab type (--id=<tab id> | --url=<substring> | --title=<substring>) [--app=<name>] (--element=<ref> | --into=<label>) --text=<text> [--enter] [--exact] [--nth=<n>] [--allow-newline] [--allow-focus] [--focus]

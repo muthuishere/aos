@@ -10,7 +10,7 @@ sidebar:
 
 15 commands. Run `aos watch --help` for the same list from the binary, or [see every group](../commands/).
 
-Wait for something to happen on this machine. With a condition (`--match`, `--gone`, `--until`, `--exit`, `--for`, `--below`) a watch exits 0 when it is met and 3 on `--timeout`, so an agent chains the next step with `&&`. Without one it prints one JSON line per event until interrupted. The first sample is a baseline, so `--max=1` means the next change; `watch clipboard` hides the text unless `--content` is passed. Watches are blocking, so they are not MCP tools. For mail, Teams, WhatsApp or calendar events use apl. See [waiting for things](/aos/watching/).
+Wait for something to happen on this machine. With a condition (`--match`, `--gone`, `--until`, `--exit`, `--for`, `--below`) a watch exits 0 when it is met and 3 on `--timeout`, so an agent chains the next step with `&&`. Without one it prints one JSON line per event until interrupted. The first sample is a baseline, so `--max=1` means the next change; `watch clipboard` hides the text unless `--content` is passed. Watches are blocking, so they are not MCP tools. For mail, Teams, WhatsApp or calendar events use apl. See [waiting for things](/aos/watch/overview/).
 
 ## Commands
 
@@ -20,7 +20,7 @@ Wait for something to happen on this machine. With a condition (`--match`, `--go
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch battery [--below=<pct>] [--above=<pct>] [--until=charging|discharging|full] [--interval=<5s>] [--timeout=<dur>] [--json]
@@ -48,7 +48,7 @@ aos watch battery                                           # a JSON line for pl
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch camera [--until=busy|free] [--interval=<1s>] [--timeout=<duration>] [--json]
@@ -75,7 +75,7 @@ aos watch camera --json
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch clipboard [--interval=<500ms>] [--max=<n>] [--content]
@@ -98,7 +98,7 @@ aos watch clipboard --max=1 --content
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch device [--kind=volume|audio|bluetooth[,...]] [--until=added|removed] [--interval=<2s>] [--timeout=<duration>] [--json]
@@ -126,7 +126,7 @@ aos watch device --kind=bluetooth --until=removed && echo 'headphones dropped, p
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch display [--until=added|removed|<count>] [--interval=<2s>] [--timeout=<dur>] [--json]
@@ -152,7 +152,7 @@ aos watch display                                                       # a JSON
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos watch file <path> [--interval=<500ms>] [--max=<n>] [--recursive]
@@ -177,7 +177,7 @@ aos watch file ./src --recursive --interval=1s
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch idle (--for=<duration> | --active) [--interval=<1s>] [--timeout=<duration>] [--json]
@@ -205,7 +205,7 @@ aos watch idle --for=5m --json
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch lock [--until=locked|unlocked|sleep|wake] [--interval=<1s>] [--timeout=<duration>] [--max=<n>]
@@ -231,7 +231,7 @@ aos watch lock --until=wake --timeout=8h
 
 <p class="cmd-lead">Wait until the memory that programs can still take falls below a size or a percentage</p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos watch memory --below=<size|pct%> [--interval=<15s>] [--timeout=<dur>] [--json]
@@ -258,7 +258,7 @@ aos watch memory --below=15% --timeout=1h --json
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch mic [--until=busy|free] [--interval=<1s>] [--timeout=<duration>] [--json]
@@ -285,7 +285,7 @@ aos watch mic --json
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch network [--until=online|offline] [--timeout=<duration>] [--max=<n>] [--interval=<5s>]
@@ -311,7 +311,7 @@ aos watch network --until=offline
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos watch process --name=<name> | --pid=<n> [--exit | --start] [--interval=<1s>] [--timeout=<dur>] [--json]
@@ -340,7 +340,7 @@ aos watch process --name=node                                # a JSON line per s
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span> <span class="cmd-badge">darwin · windows only</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch tab (--id=<tab id> | --url=<substring> | --title=<substring>) [--app=<name>] [--match=<text> | --gone=<text>] [--near=<anchor text>] [--exact] [--reload=<duration>] [--interval=<1s>] [--timeout=<duration>] [--max=<n>] [--focus]
@@ -377,7 +377,7 @@ aos watch tab --url=example.com/item --near="Price" --match="$" --reload=5m
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos watch url <url> [--every=<1m>] [--match=<text> | --gone=<text>] [--exact] [--timeout=<duration>] [--max=<n>]
@@ -407,7 +407,7 @@ aos watch url https://shop.example.com/item --every=10m --gone="Out of stock"
 
 <p class="cmd-badges"><span class="cmd-badge gui">needs a display</span></p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos watch window [--interval=<500ms>] [--max=<n>] | (--app=<name> | --title=<substring>) (--match=<text> | --gone=<text>) [--exact] [--new] [--interval=<2s>] [--timeout=<duration>] [--source=auto|accessibility|ocr] [--json]

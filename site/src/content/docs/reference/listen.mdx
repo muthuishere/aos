@@ -14,7 +14,7 @@ sidebar:
 
 <p class="cmd-lead">Listen to the microphone and print the words (speech to text)</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos listen [--engine=os|whisper|http] [--until=signal|stdin|silence|<duration>] [--max=<duration>] [--partial=<duration>] [--no-stream] [--mic=<name>|sim:<words or file.wav>] [--language=<code>] [--base-url=<url>] [--model=<name>] [--key-env=<VAR>] [--file=<audio file>] [--json] | --hold=<keys> | --tap=<keys> [--silence=<duration>] [--timeout=<duration>] [--type] [--indicator=icon|text|off] [-- <command...>]
@@ -76,7 +76,7 @@ aos listen --mic="sim:what time is it" --until=silence   # no microphone or serv
 
 <p class="cmd-lead">Which speech recognition this machine can use, and which one `aos listen` picks</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos listen engines [--json]
@@ -98,7 +98,7 @@ aos listen --engine=http --base-url=http://127.0.0.1:8178/v1   # a speech server
 
 <p class="cmd-lead">Run a stand-in speech server on this machine (OpenAI transcription API) for testing</p>
 
-Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
 
 ```sh
 aos listen sim-server [--port=8178] [--text=<what to answer>]
@@ -121,7 +121,7 @@ aos listen sim-server --text="hello there" # what it answers for sound that is n
 
 <p class="cmd-lead">Try the talk shortcut with no microphone, speech server or keys: simulated speech, heard, shown and acted on</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos listen simulate <words...> [--tap] [--timeout=<duration>] [--silence=<duration>] [--type] [--indicator=icon|text|off] [--json] [-- <command...>]
@@ -159,7 +159,7 @@ AOS_HOLD_SIM="wait 300ms, hold 2s" aos listen --hold=ctrl+alt --mic="sim:first |
 
 <p class="cmd-lead">Speech recognition that aos downloads and runs itself (Whisper, on this machine)</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos listen whisper status|install|start|stop|remove [--model=tiny.en|base.en|small] [--json]

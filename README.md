@@ -1,10 +1,11 @@
 # aos
 
-**Let your AI use your computer, without taking it over.**
+**A command-line tool that lets AI agents, and you, control a computer: windows,
+browser tabs, mouse, keyboard, screen and files, on macOS, Windows and Linux.**
 
-aos is a CLI and an agent skill. Install it once, and your agent can arrange
-your windows, open apps, click, type, show you where to click, and record what
-it did, on macOS, Windows, and Linux.
+Install it once with its agent skill, and your agent can arrange your windows,
+open apps, click, type, show you where to click, and record what it did, without
+taking the computer over.
 
 - **Finds buttons by name, not pixels.** `aos mouse click --app=Calculator --find=Equals`
   goes through the accessibility tree: no screenshots, no coordinates, no vision model.
@@ -194,7 +195,7 @@ aos serve mcp --groups=window,capture,exec   # expose a subset
 The protocol layer is [toolnexus](https://github.com/muthuishere/toolnexus)'s
 `Toolkit.Serve`, so it is conformance-tested rather than hand-rolled. Full
 details, including the token and scoping:
-[the docs](https://muthuishere.github.io/aos/mcp/).
+[the docs](https://muthuishere.github.io/aos/agents/mcp/).
 
 ## Keeping it running
 
@@ -327,7 +328,7 @@ Screen commands run on the machine whose screen you see. Inside WSL that is
 Windows: `aos window list` lists Windows windows, through `aos.exe`. Over SSH
 it is the laptop you connected from, through a forwarded socket. Commands
 like `exec` and `file` stay where the agent is. See
-[WSL and SSH](https://muthuishere.github.io/aos/host/) for the setup.
+[WSL and SSH](https://muthuishere.github.io/aos/host/overview/) for the setup.
 
 ## Waiting for what happens
 
@@ -440,7 +441,7 @@ aos show notice "Agent wants to run this" --code="docker image prune --force" \
   --button=block=Block --button=allow="Allow once" --needs-all=allow --timeout=60
 ```
 
-A card on macOS and Windows that waits and prints `allow`, `block`, `timeout` or `closed`. `--handler=./deploy.sh` starts your own program with the answer. In Go: `show.Ask` from `github.com/muthuishere/aos/show`, without cgo. More in [the docs](https://muthuishere.github.io/aos/show-notice/).
+A card on macOS and Windows that waits and prints `allow`, `block`, `timeout` or `closed`. `--handler=./deploy.sh` starts your own program with the answer. In Go: `show.Ask` from `github.com/muthuishere/aos/show`, without cgo. More in [the docs](https://muthuishere.github.io/aos/ask/overview/).
 
 ## Machine events as a Go library
 
@@ -456,7 +457,7 @@ events.Watch(ctx, []events.Condition{low}, 5*time.Second, func(e events.Event) {
 })
 ```
 
-As a command, one condition at a time: `aos watch memory --below=10GB`. More in [the docs](https://muthuishere.github.io/aos/go-events/).
+As a command, one condition at a time: `aos watch memory --below=10GB`. More in [the docs](https://muthuishere.github.io/aos/watch/go/).
 
 ## How it is put together
 

@@ -2,9 +2,9 @@
 title: The command surface
 description: What the command groups cover, how a command line is read, and how to ask aos what this machine can run.
 ---
-import Shot from '../../components/Shot.astro';
+import Shot from '../../../components/Shot.astro';
 
-import registry from '../../data/registry.json';
+import registry from '../../../data/registry.json';
 
 aos has {registry.commands} commands in {registry.groups} groups. The full list is on
 [every command](/aos/reference/commands/), generated from the binary. This page is the map.
@@ -18,8 +18,8 @@ aos has {registry.commands} commands in {registry.groups} groups. The full list 
 | **Machine** | `system` · `process` · `power` · `battery` · `network` · `audio` · `bluetooth` · `media` · `appearance` · `disk` · `trash` · `font` · `pkg` · `debug` |
 | **Content** | `capture` (screenshot, video, text, QR) · `clipboard` · `file` · `exec` · `open` · `launch` · `webapp` · `subtitle` · `say` · `notify` · `batch` · `code` |
 | **Remote** | `remote` shares this screen and its input with a browser on the LAN |
-| **Watch** | `watch` waits for a tab, window text, a URL, the network, idle, lock, a process, the battery, a monitor, a device, the camera or mic, the clipboard or a file. See [waiting for things](/aos/watching/) |
-| **Agents** | `serve` (`mcp` for tools, `files` to [serve a folder](/aos/serve-files/)) · `service` (keep a command running) · `headless` (run without a screen) · `completion` (shell completions) |
+| **Watch** | `watch` waits for a tab, window text, a URL, the network, idle, lock, a process, the battery, a monitor, a device, the camera or mic, the clipboard or a file. See [waiting for things](/aos/watch/overview/) |
+| **Agents** | `serve` (`mcp` for tools, `files` to [serve a folder](/aos/machines/serve-files/)) · `service` (keep a command running) · `headless` (run without a screen) · `completion` (shell completions) |
 | **Itself** | `doctor` · `commands` · `obs` · `adapters` · `skill` · `version` |
 
 <Shot name="commands-list" alt="The first lines of aos commands" caption="aos commands | head -8" />
@@ -60,7 +60,7 @@ The same index builds the [command reference](/aos/reference/commands/) on this 
 
 ## Commands that run until you stop them
 
-Every `watch` command, `serve files` and `remote share` can run until interrupted. They are not offered as MCP tools. A watch with a condition returns on its own; for a stream, use `--max` to make it return ([more](/aos/watching/)):
+Every `watch` command, `serve files` and `remote share` can run until interrupted. They are not offered as MCP tools. A watch with a condition returns on its own; for a stream, use `--max` to make it return ([more](/aos/watch/overview/)):
 
 ```console
 $ aos watch clipboard --max=1

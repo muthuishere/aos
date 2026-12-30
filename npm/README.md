@@ -1,6 +1,6 @@
 # @muthuishere/aos
 
-Hands for your AI agent: one CLI to drive macOS, Windows and Linux.
+A command-line tool that lets AI agents, and you, control a computer: windows, browser tabs, mouse, keyboard, screen and files, on macOS, Windows and Linux.
 
 ```sh
 npm i -g @muthuishere/aos

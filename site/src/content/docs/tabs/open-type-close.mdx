@@ -1,0 +1,56 @@
+---
+title: Open, type into and close tabs
+description: "Open a tab in the background, type into a terminal tab without focus, and close one tab at a time."
+---
+
+## Open a tab
+
+The new tab's id is printed, ready for `focus`, `send` or `close`. The tab opens in the background: the window is not raised, the app is not activated and your current tab stays selected. Pass `--focus` to bring it forward.
+
+```console
+$ aos tab open https://www.iana.org/help/example-domains --app=chrome --window=1658109204
+chrome:1658109204:1658109210
+
+$ aos tab open "data:text/html,<title>aos-bg-test</title>bg" --app=Chrome --window=1658109204
+chrome:1658109204:1658109212
+
+$ aos tab open --app=ghostty --window=tab-group-8039faee0 --cwd=/usr --command="echo opened-by-aos-tab"
+ghostty:tab-group-8039faee0:tab-802a73a00
+```
+
+- `--window` takes an aos window id, the app's own id, or any tab id in that window. Without it the tab goes into the front window.
+- `--new-window` opens a window instead.
+- Background is the default. `--focus` raises the window and shows the new tab; `--background` is still accepted and does nothing extra. On Windows the tab goes into an Edge or Chrome window that is behind your other windows and stays there. If the browser is not running or has only minimised windows, or with `--new-window`, aos opens a window below all others. Only when the browser itself is in front does `tab open` ask for `--focus`. Exception on macOS: with `--new-window`, Chrome-family browsers come to the front when the window is created, and scripting cannot prevent that.
+- In a terminal, `--command` runs once and the tab stays open with your normal shell after it.
+
+## Type into a terminal tab
+
+No focus needed: the terminal receives the text directly, so the person can keep working in another window.
+
+```console
+$ aos tab send --id=ghostty:tab-group-8039faee0:tab-802a73a00 --text="echo sent-by-aos"
+$ aos tab send --id=ghostty:tab-group-8039faee0:tab-802a73a00 --key=enter
+$ aos tab send --id=iterm:22758:2 --key=ctrl+c
+
+$ aos tab send --id=chrome:1658109204:1658109205 --text=hi
+aos: Google Chrome tabs cannot receive input from aos: a browser tab has no input channel; focus it and use `aos key` / `aos type`
+```
+
+## Close a tab
+
+One tab at a time, never the whole window, and never a close that would stop on a confirmation prompt.
+
+```console
+$ aos tab close --id=chrome:1658109204:1658109210
+closed chrome:1658109204:1658109210  Example Domains
+
+$ aos tab close --title=aos-bg-test --app=chrome
+closed chrome:1658109204:1658109212  aos-bg-test
+```
+
+If the flags match more than one tab, `close` (and `send`) refuse with exit 4 and list the candidates; name one with `--id` or `--exact`. Index ids (Safari, iTerm2, Terminal) shift when an earlier tab closes, so pass `--expect-title` to make sure the id still points at the tab you listed:
+
+```console
+$ aos tab close --id=safari:22718:2 --expect-title=Example
+closed safari:22718:2  Example Domains
+```

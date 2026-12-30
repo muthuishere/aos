@@ -10,7 +10,7 @@ sidebar:
 
 9 commands. Run `aos browser-ext --help` for the same list from the binary, or [see every group](../commands/).
 
-Run JavaScript and listen for events in the pages of the browser you already use (Chrome, Edge, Brave, Vivaldi, Chromium 135+), through an extension bundled inside `aos`. A small localhost server on `127.0.0.1` starts automatically on first use and stops after 300 seconds idle. See the [browser extension guide](../../browser-ext/) for setup, recipes, and security boundaries.
+Run JavaScript and listen for events in the pages of the browser you already use (Chrome, Edge, Brave, Vivaldi, Chromium 135+), through an extension bundled inside `aos`. A small localhost server on `127.0.0.1` starts automatically on first use and stops after 300 seconds idle. See the [browser extension guide](../../browser-ext/overview/) for setup, recipes, and security boundaries.
 
 ## Commands
 
@@ -18,7 +18,7 @@ Run JavaScript and listen for events in the pages of the browser you already use
 
 <p class="cmd-lead">Run JavaScript in a page and print its value</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos browser-ext exec <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--timeout=30s] [--name=<name>] [--json]
@@ -45,7 +45,7 @@ aos browser-ext exec --recipe=tables --tab=example.com
 
 <p class="cmd-lead">Show a person how to load the extension, into any browser and as many as they like</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos browser-ext install [--no-wait] [--timeout=5m] [--json]
@@ -66,7 +66,7 @@ aos browser-ext install --no-wait   # only print the folder and the steps
 
 <p class="cmd-lead">Run a script that calls emit(value), and print a JSON line per event until it ends</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos browser-ext listen <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--count=<n>] [--timeout=<d>] [--follow] [--name=<name>]
@@ -93,7 +93,7 @@ aos browser-ext listen --recipe=console --follow   # also on the pages the tab g
 
 <p class="cmd-lead">Open a URL in a new tab, in the background, and print the tab's id once it loaded</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos browser-ext open <url> [--focus] [--no-wait] [--name=<name>] [--json]
@@ -116,7 +116,7 @@ aos browser-ext open https://example.com --name=work --focus
 
 <p class="cmd-lead">List the ready scripts for exec and listen, and where to add your own</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos browser-ext recipes [--json]
@@ -134,7 +134,7 @@ aos browser-ext recipes
 
 <p class="cmd-lead">Show the browsers by name, the server and the open listeners (starts nothing)</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos browser-ext status [--json]
@@ -152,7 +152,7 @@ aos browser-ext status --json
 
 <p class="cmd-lead">List the tabs of every connected browser: id, title, URL</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos browser-ext tabs [--name=<name>] [--json]
@@ -171,7 +171,7 @@ aos browser-ext tabs --json
 
 <p class="cmd-lead">Remove the extension from a browser, or everything with --all</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos browser-ext uninstall [--name=<name>] [--all]
@@ -191,7 +191,7 @@ aos browser-ext uninstall --all
 
 <p class="cmd-lead">End a listener that another command started; its page is cleaned up</p>
 
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
+Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/overview/)
 
 ```sh
 aos browser-ext unlisten <id> | --all
