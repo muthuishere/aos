@@ -12,8 +12,12 @@
   #why { color: var(--quiet); margin: 4px 0 12px; min-height: 2.9em; }
   button { font: inherit; font-weight: 600; width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
   label { display: flex; gap: 8px; align-items: baseline; margin-top: 12px; }
-  .name { border-top: 1px solid var(--line); padding-top: 12px; align-items: center; }
-  .name input { font: inherit; flex: 1; min-width: 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; }
+  form { border-top: 1px solid var(--line); margin: 12px 0 0; padding-top: 12px; }
+  form label { margin: 0 0 6px; font-weight: 600; }
+  form div { display: flex; gap: 8px; }
+  form button { width: auto; padding: 3px 12px; }
+  #saved { color: var(--quiet); margin: 6px 0 0; overflow-wrap: anywhere; }
+  form input { font: inherit; flex: 1; min-width: 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; }
   #scripts { margin: 12px 0 0; }
 </style>
 <div id="box">
@@ -22,7 +26,11 @@
   <button id="go">Connect now</button>
   <p id="scripts" hidden><b>Allow user scripts</b> is off, so aos can list and open tabs but run nothing. <a href="#">Open the switch</a></p>
   <label><input type="checkbox" id="manual"> Connect only when I click</label>
-  <label class="name">Name <input id="name" maxlength="40" spellcheck="false" autocomplete="off"></label>
+  <form id="rename">
+    <label for="name">Browser profile name</label>
+    <div><input id="name" maxlength="40" spellcheck="false" autocomplete="off"><button id="save" disabled>Save</button></div>
+    <p id="saved" role="status"></p>
+  </form>
 </div>
 <script src="popup.js"></script>
 </html>

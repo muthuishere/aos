@@ -189,7 +189,7 @@ func (b *browser) shot(target, path string) {
 		ID string `json:"sessionId"`
 	}
 	b.call("", "Target.attachToTarget", map[string]any{"targetId": target, "flatten": true}, &session)
-	b.call(session.ID, "Emulation.setDeviceMetricsOverride", map[string]any{"width": 280, "height": 250, "deviceScaleFactor": 2, "mobile": false}, nil)
+	b.call(session.ID, "Emulation.setDeviceMetricsOverride", map[string]any{"width": 280, "height": 320, "deviceScaleFactor": 2, "mobile": false}, nil)
 	var out struct{ Data []byte }
 	b.call(session.ID, "Page.captureScreenshot", map[string]any{"format": "png"}, &out)
 	if err := os.WriteFile(path, out.Data, 0o600); err != nil {

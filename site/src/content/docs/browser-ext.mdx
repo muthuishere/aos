@@ -42,13 +42,13 @@ Exit code `6` means a person is needed (extension not installed, browser closed,
 
 ## The aos icon
 
-![The popup of the aos icon: looking for aos, Connect now, Connect only when I click, and the name](/aos/shots/browser-ext-popup.webp)
+![The popup of the aos icon: looking for aos, Connect now, Connect only when I click, and the browser profile name](/aos/shots/browser-ext-popup.webp)
 
 The extension has an icon in the toolbar (Chrome puts it in the puzzle menu until you pin it). Its popup shows whether this profile is connected, and has:
 
 - **Connect now**, to connect at once instead of at the next try.
 - **Connect only when I click.** Then `aos` cannot use this profile until you press Connect now, and after the server stops you press it again. A command that needs the profile exits `6` and says so.
-- **Name**, such as `chrome-work`: the browser and the profile. It is what `aos browser-ext profiles` and `tabs` show, and what `--instance=chrome-work` takes.
+- **Browser profile name**, such as `chrome-work`: the browser and the profile. Type another and press Save; save it empty to get the first one back. It is what `aos browser-ext profiles` and `tabs` show, and what `--instance=chrome-work` takes.
 
 ## 2. Run scripts in a tab
 

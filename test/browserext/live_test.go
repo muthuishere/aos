@@ -679,12 +679,20 @@ func TestPopup(t *testing.T) {
 	}
 	says("Connected to aos")
 	eventually(t, "the name", func() bool { return strings.HasPrefix(run("document.querySelector('#name').value"), "test-") })
-	run("const n = document.querySelector('#name'); n.value = 'My Shop!'; n.dispatchEvent(new Event('change')); 1")
+	run("const n = document.querySelector('#name'); n.value = 'My Shop!'; n.dispatchEvent(new Event('input')); 1")
+	time.Sleep(1500 * time.Millisecond) // the popup refreshes every second and must keep what is typed
+	if got := run("document.querySelector('#name').value"); got != "My Shop!" {
+		t.Errorf("typed name became %q", got)
+	}
+	run("document.querySelector('#save').click(); 1")
+	says("Saved as my-shop.")
 	eventually(t, "the new name", func() bool { return strings.Contains(a.run("status"), "my-shop") })
 	if got := a.run("exec", "document.title", "--tab="+tab, "--instance=my-shop"); got != "page /plain" {
 		t.Error(got)
 	}
 	shot("connected")
+	run("const e = document.querySelector('#name'); e.value = ''; e.dispatchEvent(new Event('input')); document.querySelector('#save').click(); 1")
+	says("Saved as test-") // empty: the browser and profile again
 
 	stopped()
 	says("Looking for aos")

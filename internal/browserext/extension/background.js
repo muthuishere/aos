@@ -520,7 +520,7 @@ const asked = {
     const me = await identity();
     return {
       connected: !!socket, connecting, next: (await wanted()) ? next : 0, manual, allowed: scriptsAllowed(),
-      name: me.labels.name, profile: labels?.profile_name || labels?.profile || "",
+      name: me.labels.name, profile: labels?.profile_name || labels?.profile || "", browser: me.labels.browser || browserName(),
     };
   },
   async connect() {

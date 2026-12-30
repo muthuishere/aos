@@ -2,6 +2,9 @@
 // now, connect only by hand, and its name.
 const $ = (id) => document.getElementById(id);
 
+let typed = false; // a name that is not saved yet
+let saved = false;
+
 function show(s) {
   const waiting = !s.connected && (s.connecting || s.next > 0);
   $("box").className = s.connected ? "on" : waiting ? "busy" : "";
@@ -15,7 +18,10 @@ function show(s) {
   $("go").disabled = s.connecting;
   $("manual").checked = s.manual;
   $("scripts").hidden = s.allowed;
-  if (document.activeElement !== $("name")) $("name").value = s.name;
+  if (!typed) $("name").value = s.name;
+  $("save").disabled = !typed;
+  const note = saved ? `Saved as ${s.name}.` : s.profile ? `Profile ${s.profile} in ${s.browser}.` : "";
+  if ($("saved").textContent !== note) $("saved").textContent = note;
 }
 
 async function tell(what, value) {
@@ -25,7 +31,14 @@ async function tell(what, value) {
 
 $("go").onclick = () => tell($("go").textContent === "Disconnect" ? "disconnect" : "connect");
 $("manual").onchange = (e) => tell("manual", e.target.checked);
-$("name").onchange = (e) => { e.target.blur(); tell("name", e.target.value); };
+$("name").oninput = () => { typed = true; saved = false; $("save").disabled = false; };
+$("rename").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!typed) return;
+  typed = false;
+  saved = true;
+  await tell("name", $("name").value); // empty: back to the browser and profile
+};
 $("scripts").querySelector("a").onclick = () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
 tell("state");
 setInterval(() => tell("state"), 1000);
