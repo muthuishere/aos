@@ -71,6 +71,21 @@ func (a Answer) MarshalJSON() ([]byte, error) {
 	}{plain(a), a.After.Milliseconds()})
 }
 
+// UnmarshalJSON reads what MarshalJSON writes.
+func (a *Answer) UnmarshalJSON(b []byte) error {
+	type plain Answer
+	var v struct {
+		plain
+		AfterMS int64 `json:"after_ms"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*a = Answer(v.plain)
+	a.After = time.Duration(v.AfterMS) * time.Millisecond
+	return nil
+}
+
 // Pressed says whether the answer is a button.
 func (a Answer) Pressed() bool { return a.Answer != Timeout && a.Answer != Closed }
 
