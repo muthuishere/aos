@@ -87,6 +87,10 @@ aos draw stop            # remove every detached drawing before the next step
 override with `--text-color`), `--size=S|M|L|XL`, `--max-width=<px|N%>` wraps long
 text. Exit 3 when `--find` does not find the window or the text.
 
+The person can press Esc to close every bubble on screen (exit 0, like the end of
+`--duration`). The key is only read, so the app in front gets it too. Arrows, labels
+and covers do not react to Esc.
+
 ## Pictures and SVG on screen
 
 `aos draw image <file | ->` shows a PNG, JPEG, GIF, WebP or SVG on screen,

@@ -2,6 +2,10 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## Unreleased
+
+- `aos draw bubble`: pressing Esc closes every bubble on screen, on macOS, Windows and Linux (X11). The key is only read, so the app in front gets it too. An Esc that was already down when the bubble opened does not count.
+
 ## v0.25.0 - 2026-12-29
 
 - A Go library: `github.com/muthuishere/aos/events` follows memory, battery, network, screen lock, idle and wake in one process (`Parse`, `Forms`, `Check`, `Watch`), and posts native notifications (`Notify`). No cgo, on macOS, Windows and Linux. The `battery`, `power`, `notify` and idle commands now use it. See docs/adr/0010-public-events-package.md.
