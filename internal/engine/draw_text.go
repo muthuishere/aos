@@ -19,14 +19,8 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
-	"runtime"
 	"strconv"
 	"strings"
-
-	"golang.org/x/image/font"
-	"golang.org/x/image/font/gofont/goregular"
-	"golang.org/x/image/font/opentype"
-	"golang.org/x/image/math/fixed"
 )
 
 // DrawText is the text-only style: a label, no arrow.
@@ -168,44 +162,6 @@ func (o DrawOptions) textBackground() (*Color, float64, error) {
 		return nil, 0, fmt.Errorf("draw: --bg: %w", err)
 	}
 	return &c, 1, nil
-}
-
-func textFontCandidates(weight string) []string {
-	if weight != "regular" {
-		return drawFontCandidates()
-	}
-	switch runtime.GOOS {
-	case "darwin":
-		return []string{"Arial", "Helvetica"}
-	case "windows":
-		return []string{"segoeui", "arial"}
-	}
-	return []string{"DejaVuSans"}
-}
-
-func loadTextFont(name, weight string) (*opentype.Font, error) {
-	if name != "" || weight != "regular" {
-		return loadSignFont(name)
-	}
-	key := "\x00regular"
-	fontMu.Lock()
-	defer fontMu.Unlock()
-	if f, ok := fontCache[key]; ok {
-		return f, nil
-	}
-	var f *opentype.Font
-	for _, c := range textFontCandidates(weight) {
-		if p, err := resolveFontPath(c); err == nil {
-			if f = parseFontFile(p); f != nil {
-				break
-			}
-		}
-	}
-	if f == nil {
-		f, _ = opentype.Parse(goregular.TTF)
-	}
-	fontCache[key] = f
-	return f, nil
 }
 
 // drawPlace is where a flat drawing (text, image) goes: its container on a
@@ -397,7 +353,7 @@ func planTextScene(a Adapter, opts DrawOptions, sizeGiven bool) (*drawScene, err
 	// Shrink until it wraps into maxLines (explicit newlines always count).
 	paras := len(strings.Split(opts.Text, "\n"))
 	st := layoutText(fnt, opts.Text, size*px, (maxW-2*padX)*px)
-	for len(st.lines) > max(maxLines, paras) && size > textMinFont*ui {
+	for len(st.Lines) > max(maxLines, paras) && size > textMinFont*ui {
 		size = math.Max(size-2*ui, textMinFont*ui)
 		padX, padY = 0.6*size, 0.32*size
 		st = layoutText(fnt, opts.Text, size*px, (maxW-2*padX)*px)
@@ -435,7 +391,7 @@ func planTextScene(a Adapter, opts DrawOptions, sizeGiven bool) (*drawScene, err
 	}
 	anchor := box.center()
 	if isPoint {
-		anchor = vec{c.X, c.Y}
+		anchor = vec{X: c.X, Y: c.Y}
 	}
 	res := DrawResult{
 		Monitor:    mon.ID,
@@ -468,14 +424,14 @@ func renderTextPose(cv *canvas, t *textScene, pose drawPose) {
 	if t.bg != nil {
 		art.fillAlpha(roundRect(box, t.radius), *t.bg, t.bgAlpha)
 		if len(t.tail) == 3 {
-			dy := vec{0, pose.signDY}
-			art.fillAlpha([]vec{t.tail[0].add(dy), t.tail[1].add(dy), t.tail[2].add(dy)}, *t.bg, t.bgAlpha)
+			dy := vec{X: 0, Y: pose.signDY}
+			art.fillAlpha([]vec{t.tail[0].Add(dy), t.tail[1].Add(dy), t.tail[2].Add(dy)}, *t.bg, t.bgAlpha)
 		}
 	} else {
 		// No card: a thin contrasting halo keeps the text readable.
 		halo := t.fg.contrast()
 		r := math.Max(1, 1.5*t.ui)
-		for _, d := range []vec{{-r, 0}, {r, 0}, {0, -r}, {0, r}, {-r, -r}, {r, r}, {-r, r}, {r, -r}} {
+		for _, d := range []vec{{X: -r, Y: 0}, {X: r, Y: 0}, {X: 0, Y: -r}, {X: 0, Y: r}, {X: -r, Y: -r}, {X: r, Y: r}, {X: -r, Y: r}, {X: r, Y: -r}} {
 			art.textAligned(t.st, content.add(d), t.align, halo)
 		}
 	}
@@ -491,40 +447,4 @@ func renderTextPose(cv *canvas, t *textScene, pose drawPose) {
 	a := clamp01(pose.signAlpha)
 	draw.DrawMask(cv.img, cv.img.Rect, art.img, cv.img.Rect.Min,
 		image.NewUniform(color.Alpha{uint8(math.Round(a * 255))}), image.Point{}, draw.Over)
-}
-
-func (r frect) add(d vec) frect { return frect{r.X + d.X, r.Y + d.Y, r.W, r.H} }
-
-// fillAlpha fills a polygon at opacity a.
-func (cv *canvas) fillAlpha(pts []vec, c Color, a float64) {
-	if a >= 1 {
-		cv.fill(pts, c)
-		return
-	}
-	layer := newCanvasIn(cv.img.Rect, cv.px)
-	layer.fill(pts, c)
-	draw.DrawMask(cv.img, cv.img.Rect, layer.img, cv.img.Rect.Min,
-		image.NewUniform(color.Alpha{uint8(math.Round(clamp01(a) * 255))}), image.Point{}, draw.Over)
-}
-
-// textAligned draws st's lines inside box, each aligned left / center /
-// right, the block centred vertically.
-func (cv *canvas) textAligned(st signText, box frect, align string, c Color) {
-	d := &font.Drawer{Dst: cv.img, Src: image.NewUniform(rgba(c)), Face: st.face}
-	top := box.Y*cv.px + (box.H*cv.px-st.h)/2
-	for i, l := range st.lines {
-		x := box.X * cv.px
-		switch align {
-		case "center":
-			x += (box.W*cv.px - st.widths[i]) / 2
-		case "right":
-			x += box.W*cv.px - st.widths[i]
-		}
-		y := top + float64(i)*st.lineH + st.ascent
-		d.Dot = fixed.Point26_6{X: fixed.Int26_6(x * 64), Y: fixed.Int26_6(y * 64)}
-		for _, r := range st.runs(l) {
-			d.Face = r.face
-			d.DrawString(r.text)
-		}
-	}
 }

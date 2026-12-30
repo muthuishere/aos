@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/muthuishere/aos/internal/engine/core"
+	"github.com/muthuishere/aos/internal/paint"
 )
 
 // Timings (vars so tests can shorten them).
@@ -86,7 +87,7 @@ func entrancePose(t time.Duration, ui float64) drawPose {
 func polylineLength(pts []vec) float64 {
 	l := 0.0
 	for i := 1; i < len(pts); i++ {
-		l += pts[i-1].dist(pts[i])
+		l += pts[i-1].Dist(pts[i])
 	}
 	return l
 }
@@ -98,10 +99,10 @@ func truncatePolyline(pts []vec, length float64) []vec {
 	}
 	out := []vec{pts[0]}
 	for i := 1; i < len(pts); i++ {
-		d := pts[i-1].dist(pts[i])
+		d := pts[i-1].Dist(pts[i])
 		if d >= length {
 			if d > 0 {
-				out = append(out, pts[i-1].add(pts[i].sub(pts[i-1]).mul(length/d)))
+				out = append(out, pts[i-1].Add(pts[i].Sub(pts[i-1]).Mul(length/d)))
 			}
 			return out
 		}
@@ -114,7 +115,7 @@ func truncatePolyline(pts []vec, length float64) []vec {
 func scaleAbout(pts []vec, c vec, k float64) []vec {
 	out := make([]vec, len(pts))
 	for i, p := range pts {
-		out[i] = c.add(p.sub(c).mul(k))
+		out[i] = c.Add(p.Sub(c).Mul(k))
 	}
 	return out
 }
@@ -129,7 +130,7 @@ func (p drawPose) arrow(g arrowGeom) arrowGeom {
 		return arrowGeom{tip: g.tip}
 	}
 	end := g.shaft[len(g.shaft)-1]
-	shaftLen, headLen := polylineLength(g.shaft), end.dist(g.tip)
+	shaftLen, headLen := polylineLength(g.shaft), end.Dist(g.tip)
 	drawn := p.reveal * (shaftLen + headLen)
 	out := arrowGeom{tip: g.tip, root: g.root, shaft: truncatePolyline(g.shaft, drawn)}
 	if headLen > 0 && drawn > shaftLen {
@@ -157,7 +158,7 @@ func (p drawPose) markPath(path []vec, m drawMark) []vec {
 // drawing's pixels plus room for the sign's slide, aligned to whole
 // units so the window sits exactly where the full-surface image would.
 func (sc *drawScene) animCrop(final *image.RGBA) (image.Rectangle, Rect) {
-	used := opaqueBounds(final)
+	used := paint.OpaqueBounds(final)
 	if used.Empty() {
 		used = image.Rect(0, 0, 1, 1)
 	}
@@ -222,7 +223,7 @@ func (sc *drawScene) pulseFrames() pulseAnim {
 		p := easeOutCubic(float64(i) / float64(count))
 		cv := newCanvas(n, n, sc.px)
 		r := r0 * (1 + animPulseGrow*p)
-		ring := ellipse(c.sub(vec{u.X, u.Y}), r, r)
+		ring := paint.Ellipse(c.Sub(vec{X: u.X, Y: u.Y}), r, r)
 		cv.stroke(ring, (animPulseLine+2)*ui, sc.look.border)
 		cv.stroke(ring, animPulseLine*ui, sc.look.color)
 		pa.frames = append(pa.frames, cv.img)

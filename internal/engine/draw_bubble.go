@@ -88,17 +88,17 @@ func planBubbleScene(a Adapter, opts DrawOptions, found *FoundText) (*drawScene,
 	tipFor := func(side string) vec {
 		c := t.center()
 		if isPoint {
-			return vec{t.X, t.Y}
+			return vec{X: t.X, Y: t.Y}
 		}
 		switch side {
 		case "top":
-			return vec{c.X, t.Y}
+			return vec{X: c.X, Y: t.Y}
 		case "bottom":
-			return vec{c.X, t.Y + t.H}
+			return vec{X: c.X, Y: t.Y + t.H}
 		case "left":
-			return vec{t.X, c.Y}
+			return vec{X: t.X, Y: c.Y}
 		}
-		return vec{t.X + t.W, c.Y}
+		return vec{X: t.X + t.W, Y: c.Y}
 	}
 	boxFor := func(side string, tip vec) frect {
 		var b frect
@@ -148,16 +148,16 @@ func planBubbleScene(a Adapter, opts DrawOptions, found *FoundText) (*drawScene,
 	switch side {
 	case "top":
 		bx := clamp(tip.X, box.X+radius+tailW/2, box.X+box.W-radius-tailW/2)
-		tail = []vec{{bx - tailW/2, box.Y + box.H - overlap}, {bx + tailW/2, box.Y + box.H - overlap}, tip}
+		tail = []vec{{X: bx - tailW/2, Y: box.Y + box.H - overlap}, {X: bx + tailW/2, Y: box.Y + box.H - overlap}, tip}
 	case "bottom":
 		bx := clamp(tip.X, box.X+radius+tailW/2, box.X+box.W-radius-tailW/2)
-		tail = []vec{{bx - tailW/2, box.Y + overlap}, {bx + tailW/2, box.Y + overlap}, tip}
+		tail = []vec{{X: bx - tailW/2, Y: box.Y + overlap}, {X: bx + tailW/2, Y: box.Y + overlap}, tip}
 	case "left":
 		by := clamp(tip.Y, box.Y+radius+tailW/2, box.Y+box.H-radius-tailW/2)
-		tail = []vec{{box.X + box.W - overlap, by - tailW/2}, {box.X + box.W - overlap, by + tailW/2}, tip}
+		tail = []vec{{X: box.X + box.W - overlap, Y: by - tailW/2}, {X: box.X + box.W - overlap, Y: by + tailW/2}, tip}
 	default:
 		by := clamp(tip.Y, box.Y+radius+tailW/2, box.Y+box.H-radius-tailW/2)
-		tail = []vec{{box.X + overlap, by - tailW/2}, {box.X + overlap, by + tailW/2}, tip}
+		tail = []vec{{X: box.X + overlap, Y: by - tailW/2}, {X: box.X + overlap, Y: by + tailW/2}, tip}
 	}
 
 	ts := &textScene{
