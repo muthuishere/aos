@@ -14,18 +14,13 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestPlace(t *testing.T) {
-	left := rect{-2560, -200, 0, 1200} // a monitor left of the main one, and higher
-	for position, want := range map[string]point32{
-		"top-left":     {-2548, -188},
-		"top-right":    {-702, -188},
-		"bottom-left":  {-2548, 678},
-		"bottom-right": {-702, 678},
-		"center":       {-1625, 245},
-	} {
-		if got := place(left, 690, 510, px(edge, 1.5), position); got != want {
-			t.Errorf("%s: %v, want %v", position, got, want)
-		}
+func TestPlaceOnTheDesktop(t *testing.T) {
+	old := monitor
+	defer func() { monitor = old }()
+	monitor.work, monitor.scale = rect{-2560, -200, 0, 1200}, 1.5 // left of the main one, and higher
+	v := view{Position: "bottom-right", Outline: []point{{40, 30}, {440, 230}}}
+	if got, want := v.at(), (point32{0 - 24 - 660, 1200 - 24 - 345}); got != want {
+		t.Errorf("%v, want %v", got, want)
 	}
 }
 
@@ -148,7 +143,7 @@ func TestWindow(t *testing.T) {
 			for _, h := range []uintptr{picture, control} {
 				var r rect
 				user32.NewProc("GetWindowRect").Call(h, uintptr(unsafe.Pointer(&r)))
-				at := place(monitor.work, int32(size.Dx()), int32(size.Dy()), px(edge, k), v.Position)
+				at := v.at()
 				if (r != rect{at.X, at.Y, at.X + int32(size.Dx()), at.Y + int32(size.Dy())}) {
 					t.Errorf("a window at %v, not %v and %v", r, at, size)
 				}

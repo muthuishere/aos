@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // A notice is two windows. The lower one is the picture: every pixel has its own transparency and clicks go
@@ -23,7 +24,6 @@ import (
 const defaultPosition = "bottom-right"
 
 const (
-	edge     = 8                     // points between the picture and the corner of the work area
 	tick     = 50 * time.Millisecond // for Esc, the timeout, the end of quit, and buttons that are still off
 	firstBtn = 100                   // control ID of the first button
 )
@@ -76,6 +76,7 @@ func prepare() (screen, error) {
 		W:     float64(info.Work.Right-info.Work.Left) / monitor.scale,
 		H:     float64(info.Work.Bottom-info.Work.Top) / monitor.scale,
 		Scale: monitor.scale,
+		Dark:  darkMode(),
 	}, nil
 }
 
@@ -84,7 +85,7 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 	k := monitor.scale
 	img := v.Draw(k, -1, -1)
 	w, h := int32(img.Rect.Dx()), int32(img.Rect.Dy())
-	at := place(monitor.work, w, h, px(edge, k), v.Position)
+	at := v.at()
 
 	var (
 		picture, control uintptr
@@ -100,7 +101,7 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 			return
 		}
 		hot, down = newHot, newDown
-		_ = paint(picture, at, v.Draw(k, hot, down)) // the old picture stays when this fails
+		_ = putPicture(picture, at, v.Draw(k, hot, down)) // the old picture stays when this fails
 	}
 	press := func(i int) {
 		// Looks at the clock itself: a message can be sent to a button that is off.
@@ -241,7 +242,7 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 		return "", err
 	}
 	defer destroyWindow.Call(picture) // and the window it owns
-	if err := paint(picture, at, img); err != nil {
+	if err := putPicture(picture, at, img); err != nil {
 		return "", err
 	}
 	if control, err = create(ex, "aos-show", name, wsPopup|wsClipChildren, at.X, at.Y, w, h, picture, 0); err != nil {
@@ -312,21 +313,22 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 	return answer, nil
 }
 
-// place is the top left of a w by h picture in a corner of the work area, or in its middle.
-func place(work rect, w, h, gap int32, position string) point32 {
-	left, top := work.Left+gap, work.Top+gap
-	right, bottom := work.Right-gap-w, work.Bottom-gap-h
-	switch position {
-	case "top-left":
-		return point32{left, top}
-	case "top-right":
-		return point32{right, top}
-	case "bottom-left":
-		return point32{left, bottom}
-	case "center":
-		return point32{work.Left + (work.Right-work.Left-w)/2, work.Top + (work.Bottom-work.Top-h)/2}
+// at is the pixel of the desktop where the top left of the picture goes.
+func (v view) at() point32 {
+	k := monitor.scale
+	o := v.origin(screen{W: float64(monitor.work.Right-monitor.work.Left) / k, H: float64(monitor.work.Bottom-monitor.work.Top) / k})
+	return point32{monitor.work.Left + px(o.X, k), monitor.work.Top + px(o.Y, k)}
+}
+
+// darkMode is the setting for apps. Without one Windows is light.
+func darkMode() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
 	}
-	return point32{right, bottom}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("AppsUseLightTheme")
+	return err == nil && v == 0
 }
 
 // px turns points into pixels.
@@ -405,8 +407,8 @@ func inPill(x, y, w, h int32) bool {
 	return math.Hypot(max(dx, 0), max(dy, 0)) <= r
 }
 
-// paint puts img on a layered window.
-func paint(hwnd uintptr, at point32, img *image.RGBA) error {
+// putPicture puts img on a layered window.
+func putPicture(hwnd uintptr, at point32, img *image.RGBA) error {
 	w, h := int32(img.Rect.Dx()), int32(img.Rect.Dy())
 	dc, _, _ := createCompatibleDC.Call(0)
 	defer deleteDC.Call(dc)

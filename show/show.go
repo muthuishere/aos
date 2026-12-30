@@ -27,7 +27,7 @@ type Button struct {
 	Warn bool   `json:"warn,omitempty"` // drawn in a warning colour
 }
 
-// Notice is a round bubble with buttons on its edge.
+// Notice is a card with a title, a text, code and buttons.
 type Notice struct {
 	Title   string   `json:"title"`
 	Text    string   `json:"text,omitempty"`
@@ -41,7 +41,7 @@ type Notice struct {
 
 	Shape    string        `json:"shape,omitempty"`    // one of Shapes; "" is the first
 	Position string        `json:"position,omitempty"` // one of Positions; "" is where the system shows its own
-	Badge    string        `json:"badge,omitempty"`    // one or two letters in a black ball
+	Badge    string        `json:"badge,omitempty"`    // one or two letters in a coloured square
 	Timeout  time.Duration `json:"timeout,omitempty"`  // counted from when it is on screen; 0 is none
 
 	// On is called once, on its own goroutine, with the one result.
@@ -50,7 +50,7 @@ type Notice struct {
 
 // Shapes and Positions are the values Notice takes.
 var (
-	Shapes    = []string{"pebble", "moon", "cloud"}
+	Shapes    = []string{"card"}
 	Positions = []string{"top-right", "top-left", "bottom-right", "bottom-left", "center"}
 )
 
@@ -105,6 +105,9 @@ func (n *Notice) check() error {
 			return fmt.Errorf("show: %q cannot be the ID of a button", b.ID)
 		case seen[b.ID]:
 			return fmt.Errorf("show: two buttons have the ID %q", b.ID)
+		}
+		if len([]rune(b.Text)) > 30 {
+			return fmt.Errorf("show: the text of button %q is longer than 30 characters", b.ID)
 		}
 		seen[b.ID] = true
 	}

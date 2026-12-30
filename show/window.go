@@ -2,6 +2,7 @@ package show
 
 import (
 	"image"
+	"strings"
 	"time"
 )
 
@@ -14,6 +15,7 @@ type point struct{ X, Y float64 }
 type screen struct {
 	W, H  float64
 	Scale float64 // pixels per point
+	Dark  bool    // the system is in dark mode
 }
 
 type viewButton struct {
@@ -36,6 +38,32 @@ type view struct {
 	// Draw paints the picture, W*scale by H*scale pixels, premultiplied. hot is the button under the mouse
 	// and down the one being pressed, -1 for none; a button that is not armed yet is neither.
 	Draw func(scale float64, hot, down int) *image.RGBA
+}
+
+const screenEdge = 16 // points between the outline and the edges of the screen
+
+// origin is where the top left of the picture goes, from the top left of the screen. The outline is what is
+// placed; the shadow around it may lie outside.
+func (v view) origin(s screen) point {
+	lo, hi := v.Outline[0], v.Outline[0]
+	for _, p := range v.Outline {
+		lo.X, lo.Y = min(lo.X, p.X), min(lo.Y, p.Y)
+		hi.X, hi.Y = max(hi.X, p.X), max(hi.Y, p.Y)
+	}
+	at := point{(s.W-hi.X+lo.X)/2 - lo.X, (s.H-hi.Y+lo.Y)/2 - lo.Y}
+	switch {
+	case strings.HasSuffix(v.Position, "left"):
+		at.X = screenEdge - lo.X
+	case strings.HasSuffix(v.Position, "right"):
+		at.X = s.W - screenEdge - hi.X
+	}
+	switch {
+	case strings.HasPrefix(v.Position, "top"):
+		at.Y = screenEdge - lo.Y
+	case strings.HasPrefix(v.Position, "bottom"):
+		at.Y = s.H - screenEdge - hi.Y
+	}
+	return at
 }
 
 // Each system has:

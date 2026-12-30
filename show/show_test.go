@@ -133,7 +133,7 @@ func TestCheck(t *testing.T) {
 		}
 	}
 	n := ask
-	if err := n.check(); err != nil || n.Shape != "pebble" || n.Position != defaultPosition {
+	if err := n.check(); err != nil || n.Shape != "card" || n.Position != defaultPosition {
 		t.Errorf("%+v %v", n, err)
 	}
 }
