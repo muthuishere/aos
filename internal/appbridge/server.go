@@ -138,7 +138,9 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	s.mu.Lock()
 	if time.Since(s.started) >= s.opts.Reconnect {
 		for id, k := range s.known {
-			k.Missing = s.conns[id] == nil && !k.Manual()
+			// The connections end with ctx, so some may be gone from conns by now.
+			here := s.conns[id] != nil || k.LastSeen.After(s.started) && time.Since(k.LastSeen) < backSoon
+			k.Missing = !here && !k.Manual()
 			s.known[id] = k
 		}
 		writeKnown(s.opts.Dir, s.known)
