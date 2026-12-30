@@ -59,6 +59,7 @@ The token is still required through the tunnel.
 Read it with `aos skill show`. In short:
 
 - **Find the guide for the task.** `SKILL.md` is a short page: a few rules, the exit codes, and a table that names one guide per kind of task. The agent opens only the guide it needs.
+- **Start from a scenario.** For whole jobs ("when my call is over, start the upload", fill a form, record a demo, run a script in every browser profile) the skill has finished command lines and small programs for [`aos code run`](/aos/reference/code/) that the agent runs as they are or copies and changes.
 - **Ask the binary for flags** with `--help` instead of guessing.
 - **Name the window** (`--app=X`), so that your focus and pointer stay where they are.
 - **Ask you first** before it ends a process, deletes a file, removes software or records the screen.
@@ -68,8 +69,11 @@ Read it with `aos skill show`. In short:
 
 `test/skill` in the repository asks real models. One part checks that the skill is picked up for requests such as "put chrome on the left half of my screen" and left alone for "add a confirm dialog to Settings.tsx". The other gives it tasks and checks every command and flag in the answer against what aos has. Nothing is run on your machine; it uses your `claude` account.
 
+A pattern cannot judge every wording, so a decision model gives the verdict on the answers: the [askx](https://github.com/muthuishere/askx) agent in `.askx/agents/aos-skill-judge.md`. It is tested first, on answers that are known to be right or wrong. It gets the task and the answer; `--judge=off` runs without it.
+
 ```sh
-node test/skill/run.mjs --model=haiku
+task skill-eval                              # the judge, then Haiku and Sonnet
+node test/skill/run.mjs --model=haiku --judge=off
 ```
 
 ## Gotchas

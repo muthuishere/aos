@@ -1,8 +1,5 @@
 # Windows, monitors and layouts
 
-All of this used to be the `window-ctl-skill` (windowctl). aos runs the same
-engine as a library, so the behaviour is identical.
-
 ## Discover before acting
 
 ```bash

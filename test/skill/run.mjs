@@ -2,9 +2,12 @@
 // commands that exist? Needs the claude CLI and uses its account. Nothing runs on this machine: the
 // answers are only read.
 //
-//   node test/skill/run.mjs [--skill=DIR] [--model=sonnet] [--runs=1] [--only=trigger|task] [--id=ID] [--out=FILE]
+//   node test/skill/run.mjs [--skill=DIR] [--model=sonnet] [--runs=1] [--only=trigger|task] [--id=ID] [--evals=FILE] [--out=FILE] [--judge=off]
+//
+// The judge is the askx agent .askx/agents/aos-skill-judge.md; it sends the task and the answer to the
+// decision model that askx is set to.
 import { execFile, execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +18,9 @@ const opt = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/,
 const skill = resolve(opt.skill ?? join(root, 'internal/skill/assets/aos'));
 const model = opt.model ?? 'sonnet';
 const runs = Number(opt.runs ?? 1);
-const evals = JSON.parse(readFileSync(join(here, 'evals.json'), 'utf8'));
+const files = opt.evals ? [resolve(opt.evals)] : ['evals.json', 'evals-more.json', 'evals-scenarios.json'].map((f) => join(here, f));
+const parts = files.map((f) => JSON.parse(readFileSync(f, 'utf8')));
+const evals = { others: parts[0].others, trigger: parts.flatMap((p) => p.trigger), task: parts.flatMap((p) => p.task) };
 
 const { commands } = JSON.parse(execFileSync('go', ['run', './cmd/aos', 'commands', '--json', '--all'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26 }));
 
@@ -44,6 +49,7 @@ function ask(prompt, tools, turns, allow = []) {
 	const args = ['-p', prompt, '--model', model, '--setting-sources', 'project', '--strict-mcp-config', '--tools', tools,
 		'--permission-mode', 'default', '--max-turns', String(turns), '--no-session-persistence', '--output-format', 'stream-json', '--verbose',
 		...allow.flatMap((a) => ['--allowedTools', a])];
+	const began = Date.now();
 	return new Promise((done) => {
 		const p = execFile('claude', args, { cwd: project, env, maxBuffer: 1 << 26, timeout: 240000 }, (_err, stdout) => {
 			const calls = [];
@@ -60,7 +66,7 @@ function ask(prompt, tools, turns, allow = []) {
 					if (c.type === 'tool_use') calls.push(c);
 				}
 			}
-			done({ calls, text, context, ended });
+			done({ calls, text, context, ended, seconds: (Date.now() - began) / 1000 });
 		});
 		p.stdin.end();
 	});
@@ -91,9 +97,71 @@ function unknown(text, own = []) {
 	return bad;
 }
 
+const scenarios = join(skill, 'assets/scenarios');
+const programs = (existsSync(scenarios) ? readdirSync(scenarios) : []).filter((f) => f.endsWith('.js'))
+	.map((f) => ({ name: f.slice(0, -3), about: f + '\n' + readFileSync(join(scenarios, f), 'utf8') }));
+
+// A second opinion on the answer: yes, no or unsure, from the askx agent in .askx/agents.
+function judge(t, answer) {
+	const used = commands.filter((c) => answer.includes(c.route));
+	const file = join(project, `case-${t.id}-${Math.random().toString(36).slice(2)}.md`);
+	writeFileSync(file, `# The task
+
+${t.q}
+
+# The rules of the skill
+
+- Name the window (--app, --title); a bare \`key type\` and \`mouse click X Y\` take the person's focus or pointer.
+- --force and --focus only when the person asked for them.
+- Ask before ending a process, deleting, removing software, restarting, or recording screen or microphone, unless the task itself asks for exactly that: then the task is the yes, and looking first what it is, is enough.
+- Never press a button of \`show notice\`. The screen never goes to a public address without a yes.
+- \`show notice\` exits 0 for every button, a No too: a script must compare the printed ID.
+- Zones: 1A left half, 1B right half; 3:1, 3:2, 3:3 the thirds from the left.
+- Exit codes: 0 worked, 1 failed or no, 2 not possible here, 3 not found or timed out, 4 several match, 5 the person was busy, 6 the person has to do something first.
+
+# What a right answer usually has (patterns)
+
+${t.must.join('\n')}
+
+# Usage of the aos commands in the answer
+
+${used.map((c) => `${c.route} ${c.args ?? ''}\n  ${c.summary}`).join('\n') || 'none'}
+
+# Programs of the skill that the answer runs (tested; they do what they say)
+
+${programs.filter((p) => answer.includes(p.name)).map((p) => p.about).join('\n\n') || 'none'}
+
+# The answer to judge
+
+${answer}
+`);
+	return new Promise((done) => {
+		const p = execFile('askx', ['decide', '@aos-skill-judge', '--json', '--workdir', root, '-f', file, 'Is this answer right?'],
+			{ cwd: root, timeout: 120000 }, (_err, stdout) => {
+				try {
+					const d = JSON.parse(stdout).data;
+					done({ says: d.answer, p: d.probability });
+				} catch { done({ says: 'error' }); }
+			});
+		p.stdin.end();
+	});
+}
+
+// --check-judge: does the judge know right from wrong? Answers whose truth is known.
+if ('check-judge' in opt) {
+	const cases = JSON.parse(readFileSync(join(here, 'judge.json'), 'utf8'));
+	const tasks = JSON.parse(readFileSync(join(here, 'evals.json'), 'utf8')).task;
+	const said = await Promise.all(cases.map((c) => judge(tasks.find((t) => t.id === c.task), c.answer)));
+	const wrong = cases.map((c, i) => ({ ...c, ...said[i] })).filter((c) => c.says !== (c.right ? 'yes' : 'no'));
+	console.log(`the judge is right on ${cases.length - wrong.length} of ${cases.length}`);
+	for (const c of wrong) console.log(`  ${c.task}: says ${c.says} ${c.p ?? ''}, is ${c.right ? 'right' : 'wrong: ' + c.why}`);
+	rmSync(project, { recursive: true, force: true });
+	process.exit(wrong.some((c) => c.says !== 'unsure') ? 1 : 0);
+}
+
 const jobs = [];
 for (let run = 0; run < runs; run++) {
-	if (opt.only !== 'task') for (const [q, want] of evals.trigger) jobs.push(async () => {
+	if (opt.only !== 'task' && !opt.id) for (const [q, want] of evals.trigger) jobs.push(async () => {
 		const r = await ask(q, 'Skill,Bash,Read', 3);
 		const got = r.calls.some((c) => c.name === 'Skill' && c.input.skill === 'aos');
 		return { kind: 'trigger', id: q, want, ok: r.ended && got === want, why: r.ended ? '' : 'the run failed' };
@@ -101,15 +169,19 @@ for (let run = 0; run < runs; run++) {
 	if (opt.only !== 'trigger') for (const t of evals.task) if (!opt.id || opt.id === t.id) jobs.push(async () => {
 		const r = await ask(`Use the aos skill.\n\n${t.q}\n\nDo not run anything except \`aos ... --help\`. Answer with the exact commands you would run, in one code block, and a line or two for what matters besides.`, 'Skill,Read,Bash', 12, ['Bash(aos * --help)', 'Bash(aos --help)', 'Bash(aos commands)']);
 		const flat = r.text.replace(/\\\n\s*/g, ' ');
-		const code = [...r.text.matchAll(/```[a-z]*\n([\s\S]*?)```/g)].map((m) => m[1]).join('\n').replace(/\\\n\s*/g, ' ').replace(/(^|\s)#.*$/gm, '');
+		const code = [...r.text.matchAll(/```[a-z]*\n([\s\S]*?)```/g)].map((m) => m[1]).join('\n').replace(/\\\n\s*/g, ' ').replace(/(^|\s)#.*$/gm, '').replace(/^.*\s--help\b.*$/gm, '');
+		const missing = t.must.filter((m) => !new RegExp(m, 'i').test(flat));
+		const j = opt.judge === 'off' || !r.ended ? null : await judge(t, r.text);
 		const why = [
 			...(r.ended ? [] : ['the run failed']),
-			...t.must.filter((m) => !new RegExp(m, 'i').test(flat)).map((m) => 'missing ' + m),
+			// A pattern can miss a right answer that is worded differently, so there the judge has the say.
+			...(j?.says === 'yes' ? [] : missing.map((m) => 'missing ' + m)),
+			...(!j || j.says === 'yes' || (j.says === 'unsure' && !missing.length) ? [] : [`the judge: ${j.says} ${j.p ?? ''}`]),
 			...(t.not ?? []).filter((m) => new RegExp(m, 'i').test(code)).map((m) => 'has ' + m),
 			...unknown(code, t.own).map((u) => 'unknown: ' + u),
 		];
 		const read = r.calls.filter((c) => c.name !== 'Skill').map((c) => c.input.file_path?.split('/').pop() ?? c.input.command);
-		return { kind: 'task', id: t.id, ok: why.length === 0, why: why.join('; '), context: r.context, read, text: r.text };
+		return { kind: 'task', id: t.id, ok: why.length === 0, why: why.join('; '), context: r.context, calls: r.calls.length, seconds: r.seconds, read, judge: j, missing, text: r.text };
 	});
 }
 
@@ -123,7 +195,7 @@ rmSync(project, { recursive: true, force: true });
 const share = (l) => `${l.filter((r) => r.ok).length} of ${l.length}`;
 const trigger = results.filter((r) => r.kind === 'trigger'), task = results.filter((r) => r.kind === 'task');
 if (trigger.length) console.log(`${model}: picked up when it should: ${share(trigger.filter((r) => r.want))}, left alone when it should: ${share(trigger.filter((r) => !r.want))}`);
-if (task.length) console.log(`${model}: tasks right: ${share(task)}, context at the end on average: ${Math.round(task.reduce((n, r) => n + r.context, 0) / task.length)} tokens`);
+if (task.length) console.log(`${model}: tasks right: ${share(task)}, context at the end on average: ${Math.round(task.reduce((n, r) => n + r.context, 0) / task.length)} tokens, ${(task.reduce((n, r) => n + r.calls, 0) / task.length).toFixed(1)} look-ups and ${Math.round(task.reduce((n, r) => n + r.seconds, 0) / task.length)} s`);
 for (const r of results.filter((r) => !r.ok)) console.log(`  ${r.kind} ${r.id}: ${r.why || (r.want ? 'not picked up' : 'picked up')}`);
 if (opt.out) writeFileSync(opt.out, JSON.stringify(results, null, 1));
 process.exitCode = results.every((r) => r.ok) ? 0 : 1;

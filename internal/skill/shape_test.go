@@ -34,6 +34,9 @@ func TestSkillStaysSmall(t *testing.T) {
 		t.Errorf("SKILL.md has %d bytes; move detail to references/", n)
 	}
 
+	if !strings.Contains(body, "](assets/scenarios/index.md)") {
+		t.Error("SKILL.md does not link the scenarios")
+	}
 	linked := map[string]bool{}
 	for _, m := range regexp.MustCompile(`\]\(references/([a-z-]+\.md)\)`).FindAllStringSubmatch(body, -1) {
 		linked[m[1]] = true

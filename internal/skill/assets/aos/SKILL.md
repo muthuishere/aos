@@ -1,15 +1,16 @@
 ---
 name: aos
 description: >
-  Drives the computer the person is using, on macOS, Windows and Linux: windows,
-  browser and terminal tabs, mouse and keyboard, screenshots, sound, power and
-  installed apps. Use when a task happens on the person's screen or depends on the
-  state of their machine: arranging windows, clicking or typing in an app without
-  taking their focus, reading, pointing at or hiding something on screen, asking
-  them to approve with buttons, speaking aloud, showing captions, recording a demo,
-  letting them watch from a phone, or waiting until a program ends, a call is over,
-  a page changes or the battery is low. Not for writing or testing app code, and not
-  for sending mail or chat messages.
+  Drives and watches the computer the person is using, on macOS, Windows and Linux.
+  Use when a task happens on their screen: arranging windows and tabs, clicking or
+  typing in an app without taking their focus, reading, pointing at or hiding
+  something, asking them to approve with buttons, speaking or reading aloud, captions,
+  recording a demo, sharing the screen with a phone. Use when something should happen
+  as soon as the machine or the person does something: a program or call ends, a page
+  changes, a device is plugged in, the battery is low, they leave or come back. Use for
+  the machine's own settings: sound, brightness, dark mode, wifi, sleep, lock. Use it
+  instead of osascript, screencapture, caffeinate and similar tools. Not for writing or
+  testing app code, and not for sending mail or chat messages.
 ---
 
 # aos
@@ -17,11 +18,35 @@ description: >
 One command line for the machine, the same on macOS and Windows, and mostly on
 Linux. Run the commands in a shell; there is nothing to start first.
 
-1. Find the task in the table below and read its guide.
-2. Check a command you have not used yet with `aos <group> --help` or
+1. A whole job? Take it from "Ready to run". Else find the task under "Guides" and read
+   that guide.
+2. Check a command that you did not get from there with `aos <group> --help` or
    `aos <group> <command> --help`. An unknown flag is an error, so do not guess.
-   `aos commands` lists what this machine can run.
+   `aos commands` lists everything this machine can run: look there before you say
+   that aos cannot do something, or use another tool for it.
 3. Run it, and read the exit code.
+
+## Ready to run
+
+Tested with this version: run them as they are, with no `--help` and without reading
+the program first. The programs are in `assets/scenarios/` next to this file:
+`aos code run <this folder>/assets/scenarios/NAME.js --input 'JSON' --json`
+
+| job | NAME | input |
+|---|---|---|
+| ask with buttons, run a command only on Allow; Block or no answer in 60 s: `allowed` is false and nothing ran | `approve-and-run` | `{"command": ["docker", "image", "prune", "--force"], "timeout": "60s"}` |
+| run something long, then notify and say how it ended | `tell-when-done` | `{"command": ["npm", "test"], "name": "Tests", "speak": true}` |
+| fill an app's fields by label, focus untouched | `fill-form` | `{"app": "Contacts", "fields": {"Name": "Jane Doe"}}`; `"submit": "Save"` only if asked |
+| explain an app with bubbles and voice | `guided-tour` | `{"app": "Calculator", "steps": [{"find": "7", "say": "a digit"}]}` |
+| record a narrated demo (ask first) | `record-demo` | `{"app": "Calculator", "monitor": 2, "out": "/tmp/demo.mp4", "steps": [{"say": "I press seven", "click": "7"}]}`; also `"type": "text"` |
+| two apps side by side for a call | `call-setup` | `{"left": "Google Chrome", "right": "Notes", "monitor": 1, "volume": 40, "save": "/tmp/before.json"}` |
+| why is the machine slow | `machine-health` | `{"top": 5}` |
+| a script in every browser profile with that page | `browser-all-profiles` | `{"tab": "example.com", "script": "document.title"}` |
+| collect data from many pages, signed in | `browser-scrape` | `{"urls": ["https://example.com/a"], "script": "document.title", "waitFor": "main", "profile": "Work"}` |
+
+Script in one page, whichever profile has it: `aos browser-ext exec 'document.title' --tab=example.com`.
+One-line jobs ("when the call is over, start X") and how to change a program:
+[scenarios](assets/scenarios/index.md).
 
 ## Rules
 
@@ -30,7 +55,9 @@ Linux. Run the commands in a shell; there is nothing to start first.
   act on a covered window without moving the pointer. A bare `key type` goes
   wherever they are typing, and `mouse click X Y` takes their pointer. Use
   `--force` and `--focus` only when they asked for that.
-- **Ask before you end, delete or change something of theirs:** `process kill`,
+- **Ask before you end, delete or change something of theirs** that they did not ask you
+  to. "Stop what is on port 3000" is the yes; look first what it is, and ask when it is
+  not what they would expect. This is about `process kill`,
   `file delete`, `pkg remove` / `upgrade`, `service remove`, `system restart` /
   `shutdown` / `logout`, and before you record the screen or the microphone.
 - **Their answer is theirs.** Never press a button of `show notice` yourself, and name
@@ -64,13 +91,14 @@ Linux. Run the commands in a shell; there is nothing to start first.
 | JavaScript in a page of their own browser | `browser-ext exec`; try `tab` first, this needs a setup by the person | [browser-ext](references/browser-ext.md) |
 | point at, label or hide something on screen | `draw --app=X --find=Allow`, `draw bubble`, `draw cover` | [draw](references/draw.md) |
 | ask the person with buttons | `show notice "Run this?" --code=CMD --button=no=Block --button=yes="Allow once" --needs-all=yes --timeout=60`; only `yes` means yes | [show](references/show.md) |
+| tell the person that something is done | `notify "Build finished" "212 tests green"` | [system-and-files](references/system-and-files.md) |
 | speak, caption, listen | `say "done"`, `subtitle show`, `listen --until=silence` | [speech](references/speech.md) |
 | wait for something, or see what aos did | `watch process`, `watch tab`, `watch camera`, `obs audit` | [watch-and-observe](references/watch-and-observe.md) |
 | record a demo | `capture video start smart` | [recording-a-demo](references/recording-a-demo.md), flags in [capture-video](references/capture-video.md) |
 | cartoon characters that tell a story | `draw character priya` | [storytelling](references/storytelling.md) |
-| files, programs, packages, services, clipboard, sound, network, disk, power | `exec capture -- CMD`, `process list`, `disk top`, `audio volume 40` | [system-and-files](references/system-and-files.md) |
+| files, sharing a folder, programs, packages, services, clipboard, sound, media, network, disk, trash, power | `serve files DIR --lan`, `exec capture -- CMD`, `process list`, `disk top`, `audio volume 40` | [system-and-files](references/system-and-files.md) |
 | several steps in one call | `batch steps.yaml` | [batch](references/batch.md) |
-| several steps with logic between them | `code run prog.js` | [code](references/code.md) |
+| several steps with logic between them | `code run prog.js`; ready ones in [scenarios](assets/scenarios/index.md) | [code](references/code.md) |
 | screen on a phone, Linux without a screen, MCP | `remote share`, `headless start --wm`, `serve mcp` | [remote-headless-mcp](references/remote-headless-mcp.md) |
 | inside WSL, or over SSH | the same commands; they act on the person's screen | [host-wsl-ssh](references/host-wsl-ssh.md) |
 | blank screenshots, "permission denied" on a Mac | `doctor`, `permission check` | [permissions](references/permissions.md) |
@@ -84,4 +112,3 @@ Linux. Run the commands in a shell; there is nothing to start first.
   `draw stop` removes it.
 - `watch`, `remote share`, `serve` and `show notice` block, so they are not MCP tools.
 - `launch` passes flags it does not know on to the app.
-- If `window-ctl-skill` is installed too, use aos instead.
