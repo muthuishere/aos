@@ -164,7 +164,6 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 
 	// Esc is only read: the app in front gets it too.
 	esc := escape{down: true}
-	esc.pressed(keyState(vkEscape))
 	proc := syscall.NewCallback(func(hwnd, m, wp, lp uintptr) uintptr {
 		switch uint32(m) {
 		case wmMouseActivate:
@@ -295,6 +294,7 @@ func showWindow(v view, shown func(), quit <-chan struct{}) (string, error) {
 	if r, _, err := setTimer.Call(control, 1, uintptr(tick.Milliseconds()), 0); r == 0 {
 		return "", fmt.Errorf("SetTimer: %w", err)
 	}
+	esc.pressed(keyState(vkEscape)) // whatever was pressed until now was not for this window
 	since = time.Now()
 	seen = since
 	shown()

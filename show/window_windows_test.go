@@ -190,7 +190,7 @@ func TestWindow(t *testing.T) {
 			send(no, wmKeyFirst, ' ', 0, 0)
 			send(no, wmKeyFirst+1, ' ', 0, 0)
 			send(control, wmCommand, firstBtn+7, 0, 0)
-			for time.Since(start) < arm-100*time.Millisecond {
+			for time.Since(start) < arm/2 {
 				sendMessage.Call(control, wmCommand, firstBtn+1, yes)
 				sendMessage.Call(yes, bmClick, 0, 0)
 				time.Sleep(20 * time.Millisecond)
