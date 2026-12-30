@@ -22,7 +22,7 @@ func mustLook(t *testing.T, s CoverStyle) coverLook {
 
 func TestParseCoverColorAlpha(t *testing.T) {
 	c, a, err := ParseCoverColor("#1e40af")
-	if err != nil || a != 1 || rgba(c) != (color.RGBA{0x1e, 0x40, 0xaf, 255}) {
+	if err != nil || a != 1 || c != (Color{0x1e / 255.0, 0x40 / 255.0, 0xaf / 255.0}) {
 		t.Fatalf("#1e40af = %v %v %v", c, a, err)
 	}
 	_, a, err = ParseCoverColor("#00000080")

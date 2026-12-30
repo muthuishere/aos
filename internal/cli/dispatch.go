@@ -144,6 +144,9 @@ func dispatch(c *Ctx, args []string) int {
 			return 2
 		}
 		if host.Kind != HostLocal {
+			if cmd.Forward != nil {
+				return cmd.Forward(c, rest, func(c *Ctx, args []string) int { return c.runOnHost(host, cmd, words, args) })
+			}
 			return c.runOnHost(host, cmd, words, rest)
 		}
 	}

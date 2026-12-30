@@ -1,5 +1,12 @@
 # Code mode: one program, many aos calls
 
+Contents:
+
+- Modules first
+- Operations are JSON-first
+- Inside Claude Code's Code Mode
+- What is not available
+
 `aos code` runs ONE small JavaScript program that calls many aos commands,
 in parallel if you like, in a single process. Only the program's final value
 comes back, so your context holds the answer, not every intermediate output.

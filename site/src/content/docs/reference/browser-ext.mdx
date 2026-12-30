@@ -8,7 +8,7 @@ sidebar:
 
 <p class="cmd-lead">Run scripts in the pages of your own browser, through the aos extension</p>
 
-10 commands. Run `aos browser-ext --help` for the same list from the binary, or [see every group](../commands/).
+9 commands. Run `aos browser-ext --help` for the same list from the binary, or [see every group](../commands/).
 
 Run JavaScript and listen for events in the pages of the browser you already use (Chrome, Edge, Brave, Vivaldi, Chromium 135+), through an extension bundled inside `aos`. A small localhost server on `127.0.0.1` starts automatically on first use and stops after 300 seconds idle. See the [browser extension guide](../../browser-ext/) for setup, recipes, and security boundaries.
 
@@ -21,7 +21,7 @@ Run JavaScript and listen for events in the pages of the browser you already use
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext exec <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--timeout=30s] [--browser=<name>] [--profile=<name>] [--instance=<id>] [--json]
+aos browser-ext exec <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--timeout=30s] [--name=<name>] [--json]
 ```
 
 | flag | values | meaning |
@@ -31,9 +31,7 @@ aos browser-ext exec <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>]
 | `--input` | `<json>` | Optional |
 | `--tab` | `id`, `text` | Optional |
 | `--timeout` | `<30s>` | Optional. default 30s |
-| `--browser` | `<name>` | Optional |
-| `--profile` | `<name>` | Optional |
-| `--instance` | `<id>` | Optional |
+| `--name` | `<name>` | Optional |
 | `--json` |  | Optional |
 
 ```sh
@@ -45,28 +43,23 @@ aos browser-ext exec --recipe=tables --tab=example.com
 
 ### aos browser-ext install
 
-<p class="cmd-lead">Guide a person through loading the extension into one browser profile (once)</p>
+<p class="cmd-lead">Show a person how to load the extension, into any browser and as many as they like</p>
 
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext install [--browser=<name>] [--profile=<name>] [--data-dir=<dir>] [--exe=<path>] [--no-open] [--no-wait] [--timeout=5m] [--json]
+aos browser-ext install [--no-wait] [--timeout=5m] [--json]
 ```
 
 | flag | values | meaning |
 |---|---|---|
-| `--browser` | `<name>` | Optional |
-| `--profile` | `<name>` | Optional |
-| `--data-dir` | `<dir>` | Optional |
-| `--exe` | `<path>` | Optional |
-| `--no-open` |  | Optional |
 | `--no-wait` |  | Optional |
 | `--timeout` | `<5m>` | Optional. default 5m |
 | `--json` |  | Optional |
 
 ```sh
-aos browser-ext install --browser=chrome --profile=Work
-aos browser-ext install --browser=chrome --data-dir=~/aos-chrome   # a separate browser just for agents
+aos browser-ext install
+aos browser-ext install --no-wait   # only print the folder and the steps
 ```
 
 ### aos browser-ext listen
@@ -76,7 +69,7 @@ aos browser-ext install --browser=chrome --data-dir=~/aos-chrome   # a separate 
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext listen <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--count=<n>] [--timeout=<d>] [--follow] [--browser=<name>] [--profile=<name>] [--instance=<id>]
+aos browser-ext listen <js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>] [--count=<n>] [--timeout=<d>] [--follow] [--name=<name>]
 ```
 
 | flag | values | meaning |
@@ -88,9 +81,7 @@ aos browser-ext listen <js | - | --file=<f.js> | --recipe=<name>> [--input=<json
 | `--count` | `<n>` | Optional |
 | `--timeout` | `<d>` | Optional |
 | `--follow` |  | Optional |
-| `--browser` | `<name>` | Optional |
-| `--profile` | `<name>` | Optional |
-| `--instance` | `<id>` | Optional |
+| `--name` | `<name>` | Optional |
 
 ```sh
 aos browser-ext listen --recipe=clicks --tab=example.com --count=1
@@ -105,7 +96,7 @@ aos browser-ext listen --recipe=console --follow   # also on the pages the tab g
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext open <url> [--focus] [--no-wait] [--browser=<name>] [--profile=<name>] [--instance=<id>] [--json]
+aos browser-ext open <url> [--focus] [--no-wait] [--name=<name>] [--json]
 ```
 
 | flag | values | meaning |
@@ -113,32 +104,12 @@ aos browser-ext open <url> [--focus] [--no-wait] [--browser=<name>] [--profile=<
 | `<url>` | | Required positional argument |
 | `--focus` |  | Optional |
 | `--no-wait` |  | Optional |
-| `--browser` | `<name>` | Optional |
-| `--profile` | `<name>` | Optional |
-| `--instance` | `<id>` | Optional |
+| `--name` | `<name>` | Optional |
 | `--json` |  | Optional |
 
 ```sh
 aos browser-ext open https://example.com
-aos browser-ext open https://example.com --profile=Work --focus
-```
-
-### aos browser-ext profiles
-
-<p class="cmd-lead">List the browsers and profiles on this machine and which have the extension</p>
-
-Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
-
-```sh
-aos browser-ext profiles [--json]
-```
-
-| flag | values | meaning |
-|---|---|---|
-| `--json` |  | Optional |
-
-```sh
-aos browser-ext profiles
+aos browser-ext open https://example.com --name=work --focus
 ```
 
 ### aos browser-ext recipes
@@ -161,7 +132,7 @@ aos browser-ext recipes
 
 ### aos browser-ext status
 
-<p class="cmd-lead">Show the server, the connected browsers and the open listeners (starts nothing)</p>
+<p class="cmd-lead">Show the browsers by name, the server and the open listeners (starts nothing)</p>
 
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
@@ -179,19 +150,17 @@ aos browser-ext status --json
 
 ### aos browser-ext tabs
 
-<p class="cmd-lead">List the tabs of a browser: id, title, URL</p>
+<p class="cmd-lead">List the tabs of every connected browser: id, title, URL</p>
 
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext tabs [--browser=<name>] [--profile=<name>] [--instance=<id>] [--json]
+aos browser-ext tabs [--name=<name>] [--json]
 ```
 
 | flag | values | meaning |
 |---|---|---|
-| `--browser` | `<name>` | Optional |
-| `--profile` | `<name>` | Optional |
-| `--instance` | `<id>` | Optional |
+| `--name` | `<name>` | Optional |
 | `--json` |  | Optional |
 
 ```sh
@@ -200,23 +169,21 @@ aos browser-ext tabs --json
 
 ### aos browser-ext uninstall
 
-<p class="cmd-lead">Remove the extension from a browser profile, or everything with --all</p>
+<p class="cmd-lead">Remove the extension from a browser, or everything with --all</p>
 
 Under WSL / SSH: runs on the Windows host (the machine with the screen). [How the host works](../../host/)
 
 ```sh
-aos browser-ext uninstall [--browser=<name>] [--profile=<name>] [--instance=<id>] [--all]
+aos browser-ext uninstall [--name=<name>] [--all]
 ```
 
 | flag | values | meaning |
 |---|---|---|
-| `--browser` | `<name>` | Optional |
-| `--profile` | `<name>` | Optional |
-| `--instance` | `<id>` | Optional |
+| `--name` | `<name>` | Optional |
 | `--all` |  | Optional |
 
 ```sh
-aos browser-ext uninstall --browser=chrome --profile=Work
+aos browser-ext uninstall --name=work
 aos browser-ext uninstall --all
 ```
 

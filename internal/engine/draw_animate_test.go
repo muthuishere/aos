@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/muthuishere/aos/internal/engine/core"
+	"github.com/muthuishere/aos/internal/paint"
 )
 
 func animScene(t *testing.T, o DrawOptions) *drawScene {
@@ -99,9 +100,9 @@ func TestEntrancePose(t *testing.T) {
 }
 
 func TestTruncatePolyline(t *testing.T) {
-	pts := []vec{{0, 0}, {10, 0}, {10, 10}}
+	pts := []vec{{X: 0, Y: 0}, {X: 10, Y: 0}, {X: 10, Y: 10}}
 	got := truncatePolyline(pts, 15)
-	if len(got) != 3 || got[2] != (vec{10, 5}) {
+	if len(got) != 3 || got[2] != (vec{X: 10, Y: 5}) {
 		t.Errorf("truncate 15 = %v", got)
 	}
 	if truncatePolyline(pts, 0) != nil {
@@ -140,7 +141,7 @@ func TestPulseSchedule(t *testing.T) {
 	}
 	// The biggest ring still fits its window.
 	last := pa.frames[len(pa.frames)-1]
-	b := opaqueBounds(last)
+	b := paint.OpaqueBounds(last)
 	if b.Min.X <= 0 || b.Min.Y <= 0 || b.Max.X >= last.Rect.Max.X || b.Max.Y >= last.Rect.Max.Y {
 		t.Errorf("pulse ring clipped: %v in %v", b, last.Rect)
 	}

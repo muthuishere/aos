@@ -1,5 +1,15 @@
 # aos tab: browser and terminal tabs
 
+Contents:
+
+- Ids
+- Who answers (macOS)
+- Windows
+- The page inside a browser tab: read, type, click, watch
+- Accessibility close is best-effort
+- Errors
+- Windows Terminal tabs (Windows)
+
 A browser or a terminal is just a window *kind*; `tab` reaches inside it.
 macOS and Windows; Linux not yet (exit 2).
 

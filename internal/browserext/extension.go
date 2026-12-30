@@ -1,6 +1,6 @@
 // Package browserext is the browser side of `aos browser-ext` (ADR 0009): the
-// extension aos ships, where it is unpacked, which browsers and profiles this
-// machine has, the setup page, and the recipes.
+// extension aos ships, where it is unpacked, whether a browser runs, and the
+// recipes.
 package browserext
 
 import (
@@ -8,11 +8,9 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/muthuishere/aos/internal/appbridge"
@@ -28,7 +26,7 @@ const (
 	Origin = "chrome-extension://" + ExtensionID
 )
 
-//go:embed extension recipes setup.html
+//go:embed extension recipes
 var assets embed.FS
 
 func extensionFiles() map[string][]byte {
@@ -109,19 +107,3 @@ func WriteConfig(state string, port int, token string) error {
 
 // Remove deletes the unpacked extension.
 func Remove(state string) error { return os.RemoveAll(Dir(state)) }
-
-// SetupPage is the page a person follows to load the extension.
-func SetupPage(state, browser, profile string) ([]byte, error) {
-	page, err := assets.ReadFile("setup.html")
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(map[string]string{"folder": Dir(state), "browser": browser, "profile": profile, "id": ExtensionID})
-	if err != nil {
-		return nil, err
-	}
-	if !strings.Contains(string(page), "/*DATA*/null") {
-		return nil, errors.New("setup.html has no place for its data")
-	}
-	return []byte(strings.Replace(string(page), "/*DATA*/null", string(data), 1)), nil
-}

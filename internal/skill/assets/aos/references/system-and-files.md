@@ -1,5 +1,16 @@
 # System, files, processes and the rest of the machine
 
+Contents:
+
+- Destructive: ask the person first
+- Files
+- Clipboard
+- Running commands
+- Processes and services
+- Packages
+- Hardware and state
+- The tool itself
+
 None of these need a display unless marked, so they work the same over `ssh`
 on a headless server. Every one has `--help`; trust it over memory.
 
@@ -193,6 +204,7 @@ aos debug                  # diagnostic dump for a bug report
 aos debug tools            # which helper tools are installed
 aos completion zsh         # bash | zsh | fish
 aos skill show             # print this skill; skill path shows where it installs
-aos skill install · aos skill uninstall
+aos skill install · aos skill uninstall   # aos refreshes this skill by itself; AOS_NO_SKILL_AUTOINSTALL=1 stops that
+aos update --check         # is there a newer aos? `aos update` installs it
 aos webapp open https://app.slack.com   # URL in a chromeless app window (display)
 ```

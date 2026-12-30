@@ -38,12 +38,12 @@ func init() {
 		r.Add(&cli.Command{
 			Group: "code", Name: "",
 			Summary: "Discover operations and run JavaScript programs that call them in parallel; one process, only the final result returned",
-			Args:    "operations | describe <op> | capabilities --json | docs | check <prog.js> | run <prog.js|-> | eval '<expr>' | skill",
+			Args:    "operations | describe <op> | capabilities --json | docs | check <prog.js> | run <prog.js|-> [--input=<json>] [--json] | eval '<expr>' | skill",
 			Examples: []string{
 				"aos code operations",
 				"aos code describe capture-screenshot",
 				`aos code eval 'await ops["window-list"]({ args: ["--json"] })'`,
-				"aos code run prog.js",
+				`aos code run prog.js --input='{"app": "Notes"}' --json`,
 			},
 			Run: runCode,
 		})
@@ -57,6 +57,13 @@ func init() {
 var jsFiles embed.FS
 
 func runCode(c *cli.Ctx, args []string) error {
+	// "aos code run --help": the engine would take --help for a file name.
+	if n := len(args); n > 1 && (args[n-1] == "--help" || args[n-1] == "-h") {
+		if code := cli.Run(c, []string{"code", "--help"}); code != 0 {
+			return &cli.ExitError{Code: code}
+		}
+		return nil
+	}
 	eng := newCodeEngine(c)
 	cm := codemode.NewCLI(eng, "aos code")
 	cm.Stdin, cm.Stdout, cm.Stderr = c.Stdin, c.Stdout, c.Stderr

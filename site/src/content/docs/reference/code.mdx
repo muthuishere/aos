@@ -17,7 +17,7 @@ sidebar:
 Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/)
 
 ```sh
-aos code operations | describe <op> | capabilities --json | docs | check <prog.js> | run <prog.js|-> | eval '<expr>' | skill
+aos code operations | describe <op> | capabilities --json | docs | check <prog.js> | run <prog.js|-> [--input=<json>] [--json] | eval '<expr>' | skill
 ```
 
 | flag | values | meaning |
@@ -27,10 +27,11 @@ aos code operations | describe <op> | capabilities --json | docs | check <prog.j
 | `<prog.js\|->` | | One of these is required |
 | `<expr>` | | Required positional argument |
 | `--json` |  | One of these is required |
+| `--input` | `<json>` | Optional |
 
 ```sh
 aos code operations
 aos code describe capture-screenshot
 aos code eval 'await ops["window-list"]({ args: ["--json"] })'
-aos code run prog.js
+aos code run prog.js --input='{"app": "Notes"}' --json
 ```

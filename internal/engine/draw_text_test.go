@@ -57,7 +57,7 @@ func TestSubtitleFontFollowsContainerHeight(t *testing.T) {
 		}
 		return sc
 	}
-	big, small := plan(&m1).text.st.lineH, plan(&m2).text.st.lineH
+	big, small := plan(&m1).text.st.LineH, plan(&m2).text.st.LineH
 	if big <= small {
 		t.Errorf("1080-high monitor line %.1f should exceed 800-high %.1f", big, small)
 	}
@@ -70,8 +70,8 @@ func TestTextWrapsAndShrinksToTwoLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len(sc.text.st.lines); n > 2 && sc.text.st.lineH > 30 {
-		t.Errorf("%d lines at line height %.1f: should have shrunk", n, sc.text.st.lineH)
+	if n := len(sc.text.st.Lines); n > 2 && sc.text.st.LineH > 30 {
+		t.Errorf("%d lines at line height %.1f: should have shrunk", n, sc.text.st.LineH)
 	}
 }
 

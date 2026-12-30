@@ -42,6 +42,13 @@ tasks:
       - go test -short ./...
       - go run {{.PKG}} commands --check
 
+  skill-eval:
+    desc: Test the agent skill with real models (only on your machine; uses your claude account, and askx as the judge)
+    cmds:
+      - node test/skill/run.mjs --check-judge
+      - for: [haiku, sonnet]
+        cmd: node test/skill/run.mjs --model={{.ITEM}} {{.CLI_ARGS}}
+
   e2e:
     desc: Run the end-to-end suite against the machines in test/e2e/config.json
     deps: [cross, build]

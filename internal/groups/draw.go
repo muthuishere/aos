@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -71,6 +72,7 @@ func init() {
 					`aos draw bubble "Click Save" --app=Notepad --find=Save`,
 					`aos draw bubble "This is the cart" --at=1500,90 --position=bottom --detach`,
 					`aos draw bubble "Your files live here" --app=Finder --position=right --color=#fef3c7`,
+					"# Esc closes every bubble on screen (the app in front gets the key too); so do --duration and `aos draw stop`",
 					"# the card sits on the side with room (top first), the tail touches the target; exit 3 when --find does not find the window or the text",
 				},
 				Run: runDrawBubble,
@@ -415,11 +417,19 @@ func showDraw(c *cli.Ctx, prefix, args []string, opts engine.DrawOptions, set *a
 	}
 
 	stop := make(chan struct{})
+	end := sync.OnceFunc(func() { close(stop) })
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sig)
-	go func() { <-sig; close(stop) }()
+	go func() { <-sig; end() }()
 	opts.Stop = stop
+	if opts.Style == engine.DrawBubble {
+		down, closeKeys := escReader()
+		go func() {
+			defer closeKeys()
+			watchEsc(stop, down, end)
+		}()
+	}
 
 	placed := false
 	if set.Has("json") || engine.IsDrawChild() {

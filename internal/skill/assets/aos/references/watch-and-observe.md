@@ -1,5 +1,18 @@
 # Watching for changes, and seeing what was done
 
+Contents:
+
+- watch: react to the machine
+  - watch device: something was plugged in or removed
+  - watch camera / watch mic: is the person in a meeting?
+  - watch lock: locked, unlocked, asleep, awake
+  - watch display: a monitor is plugged in or removed
+  - watch battery: save work before it dies, start when it is full
+  - watch idle: is the person at the desk
+  - watch process: a build, render or download finishes
+  - Chaining: the watch is the condition, the agent is the action
+- obs: what this machine was asked to do
+
 ## watch: react to the machine
 
 Each `watch` command prints one JSON line per change and runs until stopped.
@@ -176,6 +189,7 @@ aos watch display                            # JSON line per monitor added or re
 aos watch battery --below=20 && <agent saves work>     # exit 0 once under 20%
 aos watch battery --until=full --timeout=3h             # charge finished (3 if not in 3h)
 aos watch battery --until=discharging                   # the charger was pulled
+aos watch memory --below=10GB && <agent acts>            # or --below=15%: available memory, of the machine aos runs on
 aos watch battery                                       # JSON line per plugged, unplugged, full, level
 ```
 
@@ -230,8 +244,8 @@ aos has no `--notify` or `--then`. A watch exits 0 when its condition is met,
 so the agent chains what happens next:
 
 ```bash
-# a Teams or Slack message from Muthu showed up (no notification API needed)
-aos watch window --app=Teams --match="Muthu" --new --timeout=1h && <agent reads and replies>
+# a Teams or Slack message from Priya showed up (no notification API needed)
+aos watch window --app=Teams --match="Priya" --new --timeout=1h && <agent reads and replies>
 aos watch window --app=Notes --gone="Syncing" --timeout=2m || echo "still syncing"
 ```
 

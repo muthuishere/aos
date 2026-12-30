@@ -1,312 +1,114 @@
 ---
 name: aos
 description: >
-  Drive the machine you are on — macOS, Windows or Linux — through one CLI:
-  windows, mouse and keyboard, screenshots, files, processes, shell commands, packages, network,
-  audio, clipboard, services, on-screen captions, and a LAN screen-share you can
-  watch from a phone. Trigger on: move/resize/focus a window, list windows or
-  monitors, take a screenshot, screenshot an app, click, type, press a key
-  combination, launch an app, open a URL, read/write/delete a file, run a command
-  and capture its output, install a package, check wifi or battery or volume,
-  lock or sleep the machine, list or kill a process, watch a file or the clipboard,
-  run something as a service,
-  show a caption on screen, share my screen on the LAN, what can this machine do,
-  snap a window to a half / quarter / third, N-way split, put an app on monitor 2,
-  apply / save a window layout, which monitor is active, read all the text of a window, find a button / menu /
-  text on screen, where is the Allow button, point at it, draw an arrow, show me
-  where to click, highlight / circle / box this, hide / black out / cover something
-  private on screen, open a terminal and run a command,
-  is this machine set up correctly, expose this machine to an agent over MCP,
-  record my screen, capture video, record a demo, screen recording with zoom,
-  product demo / explainer video with captions, bubbles, callouts, pointers and zoom,
-  cartoon characters, a story with people (shopkeeper, customer, programmer, lawyer, doctor, chef...), make a character talk,
-  annotate the screen, speech bubble, callout, overlay a label, an image or an SVG on the screen,
-  list tabs, find tab, switch tab, open tab, close tab, which terminal tab is in
-  this folder, type into a terminal tab, watch a tab, wait for text in a tab,
-  read a page, type into a page, click a button in a tab,
-  run JavaScript in a page of my own browser, scrape a page I am signed in to, listen for events in a page, set up the aos browser extension,
-  add my own aos command, extend aos, write an aos plugin or adapter,
-  wait until / tell me when: a build or process finishes, the network is back,
-  a monitor is plugged in, a USB drive or headset connects, the battery is low
-  or full, the person is idle or locked the screen, a call starts (camera or
-  mic busy), text appears in a tab, a window or a URL, a page changes,
-  what is eating my disk, is there a captive portal, a QR code to read or to
-  join wifi, serve this folder over HTTP, launch the app or focus it if open,
-  dark mode, brightness, bluetooth, now playing, do not disturb, notify.
-  For mail, Teams, WhatsApp or calendar events use apl, not aos.
+  Drives and watches the computer the person is using, on macOS, Windows and Linux.
+  Use when a task happens on their screen: arranging windows and tabs, clicking or
+  typing in an app without taking their focus, reading, pointing at or hiding
+  something, asking them to approve with buttons, speaking or reading aloud, captions,
+  recording a demo, sharing the screen with a phone. Use when something should happen
+  as soon as the machine or the person does something: a program or call ends, a page
+  changes, a device is plugged in, the battery is low, they leave or come back. Use for
+  the machine's own settings: sound, brightness, dark mode, wifi, sleep, lock. Use it
+  instead of osascript, screencapture, caffeinate and similar tools. Not for writing or
+  testing app code, and not for sending mail or chat messages.
 ---
 
 # aos
 
-> **Supersedes `window-ctl-skill`.** aos runs windowctl as its engine library,
-> so everything that skill did (window layout, zones, pointing, find, draw, the
-> visual loop) is here as `aos …` commands. If both skills are installed, use
-> this one; `windowctl` remains only as the library aos is built on.
+One command line for the machine, the same on macOS and Windows, and mostly on
+Linux. Run the commands in a shell; there is nothing to start first.
 
-One command surface over the machine, identical on macOS, Windows and Linux.
-You already have a shell, so just run these commands — there is nothing to start
-and nothing to connect to. (The same commands are also available over MCP for
-agents that want typed tools; either way it is one code path.)
+1. A whole job? Take it from "Ready to run". Else find the task under "Guides" and read
+   that guide.
+2. Check a command that you did not get from there with `aos <group> --help` or
+   `aos <group> <command> --help`. An unknown flag is an error, so do not guess.
+   `aos commands` lists everything this machine can run: look there before you say
+   that aos cannot do something, or use another tool for it.
+3. Run it, and read the exit code.
 
-## Principles
+## Ready to run
 
-- **aos is primitives.** Small, composable commands. It never decides for you.
-- **A watch is a condition.** `aos watch ...` exits **0** when its condition is
-  met and **3** on `--timeout`. It does not alert and has no `--then`: you do the
-  alerting and the next step (`watch ... && <next>`, `|| <timeout path>`).
-- **Cross-platform or not shipped.** A feature ships only if it works on macOS
-  and Windows (Linux is optional); `commands --all` marks the exceptions.
-- **Mail, Teams, WhatsApp and calendar events are apl's job**, not aos's. aos
-  watches the machine (windows, tabs, URLs, processes, network, power, devices).
+Tested with this version: run them as they are, with no `--help` and without reading
+the program first. The programs are in `assets/scenarios/` next to this file:
+`aos code run <this folder>/assets/scenarios/NAME.js --input 'JSON' --json`
 
-## The one rule
+| job | NAME | input |
+|---|---|---|
+| ask with buttons, run a command only on Allow; Block or no answer in 60 s: `allowed` is false and nothing ran | `approve-and-run` | `{"command": ["docker", "image", "prune", "--force"], "timeout": "60s"}` |
+| run something long, then notify and say how it ended | `tell-when-done` | `{"command": ["npm", "test"], "name": "Tests", "speak": true}` |
+| fill an app's fields by label, focus untouched | `fill-form` | `{"app": "Contacts", "fields": {"Name": "Jane Doe"}}`; `"submit": "Save"` only if asked |
+| explain an app with bubbles and voice | `guided-tour` | `{"app": "Calculator", "steps": [{"find": "7", "say": "a digit"}]}` |
+| record a narrated demo (ask first) | `record-demo` | `{"app": "Calculator", "monitor": 2, "out": "/tmp/demo.mp4", "steps": [{"say": "I press seven", "click": "7"}]}`; also `"type": "text"` |
+| two apps side by side for a call | `call-setup` | `{"left": "Google Chrome", "right": "Notes", "monitor": 1, "volume": 40, "save": "/tmp/before.json"}` |
+| why is the machine slow | `machine-health` | `{"top": 5}` |
+| a script in every browser with that page | `browser-every` | `{"tab": "example.com", "script": "document.title"}` |
+| collect data from many pages, signed in | `browser-scrape` | `{"urls": ["https://example.com/a"], "script": "document.title", "waitFor": "main", "name": "work"}` |
 
-**Ask the binary, do not guess.** The catalogue is machine-readable and always
-current:
+Script in one page, whichever browser or profile has it: `aos browser-ext exec 'document.title' --tab=example.com`.
+One-line jobs ("when the call is over, start X") and how to change a program:
+[scenarios](assets/scenarios/index.md).
 
-```bash
-aos commands            # what this machine can run right now
-aos commands --json     # the same, parseable, with needs_display + platforms
-aos <group> --help      # a group's commands
-aos <group> <cmd> --help
-```
+## Rules
 
-If a command is not in `commands`, it does not exist here. Do not invent flags —
-`--help` lists the real ones, and an unknown flag is rejected rather than ignored.
+- **Name the window; leave the person's focus alone.** They are usually working
+  in another window. `key type --app=X "text"` and `mouse click --app=X --find=Save`
+  act on a covered window without moving the pointer. A bare `key type` goes
+  wherever they are typing, and `mouse click X Y` takes their pointer. Use
+  `--force` and `--focus` only when they asked for that.
+- **Ask before you end, delete or change something of theirs** that they did not ask you
+  to. "Stop what is on port 3000" is the yes; look first what it is, and ask when it is
+  not what they would expect. This is about `process kill`,
+  `file delete`, `pkg remove` / `upgrade`, `service remove`, `system restart` /
+  `shutdown` / `logout`, and before you record the screen or the microphone.
+- **Their answer is theirs.** Never press a button of `show notice` yourself, and name
+  the button that means yes in `--needs-all`, so that nobody approves a text they
+  cannot see whole.
+- **Never put the screen on a public address** without a yes each time;
+  `remote share` stays on the local network.
+- **aos waits, you act.** `watch` ends when its condition is met; chain the next
+  step: `aos watch battery --below=20 && ./save.sh`. Give it a `--timeout`.
 
-## Never take the person's focus
+## Exit codes
 
-Someone is usually working at this machine while you drive it. **Always target
-a window by name and act through accessibility; never through focus or bare
-coordinates, unless the owner asked for exactly that.**
+| code | meaning | do |
+|---|---|---|
+| 0 | it worked, or the condition was met | |
+| 1 | it failed, or the answer is no (`battery present` on a desktop) | read the message |
+| 2 | not possible here: no screen, or not on this system | on a Linux server: `aos headless start --wm` |
+| 3 | not found, or a `watch` or `show notice` ran out of time | retry with a name from the message |
+| 4 | several match | pick one from the list, for example with `--id` |
+| 5 | it needed the focus or the pointer and the person was busy | use the form with `--app`, or try again later |
+| 6 | the person has to do something first | tell them what; do not retry |
 
-- Type: `key type --app=Notepad "text"` / `key press enter --title=T`. That puts
-  the text into that window without focusing it (macOS posts to the process;
-  Windows uses EM_REPLACESEL or UIA SetValue). Never use a bare `key type`, which
-  types into whatever has focus (it warns on stderr).
-- Click: `mouse click --app=X --find=Save` (AXPress / UIA Invoke, Toggle,
-  Select, ExpandCollapse; no pointer move, and it works when the window is
-  covered). Never use `mouse click X Y`.
-- Read: `window text --app=X`, `find --app=X --text=T`. Neither raises the
-  window; `--raise` (needed only to OCR a covered window) opts in.
-- Focus-free first, then the foreground: when a window has no focus-free
-  route (Paint, a WinUI app with no editable field, Chrome keystrokes on macOS),
-  `key type --app` / `mouse click --find` take the foreground for the moment
-  they need it and hand the front window and the pointer back afterwards.
-- Polite: anything that takes focus or moves the pointer first **waits** while
-  the person is typing or moving the mouse (idle 5 s), up to 60 s
-  (`AOS_POLITE_WAIT`), and only then gives up with **exit 5**. `--force` /
-  `AOS_FOCUS=allow` skip the wait; use them only when the owner asked.
-- `aos obs focus` lists every focus-taking call and the agent behind it.
+## Guides
 
-## Read the exit code
+| task | starts with | read |
+|---|---|---|
+| place windows, layouts, monitors, brightness, dark mode | `window move Chrome --zone=1A`, `window list` | [windows-and-layout](references/windows-and-layout.md) |
+| click, type, screenshot, open an app | `key type`, `mouse click`, `capture screenshot --app=X`, `launch X --or-focus` | [automation](references/automation.md) |
+| find a button, read a window or an image | `find --app=X --text=Allow`, `window text X`, `ocr shot.png` | [find](references/find.md) |
+| browser and terminal tabs, and the page in one | `tab list --json`, `tab read`, `tab send` | [tabs](references/tabs.md) |
+| JavaScript in a page of their own browser | `browser-ext exec`; try `tab` first, this needs a setup by the person | [browser-ext](references/browser-ext.md) |
+| point at, label or hide something on screen | `draw --app=X --find=Allow`, `draw bubble`, `draw cover` | [draw](references/draw.md) |
+| ask the person with buttons | `show notice "Run this?" --code=CMD --button=no=Block --button=yes="Allow once" --needs-all=yes --timeout=60`; only `yes` means yes | [show](references/show.md) |
+| tell the person that something is done | `notify "Build finished" "212 tests green"` | [system-and-files](references/system-and-files.md) |
+| speak, caption, listen | `say "done"`, `subtitle show`, `listen --until=silence` | [speech](references/speech.md) |
+| wait for something, or see what aos did | `watch process`, `watch tab`, `watch camera`, `obs audit` | [watch-and-observe](references/watch-and-observe.md) |
+| record a demo | `capture video start smart` | [recording-a-demo](references/recording-a-demo.md), flags in [capture-video](references/capture-video.md) |
+| cartoon characters that tell a story | `draw character priya` | [storytelling](references/storytelling.md) |
+| files, sharing a folder, programs, packages, services, clipboard, sound, media, network, disk, trash, power | `serve files DIR --lan`, `exec capture -- CMD`, `process list`, `disk top`, `audio volume 40` | [system-and-files](references/system-and-files.md) |
+| several steps in one call | `batch steps.yaml` | [batch](references/batch.md) |
+| several steps with logic between them | `code run prog.js`; ready ones in [scenarios](assets/scenarios/index.md) | [code](references/code.md) |
+| screen on a phone, Linux without a screen, MCP | `remote share`, `headless start --wm`, `serve mcp` | [remote-headless-mcp](references/remote-headless-mcp.md) |
+| inside WSL, or over SSH | the same commands; they act on the person's screen | [host-wsl-ssh](references/host-wsl-ssh.md) |
+| blank screenshots, "permission denied" on a Mac | `doctor`, `permission check` | [permissions](references/permissions.md) |
+| add a command of your own | `adapters example --write` | [extending](references/extending.md) |
 
-- **0** — worked.
-- **1** — ran and failed, or a deliberate "no": `battery present` on a desktop,
-  `network wifi` on ethernet, `remote url` with nothing running. Often not an error.
-- **2** — refused before doing anything: the command needs a display this machine
-  lacks, or is not supported on this platform. The message says which.
-- **3** — not found, or a watch timed out: `find` / `draw --find` could not find
-  the window or the text; `tab focus` / `tab close` found no matching tab;
-  `watch ... --timeout` ran out before its condition was met.
-  The message lists the closest labels it did see; retry with one of them.
-- **4** — several match (tabs, browsers) and aos will not guess: the message lists them.
-- **5** — gave up politely: the command needed focus or the pointer and the
-  person kept using the machine for the whole wait (60 s). Use the targeted form,
-  or retry later.
-- **6** — a person has to do something first: `browser-ext` needs its extension
-  loaded, the browser running, or "Allow user scripts" turned on. Tell them; do not retry.
+## Easy to get wrong
 
-Exit 2 on Linux is fixable: `aos headless start --wm` provides a virtual
-display, and later commands adopt it automatically. On macOS and Windows it means
-there is no logged-in session and the desktop commands cannot work at all.
-
-## By intent
-
-| you want to | run |
-|---|---|
-| tell a story with characters | `draw character priya`, `draw character --role=lawyer --gender=woman`, `--frame=talk`; see references/storytelling.md |
-| read text in an image file | `ocr shot.png` (`--json` for boxes) |
-| see the machine | `system info`, `doctor`, `display list`, `network status`, `battery status` |
-| find a window | `window list`, `window list --app=Chrome`, `window list --json` |
-| place a window | `window move Chrome --zone=1B` · `--at=x,y,w,h` · `--monitor=2` · `window resize Chrome --w=900 --h=500` |
-| save / restore a layout | `window save P` captures every window · `window arrange P` (or `-` for stdin JSON) puts them back |
-| tabs (browsers, terminals) | `tab list --json` (id, title, url, cwd) · `tab focus --url=github.com/x` · `tab open URL --app=Chrome` · `tab open --app=Ghostty --cwd=D --command=C` · `tab send --id=ID --text=T` · `tab close --id=ID` (exit 3 = no such tab) |
-| the page in a browser tab | `tab read --id=ID` (markdown, refs like `[e8] Send (button)`) · `tab type --id=ID --element=e7 --text=T --enter` · `tab click --id=ID --find=Send` · `watch tab --id=ID --match=T --timeout=5m` (no focus taken; `--url=web.whatsapp.com` or `--title=T` instead of `--id`) |
-| focus / wait | `window focus Chrome` · `launch Chrome --wait` · `window wait Chrome --timeout=5000` |
-| capture | `capture screenshot` · `--monitor=2` · `--app=Chrome` · `--region=x,y,w,h` · `--out=path` · redact in the file: `--cover=x,y,w,h` · `--cover-app=Preview` · `--cover-find=ghp_` (fail closed: exit 3 / 1 and no file if a cover cannot be placed) |
-| read all text of a window | `window text Chrome` · `window text --focused --max-chars=4000` · `--json` (role, value, bounds) · `--source=ocr` (AX/UIA/AT-SPI first, OCR fallback) |
-| find a control by name | `find --app=X --text=Allow --role=button --json` → Bounds + Center (exit 3 = not there) |
-| point the human at it | `draw --app=X --find=Allow --text="Click Allow"` · `draw --at=x,y` · `--rect` · `--mouse` · `--detach` + `draw stop` · `--preview=out.png` |
-| explain on screen | `draw bubble "Click Save" --app=Notepad --find=Save --detach` — a speech bubble with a tail pointing at a window, found text, a point or a rect (`--position=top\|bottom\|left\|right`); `draw image logo.svg --position=top-right --width=160` shows a PNG / JPEG / GIF / WebP / SVG anywhere on screen (SVG: shapes and paths, no text; `-` reads stdin); both click-through, recorded by `capture video`; `draw stop` removes them |
-| hide something on screen | `draw cover --app=Preview --detach --id=scan` (whole window, follows it) · `--rect=0,0,40%,100%` inside it · `--find=ghp_` · `--color=#1e40af --text="Hidden"` · `--preset=private` · `--block-input` · `draw cover list` / `update --id` / `stop --id` |
-| click and type | `mouse move X Y` · `mouse click X Y --double` · `key type "text" --app=TextEdit --verify` (focus-free; `--focus` to force focus) · `key press enter --app=TextEdit` · `mouse click --app=Calculator --find=7` |
-| files | `file read P --lines=10:40` · `file write P text` · `file list D --json` · `file stat P` · `file delete P --recursive` |
-| run something | `exec capture -- <cmd>` (JSON: stdout, stderr, exit) · `exec run` (streams) · `exec shell "a \| b"` |
-| running processes | `process list --json` · `process find X` · `process kill <pid\|name>` — kill by name refuses when ambiguous |
-| packages | `pkg install X` · `search` · `list` · `upgrade` — one verb set over brew, winget, scoop, choco, apt, pacman, yay, dnf |
-| keep it running | `service create NAME --autostart --now -- <cmd>` · `start` · `status` · `stop` · `remove` · `list` |
-| tell the human | `subtitle show "what I am doing" --seconds=10 [--app=Safari]` — a film-style caption that never steals focus; `draw text "..." --position=top` for a label |
-| speak | `say "build finished"` speaks AND shows it as a subtitle while it plays (`--no-subtitle` for voice only; macOS `say`, Windows SAPI/OneCore voices over COM) · `say "text" -- key type --app=Notepad "hi"` speaks AND acts, waits for both (exit = the command's) · `say "..." --async` then `say wait` / `say stop` · `say voices` · `say "..." --out=x.mp3` · `subtitle show "..." --say` (caption that speaks) |
-| hear | `listen --until=silence` prints what was said into the microphone (ffmpeg records, a speech-to-text server turns it into words; default a Whisper server on this machine) · `listen --until=stdin --json` for push to talk · `listen --file=memo.wav` · details in references/speech.md |
-| many steps at once | `batch demo.yaml` (or inline: `batch '[launch: calc, parallel: [say: seven, click: Calculator Seven]]'`) — YAML steps in order, `parallel:` runs together; the whole file is checked first (`batch --check`); verbs: `batch verbs` |
-| many steps with logic, results feeding the next call, or parallel reads | `code run prog.js --json` / `code run - --input '{...}' --json` — ONE JavaScript program; import ready recipes first (`aos code modules`: `aos:layout` tile/sideBySide, `aos:ui` openApp/waitForText/clickThenExpect, `aos:snapshot` snapshot/shotEach), else call commands as `ops["window-list"]({})` (batch verb names); `Promise.all` for parallel; results are the parsed JSON (failures throw: try/catch); only the final value returns; `code check` first; no exec/shell; `references/code.md` |
-| let them watch | `remote share --monitor=2` — prints a LAN URL; the person opens it on a phone |
-| record a demo | ASK FIRST (monitor, audio), then `capture video start smart --monitor=N --audio=mic` … `capture video stop` → `<out>.final.mp4`; follow `references/recording-a-demo.md` |
-| run JavaScript in a page of the person's browser, signed in as them | `browser-ext exec 'document.title' --tab=example.com` · `--file=f.js` · `--recipe=tables` · `browser-ext open URL` · `browser-ext listen --recipe=clicks --count=1` (needs a one-time setup by the person; try `tab` first; `references/browser-ext.md`) |
-| wait for a condition | `watch process --name=X --exit` · `watch network --until=online` · `watch tab --url=U --match=T --reload=30s` · `watch window --app=A --match=T` · `watch url U --match=T` · `watch idle --for=10m` · `watch lock --until=unlocked` · `watch battery --below=20` · `watch memory --below=10GB` · `watch display --until=added` · `watch device --until=added` · `watch camera --until=free` (all exit 0 when met, 3 on `--timeout`; chain with `&&`; `references/watch-and-observe.md`) |
-| react to changes | `watch clipboard --max=1` · `watch window --max=1` · `watch file P --recursive --max=1` — one JSON line per event |
-| disk and network facts | `disk top` (what fills the disk) · `disk list` · `network captive-portal` · `network wifi-qr` · `network speed` · `network public-ip` |
-| QR codes | `capture qr FILE` / `--monitor=N` to read · `network wifi-qr` to show one |
-| share a folder | `serve files DIR [--lan] [--for=10m]` — read-only HTTP; `--lan` adds a token for a phone |
-| open or raise an app | `launch Slack --or-focus` raises its open window, else launches |
-
-`--app` and `--title` both select a window; a bare word is treated as an app name
-and falls back to matching the title, so `window focus Chrome` works everywhere.
-
-## Deeper references
-
-`references/commands.md` is the complete, generated index of every public
-command with usage and examples. Load the guide that matches the intent:
-
-| task | read |
-|---|---|
-| windows, monitors, zones, layouts | `references/windows-and-layout.md` |
-| visual loop, terminals, screen sharing rules | `references/automation.md` |
-| find a control by its text; read all text of a window | `references/find.md` |
-| browser and terminal tabs: list, switch, open, type into, close; read, type into and click a page, wait for text | `references/tabs.md` |
-| run scripts in pages of the person's own browser, listen for page events, recipes, set the extension up | `references/browser-ext.md` |
-| point at / label things on screen, hide private things | `references/draw.md` |
-| speak, with a subtitle in step | `references/speech.md` |
-| run many steps from YAML (batch) | `references/batch.md` |
-| one program that calls many aos commands, in parallel, with logic (code mode) | `references/code.md` |
-| record a demo (the full playbook) | `references/recording-a-demo.md` |
-| `capture video` flags, camera modes, events format | `references/capture-video.md` |
-| files, clipboard, exec, processes, services, packages, audio, battery, network, system power (which need a yes) | `references/system-and-files.md` |
-| wait for a tab, window text, URL, network, idle, lock, process, battery, monitor, device, camera or mic; clipboard / file changes; audit what ran | `references/watch-and-observe.md` |
-| LAN share, headless Linux display, MCP server | `references/remote-headless-mcp.md` |
-| add your own commands (adapters, plugins) | `references/extending.md` |
-| WSL → Windows desktop, SSH → the person's laptop (the host) | `references/host-wsl-ssh.md` |
-| macOS Accessibility + Screen Recording | `references/permissions.md` |
-
-## Screenshots are for looking, not just saving
-
-`capture screenshot --app=X --out=/tmp/x.png` prints the captured rect
-(`900x500+100+100`). Read the PNG back to see what is on screen before clicking —
-that rect is how image coordinates become click coordinates: global = origin + pixel.
-
-## Things that will bite you
-
-- **Destructive commands need a yes first**: `system restart` / `shutdown` /
-  `logout`, `process kill`, `file delete`, `pkg remove`, `service remove`.
-  See `references/system-and-files.md`.
-- **`exec capture` runs a program, not a shell.** `echo` is a builtin on Windows;
-  use `exec capture -- cmd /c echo hi`, or `exec shell` when you want pipes and
-  globs. Put `--` before the child command so its flags are not read as ours.
-- **`launch` passes unknown flags to the app**, on purpose. Only `--wait` is ours.
-- **A blocking command may not return**: `watch`, `remote share`, `serve mcp`,
-  `serve files`. Give a watch a condition and `--timeout`, or `--max=N`, or run
-  it in the background. A watch with a condition returns by itself (0 or 3).
-  They are deliberately absent from the MCP tool list.
-- **Public screen sharing needs an explicit yes.** `remote share` is LAN-only.
-  Anything that puts desktop control on a public URL (e.g. `windowctl remote
-  --tunnel`) must be confirmed by the human every time, after saying plainly
-  what it exposes.
-- **`draw` blocks** for its `--duration` (default 8 s) unless `--detach`; clean
-  up detached drawings with `draw stop`.
-- **`file delete` refuses** a filesystem root, `$HOME`, and system directories like
-  `/etc`. That is a guard, not a bug. Directories need `--recursive`.
-- **Nothing is silently unavailable.** A command that cannot run here still appears
-  in `commands --all`, marked, and explains itself when invoked.
-
-## Checking the machine
-
-```bash
-aos doctor          # clipboard round trip, real screenshot, window backend,
-                           # permissions, package manager — each with a fix
-aos update --check  # is a newer aos out? `aos update` installs it (old binary kept as aos.old)
-```
-
-On macOS, denied permissions are the usual cause of blank screenshots or failing
-input: `aos permission request`.
-
-## Driving a different machine
-
-Nothing here is tied to a connection, so any machine you can `ssh` to and that
-has the binary works the same way — same commands, same exit codes:
-
-```bash
-ssh server aos system info
-ssh server aos exec capture -- systemctl is-active nginx
-ssh server 'curl -fsSL https://raw.githubusercontent.com/muthuishere/aos/main/install.sh | sh'
-```
-
-A server has no display, so the desktop commands there exit 2 with that reason.
-On Linux, `ssh server aos headless start --wm` gives it one and later commands
-adopt it. The audit trail lives on the machine that ran the command, so
-`ssh server aos obs audit` is how you see what happened *there*.
-
-## When the screen is on another machine (WSL, SSH)
-
-Screen commands (`window`, `tab`, `display`, `mouse`, `key`, `find`, `draw`,
-`subtitle`, `capture`/`screenshot`, `clipboard`, `launch`, `open`, `webapp`,
-`audio`, `remote share`, `lock`/`sleep`, ...) run on the **host**: the machine
-whose screen the person sees. Everything else (`exec`, `file`, `process`,
-`pkg`, `system info`, ...) runs where you are. Output and exit codes are the
-same either way; `aos doctor` shows a `host:` line. Full setup and
-fixes: `references/host-wsl-ssh.md`.
-
-- **WSL**: the host is Windows. aos runs `aos.exe` from `%LOCALAPPDATA%\aos`
-  (install.sh inside WSL puts it there) and translates paths, so
-  `aos screenshot --out=~/s.png` lands in WSL.
-- **SSH**: on the person's machine run `aos serve mcp --socket=~/.aos/serve.sock`
-  and add `RemoteForward /tmp/aos-%r.sock %d/.aos/serve.sock` to that host's
-  entry in `~/.ssh/config` (`%d` = home; ssh does not expand `~` there). Files given with `--out` come back over the socket;
-  streams (every `watch`, `serve files`, `remote share`) and local input files are refused with a reason.
-- Override with `--host=local|windows-host|<socket>`, `AOS_HOST`, or
-  `host = ...` in `~/.config/aos/config`. If the host cannot be reached the
-  command fails with the fix; it never quietly acts on the wrong screen.
-
-## Serving it to another agent
-
-```bash
-aos serve mcp        # prints the URL and a per-run token; both are needed
-```
-
-The server refuses any request without the token, as a bearer header or `?t=`.
-Loopback is not a permission. `AOS_MCP_TOKEN` pins one across restarts.
-
-GUI tools are exposed only when the machine has a display (`--gui=on|off|auto`),
-because offering a tool that cannot run is worse than not offering it.
-
-## Adding commands
-
-Two ways, both discovered automatically and both exposed over MCP:
-
-- **Adapter** — JSON in `~/.config/aos/adapters/`, wrapping a command line.
-  `aos adapters example --write` writes a starter.
-- **Plugin** — any executable named `aos-<group>-<name>` on PATH, describing
-  itself in `# aos:summary=` comment headers.
-
-Neither can shadow a built-in command. Full guide: `references/extending.md`.
-
-## What was asked of this machine
-
-```bash
-aos obs audit --since=24h   # what was run, oldest first — the audit trail
-aos obs focus               # who took (or was refused) focus / the pointer, and which agent
-aos obs audit --source=mcp  # only what agents asked for
-aos obs summary             # is this being used, and by what
-aos obs stats               # p50/p95 and failure rate per route
-aos obs export              # OTLP JSON
-```
-
-Spans record the route, exit code, duration and the *count* of arguments — never
-their contents.
-
-## The skill keeps itself current
-
-Every aos command (except `skill install/uninstall` and help) checks that this
-skill is installed and matches the binary, and refreshes it if not, saying so in
-one stderr line. `AOS_NO_SKILL_AUTOINSTALL=1`, or `aos skill uninstall`, turns
-that off; `aos skill install` turns it back on.
+- `exec capture` runs a program, not a shell: use `exec shell "a | b"` for pipes,
+  and put `--` before the program.
+- `draw` blocks for its `--duration` (8 s) unless you add `--detach`; then
+  `draw stop` removes it.
+- `watch`, `remote share`, `serve` and `show notice` block, so they are not MCP tools.
+- `launch` passes flags it does not know on to the app.

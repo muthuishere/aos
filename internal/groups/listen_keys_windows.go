@@ -9,6 +9,11 @@ func vkDown(vk uintptr) bool {
 	return r&0x8000 != 0
 }
 
+// escReader reads whether Esc is down now.
+func escReader() (down func() (bool, error), stop func()) {
+	return func() (bool, error) { return vkDown(0x1B), nil }, func() {}
+}
+
 // holdState reads the keyboard as it is now: no hook, nothing taken from other apps.
 func holdState(key string) (mods uint8, down bool, err error) {
 	for vk, m := range map[uintptr]uint8{0x11: modCtrl, 0x12: modAlt, 0x10: modShift, 0x5B: modCmd, 0x5C: modCmd} {

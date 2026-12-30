@@ -1,5 +1,15 @@
 # aos capture video: record the screen, get a zoomed cut
 
+Contents:
+
+- Safety: never record without asking
+- Modes (the positional after `start`)
+- Flags
+- While recording
+- Stop and re-render
+- The events file (open format)
+- Setup
+
 The person does the demo and talks; aos records the screen with ffmpeg, logs
 what happened, and on stop renders a cut where the camera follows the action.
 

@@ -1,5 +1,15 @@
 # aos draw: point at things on the human's screen
 
+Contents:
+
+- Text labels and subtitles (no arrow)
+- Speech bubbles (a callout with a tail)
+- Pictures and SVG on screen
+- Look
+- Recipe: verified pointing
+- Recipe: hide something before a screenshot or recording
+- Rules
+
 When the human must do something themselves (click Allow, pick a menu item),
 draw a big arrow with a sign instead of describing where to look. Click-through,
 never steals focus, ends by itself, needs no admin rights and no macOS
@@ -87,6 +97,10 @@ aos draw stop            # remove every detached drawing before the next step
 override with `--text-color`), `--size=S|M|L|XL`, `--max-width=<px|N%>` wraps long
 text. Exit 3 when `--find` does not find the window or the text.
 
+The person can press Esc to close every bubble on screen (exit 0, like the end of
+`--duration`). The key is only read, so the app in front gets it too. Arrows, labels
+and covers do not react to Esc.
+
 ## Pictures and SVG on screen
 
 `aos draw image <file | ->` shows a PNG, JPEG, GIF, WebP or SVG on screen,
@@ -120,9 +134,7 @@ zigzag = urgent; spiral = impossible to miss; green = "yes, this one". Several
 `--detach` drawings make numbered steps ("1. ...", "2. ..."); each new sign
 keeps clear of the live ones.
 
-Defaults: `~/.config/aos/draw.json` (`$AOS_CONFIG` overrides). If that file is
-absent, the legacy `$WINDOWCTL_CONFIG` / `~/.config/windowctl/fontconfig.json`
-is read instead.
+Defaults: `~/.config/aos/draw.json` (`$AOS_CONFIG` overrides).
 `aos draw config` shows it, `aos draw config --init` creates it,
 `aos draw fonts` lists font names.
 

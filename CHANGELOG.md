@@ -2,6 +2,21 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## v0.26.0 - 2026-12-30
+
+- `aos show notice`: a card with up to four buttons that waits and prints the ID of the pressed one, `timeout` or `closed` (exit 3), for a script or agent that has to ask the person at the screen. It takes no focus, follows light and dark mode, and shows `--code` as it is, with hidden characters written out. `--needs-all=<id>` leaves that button out when the text cannot be shown whole and keeps it off for the first second. `--handler=<program> [-- <args>]` starts a program with the answer, where aos was called. macOS and Windows; from WSL it shows on the Windows desktop.
+- The same as a Go library without cgo: `github.com/muthuishere/aos/show` (`Ask`, `Open`, `Close`, `On`). See docs/adr/0011-show-notice.md.
+- `aos draw bubble`: pressing Esc closes every bubble on screen, on macOS, Windows and Linux (X11). The key is only read, so the app in front gets it too. An Esc that was already down when the bubble opened does not count.
+- The agent skill is much smaller: a description of about 700 characters instead of 2,758 (the format allows 1,024, and Claude Code cut the rest off), a short `SKILL.md` that names one guide per task, and no copy of the command list, since `aos <group> --help` has it. A test keeps it small, and `test/skill` checks it with real models.
+- The skill has scenarios (`assets/scenarios/index.md`): finished command lines for common jobs, and nine small programs for `aos code run`, among them approve-and-run, fill-form, record-demo, and a script in every browser.
+- `aos browser-ext`: one extension folder for every browser and profile, and each goes by a **name** you give it in the popup: `--name=work`. **Changed:** `install` takes no browser or profile, and `--browser`, `--profile` and the `profiles` command are gone (`status` lists the names; `--instance=<id>` still works, with 8 characters or more). `open` no longer starts a closed browser.
+- With several browsers connected, `exec` and `listen` find the one that has the `--tab` by themselves. `tabs` lists the tabs of all of them; its JSON has `instance`, `browser` and `name`. Two browsers with a matching tab are still exit 4.
+- The browser extension has a popup on its toolbar icon: whether this browser is connected, Connect now, **Connect only when I click**, and its name. The same page opens once when the extension was loaded.
+- Without a server the extension looks for it less and less often (3 s up to once a minute), so the browser can free its memory in between. The first `browser-ext` command after a long pause can wait up to a minute; it says so.
+- `aos code run --help` shows the usage instead of looking for a file with that name, and the usage names `--input`.
+- `aos <group> --help` puts the summary under each command instead of in a far column.
+- Not done for `show`: Linux; over SSH; Tamil, Hindi, Arabic and colour emoji come out as `\u{...}`; VoiceOver and Narrator were not tried; from WSL it was tested with a stand-in only.
+
 ## v0.25.0 - 2026-12-29
 
 - A Go library: `github.com/muthuishere/aos/events` follows memory, battery, network, screen lock, idle and wake in one process (`Parse`, `Forms`, `Check`, `Watch`), and posts native notifications (`Notify`). No cgo, on macOS, Windows and Linux. The `battery`, `power`, `notify` and idle commands now use it. See docs/adr/0010-public-events-package.md.

@@ -238,7 +238,7 @@ func resolveDrawTarget(a Adapter, o DrawOptions) (frect, bool, Monitor, error) {
 	}
 	c := t.center()
 	if isPoint {
-		c = vec{t.X, t.Y}
+		c = vec{X: t.X, Y: t.Y}
 	}
 	for _, m := range ms {
 		if c.X >= float64(m.X) && c.X < float64(m.X+m.Width) && c.Y >= float64(m.Y) && c.Y < float64(m.Y+m.Height) {
@@ -345,7 +345,7 @@ func planDrawWith(a Adapter, opts DrawOptions) (*drawScene, error) {
 	// Work in surface-local units from here on.
 	local := frect{target.X - float64(mon.X), target.Y - float64(mon.Y), target.W, target.H}
 	bounds := frect{0, 0, float64(mon.Width), float64(mon.Height)}
-	face, err := loadSignFont(opts.Font)
+	face, err := loadTextFont(opts.Font, "bold")
 	if err != nil {
 		return nil, err
 	}

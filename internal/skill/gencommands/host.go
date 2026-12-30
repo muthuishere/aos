@@ -1,4 +1,11 @@
+// Package gencommands renders the part of the skill that comes from the command
+// registry: the table of what runs on the host. The commands themselves are not
+// copied into the skill; `aos <group> --help` has them.
+//
+// Regenerate with: go generate ./internal/skill/...
 package gencommands
+
+//go:generate go run ./cmd ../../..
 
 import (
 	"fmt"

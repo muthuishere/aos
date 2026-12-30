@@ -8,14 +8,15 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/muthuishere/aos/internal/appbridge"
@@ -32,7 +33,7 @@ const (
 
 	exitNoTab        = 3 // no such tab, or a --timeout was reached
 	exitNeedsPerson  = 6 // the extension is not there, or may not run scripts
-	browserTarget    = "[--browser=<name>] [--profile=<name>] [--instance=<id>]"
+	browserTarget    = "[--name=<name>]"
 	browserScriptArg = "<js | - | --file=<f.js> | --recipe=<name>> [--input=<json>] [--tab=<id|text>]"
 )
 
@@ -40,44 +41,37 @@ const (
 // server is up again.
 var browserExtWait = 8 * time.Second
 
+// browserExtTell is when a command says that it is waiting for a browser.
+var browserExtTell = 4 * time.Second
+
 func init() {
 	register(func(r *cli.Registry) {
 		r.Describe("browser-ext", "Run scripts in the pages of your own browser, through the aos extension")
 		r.Add(
 			&cli.Command{
 				Group: "browser-ext", Name: "install",
-				Summary: "Guide a person through loading the extension into one browser profile (once)",
-				Args:    "[--browser=<name>] [--profile=<name>] [--data-dir=<dir>] [--exe=<path>] [--no-open] [--no-wait] [--timeout=5m] [--json]",
-				Examples: []string{
-					"aos browser-ext install --browser=chrome --profile=Work",
-					"aos browser-ext install --browser=chrome --data-dir=~/aos-chrome   # a separate browser just for agents",
-				},
-				Run: runBrowserInstall,
+				Summary:  "Show a person how to load the extension, into any browser and as many as they like",
+				Args:     "[--no-wait] [--timeout=5m] [--json]",
+				Examples: []string{"aos browser-ext install", "aos browser-ext install --no-wait   # only print the folder and the steps"},
+				Run:      runBrowserInstall,
 			},
 			&cli.Command{
 				Group: "browser-ext", Name: "uninstall",
-				Summary:  "Remove the extension from a browser profile, or everything with --all",
+				Summary:  "Remove the extension from a browser, or everything with --all",
 				Args:     browserTarget + " [--all]",
-				Examples: []string{"aos browser-ext uninstall --browser=chrome --profile=Work", "aos browser-ext uninstall --all"},
+				Examples: []string{"aos browser-ext uninstall --name=work", "aos browser-ext uninstall --all"},
 				Run:      runBrowserUninstall,
 			},
 			&cli.Command{
 				Group: "browser-ext", Name: "status",
-				Summary:  "Show the server, the connected browsers and the open listeners (starts nothing)",
+				Summary:  "Show the browsers by name, the server and the open listeners (starts nothing)",
 				Args:     "[--json]",
 				Examples: []string{"aos browser-ext status --json"},
 				Run:      runBrowserStatus,
 			},
 			&cli.Command{
-				Group: "browser-ext", Name: "profiles",
-				Summary:  "List the browsers and profiles on this machine and which have the extension",
-				Args:     "[--json]",
-				Examples: []string{"aos browser-ext profiles"},
-				Run:      runBrowserProfiles,
-			},
-			&cli.Command{
 				Group: "browser-ext", Name: "tabs",
-				Summary:  "List the tabs of a browser: id, title, URL",
+				Summary:  "List the tabs of every connected browser: id, title, URL",
 				Args:     browserTarget + " [--json]",
 				Examples: []string{"aos browser-ext tabs --json"},
 				Run:      runBrowserTabs,
@@ -86,7 +80,7 @@ func init() {
 				Group: "browser-ext", Name: "open",
 				Summary:  "Open a URL in a new tab, in the background, and print the tab's id once it loaded",
 				Args:     "<url> [--focus] [--no-wait] " + browserTarget + " [--json]",
-				Examples: []string{"aos browser-ext open https://example.com", "aos browser-ext open https://example.com --profile=Work --focus"},
+				Examples: []string{"aos browser-ext open https://example.com", "aos browser-ext open https://example.com --name=work --focus"},
 				Run:      runBrowserOpen,
 			},
 			&cli.Command{
@@ -236,20 +230,7 @@ func serveBrowserExt(ctx context.Context, c *cli.Ctx, idle time.Duration) error 
 		Dir: dir, Token: token, Version: c.Version, Idle: idle,
 		Origins: []string{browserext.Origin},
 		Builds:  map[string]string{browserext.App: browserext.Build()},
-		PairPage: func(w http.ResponseWriter, _ *http.Request, labels map[string]string) {
-			name := labels["profile_name"]
-			if name == "" {
-				name = labels["profile"]
-			}
-			page, err := browserext.SetupPage(dir, labels["browser"], name)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("X-Frame-Options", "DENY")
-			_, _ = w.Write(page)
-		},
+		Alive:   func(i appbridge.Instance) bool { return browserext.Running(c.GOOS, c.Env, i) },
 	})
 	if err := appbridge.WriteAddress(dir, appbridge.Address{Port: port, PID: os.Getpid(), Version: c.Version, Started: time.Now()}); err != nil {
 		return err
@@ -293,14 +274,20 @@ func browserServer(ctx context.Context, c *cli.Ctx) (*appbridge.Client, error) {
 
 // ---- which browser ----
 
-func browserTargetOf(set *argSet) appbridge.Target {
-	t := appbridge.Target{App: browserext.App, ID: set.String("instance", ""), Labels: map[string]string{}}
-	for _, k := range []string{"browser", "profile"} {
-		if v := set.String(k, ""); v != "" {
-			t.Labels[k] = v
-		}
+// parseBrowserArgs is parseArgs for a command that acts in a browser.
+func parseBrowserArgs(args []string, valueFlags ...string) (*argSet, error) {
+	set, err := parseArgs(args, append(valueFlags, "name", "instance", "browser", "profile")...)
+	if err == nil && (set.Has("browser") || set.Has("profile")) {
+		err = fmt.Errorf("--browser and --profile are gone: a browser goes by the name in the extension's popup, --name=<name> (`aos browser-ext status` lists them)")
 	}
-	return t
+	return set, err
+}
+
+// browserTargetOf reads --name, a name or an ID. --instance is what it was
+// called before v0.26.0.
+func browserTargetOf(set *argSet) appbridge.Target {
+	name := set.String("name", set.String("instance", ""))
+	return appbridge.Target{App: browserext.App, ID: strings.Join(strings.Fields(name), "-")}
 }
 
 const browserNotSetUp = "no browser has the aos extension yet; a person sets it up once with `aos browser-ext install`"
@@ -315,6 +302,12 @@ func browserRequest(ctx context.Context, c *cli.Ctx, set *argSet, method string,
 	if err != nil {
 		return appbridge.Response{}, err
 	}
+	defer tellWaiting(ctx, c, client, req.Target)()
+	if p, ok := params.(map[string]any); ok {
+		if err := aimAtTab(ctx, client, &req, p); err != nil {
+			return appbridge.Response{}, err
+		}
+	}
 	resp, err := client.Request(ctx, req)
 	return resp, browserError(err, resp.Instance, req.Target)
 }
@@ -325,6 +318,33 @@ func newBrowserRequest(set *argSet, method string, params any, timeout time.Dura
 		Target: browserTargetOf(set), Method: method, Params: raw,
 		Timeout: timeout.Milliseconds(), Wait: browserExtWait.Milliseconds(),
 	}, err
+}
+
+// tellWaiting says, once and on stderr, which browsers a command waits for when
+// that takes a while. Call what it returns when the command has its answer.
+func tellWaiting(ctx context.Context, c *cli.Ctx, client *appbridge.Client, target appbridge.Target) func() {
+	ctx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(browserExtTell):
+		}
+		st, err := client.Status(ctx)
+		var names []string
+		for _, i := range st.Instances {
+			if target.Matches(i) && i.Expected {
+				names = append(names, instanceName(i))
+			}
+		}
+		if err == nil && len(names) > 0 {
+			sort.Strings(names)
+			c.Warnf("aos: waiting for %s to connect, up to a minute; in that browser, a click on the aos icon and \"Connect now\" does it at once\n", strings.Join(names, ", "))
+		}
+	}()
+	return func() { stop(); <-done }
 }
 
 // browserClient starts the server unless no browser could possibly answer.
@@ -369,16 +389,17 @@ func browserError(err error, inst *appbridge.Instance, t appbridge.Target) error
 		out.message = e.Message + "\nPass one id with --tab."
 	case appbridge.CodeAmbiguous:
 		out.code = exitAmbiguous
-		out.message = e.Message + "\nPick one with --browser, --profile or --instance."
+		out.message = e.Message + "\nPick one with --name."
+	case appbridge.CodeManual:
+		out.code = exitNeedsPerson
+		out.message = "this browser connects only by hand: a person clicks the aos icon in its toolbar (or in the puzzle menu) and \"Connect now\""
 	case appbridge.CodeNoInstance:
 		out.code = exitNeedsPerson
-		out.message = "no connected browser matches"
-		for _, k := range []string{"browser", "profile"} {
-			if v := t.Labels[k]; v != "" {
-				out.message += fmt.Sprintf(" %s=%q", k, v)
-			}
+		out.message = "no browser is connected"
+		if t.ID != "" {
+			out.message = fmt.Sprintf("no connected browser is named %q", t.ID)
 		}
-		out.message += ": it is not running, or the extension is not in it. See `aos browser-ext profiles`; `aos browser-ext open <url>` starts a browser that was set up before"
+		out.message += ": it is not running, the extension is not in it, or it was set to connect only by hand (its aos icon, Connect now). `aos browser-ext status` lists the names"
 	case appbridge.CodeUnsupported, "scripts_not_allowed":
 		out.code = exitNeedsPerson
 		out.message = "this browser does not let aos run scripts yet: a person turns on \"Allow user scripts\" at chrome://extensions/?id=" + browserext.ExtensionID
@@ -419,23 +440,148 @@ type browserTab struct {
 	Window   int    `json:"window"`
 	Status   string `json:"status"`
 	Complete bool   `json:"complete,omitempty"`
+
+	// Which browser has it, when tabs were listed.
+	Instance string `json:"instance,omitempty"`
+	Browser  string `json:"browser,omitempty"`
+	Name     string `json:"name,omitempty"` // for --name
+}
+
+func belongTo(tabs []browserTab, i appbridge.Instance) {
+	for n := range tabs {
+		t := &tabs[n]
+		t.Instance, t.Browser, t.Name = i.ID, i.Labels["browser"], instanceName(i)
+	}
+}
+
+// browserTabs lists the tabs of every connected browser that the target can
+// mean, one group per browser.
+func browserTabs(ctx context.Context, client *appbridge.Client, target appbridge.Target) ([]browserTab, error) {
+	// Browsers come back one by one after the server started; without the late
+	// ones the answer would depend on their order.
+	if err := client.Settle(ctx, target); err != nil {
+		return nil, err
+	}
+	st, err := client.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var from []appbridge.Instance
+	for _, i := range st.Instances {
+		if target.Matches(i) && i.Connected {
+			from = append(from, i)
+		}
+	}
+	sort.SliceStable(from, func(a, b int) bool { return instanceName(from[a]) < instanceName(from[b]) })
+	lists, errs := make([][]browserTab, len(from)), make([]error, len(from))
+	var wg sync.WaitGroup
+	for n, i := range from {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, err := client.Request(ctx, appbridge.Request{
+				Target: appbridge.Target{App: browserext.App, ID: i.ID}, Method: "tabs", Timeout: (10 * time.Second).Milliseconds(),
+			})
+			if err == nil {
+				err = json.Unmarshal(resp.Result, &lists[n])
+			}
+			if err != nil {
+				errs[n] = fmt.Errorf("%s: %w", instanceName(i), err)
+			}
+			belongTo(lists[n], i)
+		}()
+	}
+	wg.Wait()
+	return slices.Concat(lists...), errors.Join(errs...)
+}
+
+// findBrowserTab finds the one tab that --tab means in all the browsers that
+// the target can mean, by the same rules as the extension: an id, a whole
+// URL, else a part of a URL or title.
+func findBrowserTab(tabs []browserTab, which string) (browserTab, error) {
+	var ids, whole, part []browserTab
+	text := strings.ToLower(which)
+	for _, t := range tabs {
+		url := strings.ToLower(t.URL)
+		if strconv.Itoa(t.ID) == which {
+			ids = append(ids, t)
+		}
+		if url == text {
+			whole = append(whole, t)
+		}
+		if strings.Contains(url, text) || strings.Contains(strings.ToLower(t.Title), text) {
+			part = append(part, t)
+		}
+	}
+	found := part
+	if _, err := strconv.Atoi(which); err == nil {
+		found = ids
+	} else if len(whole) > 0 {
+		found = whole
+	}
+	switch len(found) {
+	case 0:
+		return browserTab{}, &appbridge.Error{Code: "no_tab", Message: fmt.Sprintf("no tab matches %q in any connected browser", which)}
+	case 1:
+		return found[0], nil
+	}
+	var lines []string
+	for _, t := range found {
+		if slices.ContainsFunc(found, func(o browserTab) bool { return o.Name == t.Name && o.Instance != t.Instance }) {
+			t.Name = t.Instance[:min(8, len(t.Instance))] // two browsers with one name
+		}
+		lines = append(lines, fmt.Sprintf("  %d  %s  --name=%s", t.ID, t.URL, t.Name))
+	}
+	return browserTab{}, &appbridge.Error{Code: "ambiguous_tab", Message: fmt.Sprintf("%d tabs match %q:\n%s", len(found), which, strings.Join(lines, "\n"))}
+}
+
+// aimAtTab makes the request mean the browser that has the tab. Only a named
+// tab says which browser is meant; without one the person has to pick.
+func aimAtTab(ctx context.Context, client *appbridge.Client, req *appbridge.Request, params map[string]any) error {
+	which, _ := params["tab"].(string)
+	if which == "" || which == "active" || req.Target.ID != "" {
+		return nil
+	}
+	known := 0
+	st, err := client.Status(ctx)
+	if err != nil {
+		return err
+	}
+	for _, i := range st.Instances {
+		if req.Target.Matches(i) {
+			known++
+		}
+	}
+	if known < 2 { // one known browser: it looks for the tab itself
+		return nil
+	}
+	tabs, err := browserTabs(ctx, client, req.Target)
+	if err != nil {
+		return err
+	}
+	if len(tabs) == 0 {
+		return nil // nothing is connected: the request says so
+	}
+	tab, err := findBrowserTab(tabs, which)
+	if err != nil {
+		return browserError(err, nil, req.Target)
+	}
+	req.Target.ID, params["tab"] = tab.Instance, strconv.Itoa(tab.ID)
+	req.Params, err = json.Marshal(params)
+	return err
 }
 
 // ---- install ----
 
 func runBrowserInstall(c *cli.Ctx, args []string) error {
-	set, err := parseArgs(args, "browser", "profile", "data-dir", "exe", "timeout")
+	set, err := parseArgs(args, "timeout")
 	if err != nil {
 		return err
 	}
-	if err := set.Reject("browser", "profile", "data-dir", "exe", "timeout", "no-open", "no-wait", "json"); err != nil {
+	if err := set.Reject("timeout", "no-wait", "json"); err != nil {
 		return err
 	}
 	wait, err := seconds("--timeout", set.String("timeout", ""), 5*time.Minute)
-	if err != nil {
-		return err
-	}
-	browser, profile, err := chooseBrowser(c, set)
 	if err != nil {
 		return err
 	}
@@ -454,45 +600,46 @@ func runBrowserInstall(c *cli.Ctx, args []string) error {
 	if err := client.WriteConfig(func(port int, token string) error { return browserext.WriteConfig(dir, port, token) }); err != nil {
 		return err
 	}
-	session, url, err := client.Pair(ctx, browser.Labels(profile))
+	st, err := client.Status(ctx)
 	if err != nil {
 		return err
+	}
+	known, names := []string{}, []string{}
+	for _, i := range st.Instances {
+		known, names = append(known, i.ID), append(names, instanceName(i))
 	}
 
 	say := c.Printf
 	if set.Has("json") {
 		say = c.Warnf // keep stdout for the result
 	}
-	say("Setting up %s, profile %s. A person does this once:\n", browser.Name, profileTitle(profile))
-	say("  1. In that browser open chrome://extensions and turn on Developer mode (top right).\n")
-	say("  2. Choose Load unpacked and pick this folder:\n     %s\n", browserext.Dir(dir))
-	say("  3. On the extension's page that opens, turn on \"Allow user scripts\".\n")
-	if set.Has("no-open") {
-		say("Open this page in that profile, so the extension learns which one it is in:\n  %s\n", url)
-	} else if err := browserext.Launch(c.GOOS, browser.Labels(profile), url, true); err != nil {
-		return fmt.Errorf("could not open %s: %w", browser.Name, err)
-	} else {
-		say("The page with these steps is open in the browser.\n")
+	say("One extension for every browser: Chrome, Edge, Brave, Vivaldi, Chromium, and each profile you want. A person does this in each:\n")
+	say("  1. Open chrome://extensions and turn on Developer mode (top right).\n")
+	say("  2. Choose Load unpacked and pick this folder (on a Mac press Cmd+Shift+G and paste it):\n     %s\n", browserext.Dir(dir))
+	say("  3. On the page that opens, give this browser a name and turn on \"Allow user scripts\".\n")
+	if len(names) > 0 {
+		sort.Strings(names)
+		say("Already set up: %s\n", strings.Join(names, ", "))
 	}
 	if set.Has("no-wait") {
 		if set.Has("json") {
-			return writeJSON(c, map[string]any{"ok": false, "waiting": true, "folder": browserext.Dir(dir), "page": url})
+			return writeJSON(c, map[string]any{"ok": false, "waiting": true, "folder": browserext.Dir(dir)})
 		}
 		return nil
 	}
 
-	say("Waiting for the extension (up to %s)...\n", wait)
+	say("Waiting for a new one (up to %s)...\n", wait)
 	end := time.Now().Add(wait)
-	inst, err := client.WaitPaired(ctx, session, "", wait)
+	inst, err := client.WaitNew(ctx, known, "", wait)
 	if err != nil {
 		return err
 	}
 	if !inst.Connected {
-		return &cli.ExitError{Code: exitNoTab, Message: fmt.Sprintf("the extension did not connect in %s; run the command again when someone is at the browser", wait)}
+		return &cli.ExitError{Code: exitNoTab, Message: fmt.Sprintf("no new browser connected in %s; run the command again when someone is at the browser", wait)}
 	}
 	if !inst.Can("exec") {
 		say("Connected. Now turn on \"Allow user scripts\".\n")
-		if inst, err = client.WaitPaired(ctx, session, "exec", time.Until(end)); err != nil {
+		if inst, err = client.WaitNew(ctx, known, "exec", time.Until(end)); err != nil {
 			return err
 		}
 	}
@@ -502,81 +649,16 @@ func runBrowserInstall(c *cli.Ctx, args []string) error {
 	if set.Has("json") {
 		return writeJSON(c, map[string]any{"ok": true, "instance": inst})
 	}
-	c.Printf("Done. Try: aos browser-ext exec 'document.title'\n")
+	c.Printf("Done: %s (the aos icon in that browser changes the name).\nTry: aos browser-ext tabs --name=%s\n", instanceName(inst), instanceName(inst))
 	return nil
 }
 
-func profileTitle(p browserext.Profile) string {
-	if p.Name == "" || p.Name == p.Dir {
-		return p.Dir
-	}
-	return fmt.Sprintf("%s (%s)", p.Name, p.Dir)
-}
-
-// chooseBrowser takes the only browser and profile there is, or asks for the
-// choice: loading an extension that can run scripts into the wrong profile is
-// not a guess to make.
-func chooseBrowser(c *cli.Ctx, set *argSet) (browserext.Browser, browserext.Profile, error) {
-	var none browserext.Browser
-	browsers := browserext.Detect(c.GOOS, c.Env)
-	want, exe, dataDir := set.String("browser", ""), expandHome(set.String("exe", "")), expandHome(set.String("data-dir", ""))
-	if exe != "" && dataDir == "" {
-		return none, browserext.Profile{}, fmt.Errorf("--exe needs --data-dir, the folder with that browser's profiles")
-	}
-	var match []browserext.Browser
-	for _, b := range browsers {
-		if want == "" || strings.EqualFold(b.Key, want) || strings.EqualFold(b.Name, want) {
-			match = append(match, b)
-		}
-	}
-	var b browserext.Browser
-	switch {
-	case exe != "":
-		if want == "" {
-			want = strings.TrimSuffix(strings.ToLower(filepath.Base(exe)), ".exe")
-		}
-		b = browserext.Browser{Key: want, Exe: exe}
-	case len(match) == 1:
-		b = match[0]
-	case len(browsers) == 0:
-		return none, browserext.Profile{}, fmt.Errorf("no Chrome, Edge, Brave, Vivaldi or Chromium found; name one with --exe and --data-dir")
-	default:
-		var keys []string
-		for _, b := range browsers {
-			keys = append(keys, b.Key)
-		}
-		return none, browserext.Profile{}, &cli.ExitError{Code: exitAmbiguous, Message: "which browser? Pass --browser=<" + strings.Join(keys, "|") + ">"}
-	}
-	if dataDir != "" {
-		var err error
-		if b, err = browserext.Custom(b.Key, b.Exe, dataDir); err != nil {
-			return none, browserext.Profile{}, err
-		}
-	}
-
-	name := set.String("profile", "")
-	var found []browserext.Profile
-	for _, p := range b.Profiles {
-		if name == "" || strings.EqualFold(p.Dir, name) || strings.EqualFold(p.Name, name) {
-			found = append(found, p)
-		}
-	}
-	if len(found) == 1 {
-		return b, found[0], nil
-	}
-	var names []string
-	for _, p := range b.Profiles {
-		names = append(names, fmt.Sprintf("--profile=%q  %s", p.Dir, p.Name))
-	}
-	return none, browserext.Profile{}, &cli.ExitError{Code: exitAmbiguous, Message: fmt.Sprintf("which profile of %s? Pass one of:\n  %s", b.Name, strings.Join(names, "\n  "))}
-}
-
 func runBrowserUninstall(c *cli.Ctx, args []string) error {
-	set, err := parseArgs(args, "browser", "profile", "instance")
+	set, err := parseBrowserArgs(args)
 	if err != nil {
 		return err
 	}
-	if err := set.Reject("browser", "profile", "instance", "all"); err != nil {
+	if err := set.Reject("name", "instance", "all"); err != nil {
 		return err
 	}
 	dir := browserExtDir(c)
@@ -597,7 +679,7 @@ func runBrowserUninstall(c *cli.Ctx, args []string) error {
 		if err := client.Forget(ctx, resp.Instance.ID); err != nil {
 			return err
 		}
-		c.Printf("removed the extension from %s\n", instanceTitle(*resp.Instance))
+		c.Printf("removed the extension from %s\n", instanceName(*resp.Instance))
 		return nil
 	}
 
@@ -610,10 +692,10 @@ func runBrowserUninstall(c *cli.Ctx, args []string) error {
 			Timeout: 10000, Wait: browserExtWait.Milliseconds(),
 		})
 		if err != nil {
-			left = append(left, instanceTitle(known))
+			left = append(left, instanceName(known))
 			continue
 		}
-		c.Printf("removed the extension from %s\n", instanceTitle(known))
+		c.Printf("removed the extension from %s\n", instanceName(known))
 	}
 	if err := client.Shutdown(ctx); err != nil {
 		return err
@@ -639,17 +721,14 @@ func runBrowserUninstall(c *cli.Ctx, args []string) error {
 	return nil
 }
 
-// ---- status and profiles ----
+// ---- status ----
 
-func instanceTitle(i appbridge.Instance) string {
-	name := i.Labels["profile_name"]
-	if name == "" {
-		name = i.Labels["profile"]
+// instanceName is the name in the extension's popup, for --name.
+func instanceName(i appbridge.Instance) string {
+	if n := i.Labels["name"]; n != "" {
+		return n
 	}
-	if name == "" {
-		name = "unnamed profile"
-	}
-	return fmt.Sprintf("%s / %s", i.Labels["browser"], name)
+	return i.ID[:min(8, len(i.ID))]
 }
 
 // browserStatus asks a running server; it never starts one.
@@ -697,7 +776,7 @@ func runBrowserStatus(c *cli.Ctx, args []string) error {
 		c.Println("browsers  none; set one up with `aos browser-ext install`")
 	}
 	for _, i := range st.Instances {
-		c.Printf("browser   %s  %s  %s\n", i.ID[:min(8, len(i.ID))], instanceTitle(i), instanceState(i, running))
+		c.Printf("browser   %s  (%s)  %s\n", instanceName(i), i.ID[:min(8, len(i.ID))], instanceState(i, running))
 	}
 	for _, s := range st.Subscriptions {
 		c.Printf("listener  %s  since %s\n", s.ID, s.Since.Format(time.TimeOnly))
@@ -707,8 +786,14 @@ func runBrowserStatus(c *cli.Ctx, args []string) error {
 
 func instanceState(i appbridge.Instance, running bool) string {
 	switch {
+	case !running && i.Manual():
+		return "set up; connects only by hand"
 	case !running:
 		return "set up"
+	case !i.Connected && i.Manual():
+		return "not connected; connects only by hand (its aos icon, Connect now)"
+	case !i.Connected && i.Expected:
+		return "connecting"
 	case !i.Connected:
 		return "not connected (browser closed?)"
 	case !i.Can("exec"):
@@ -717,79 +802,51 @@ func instanceState(i appbridge.Instance, running bool) string {
 	return "ready"
 }
 
-func runBrowserProfiles(c *cli.Ctx, args []string) error {
-	asJSON, err := jsonOnly("browser-ext profiles", args)
-	if err != nil {
-		return err
-	}
-	st, running, err := browserStatus(context.Background(), c)
-	if err != nil {
-		return err
-	}
-	type row struct {
-		Browser  string `json:"browser"`
-		Profile  string `json:"profile"`
-		Name     string `json:"name"`
-		DataDir  string `json:"data_dir,omitempty"`
-		State    string `json:"state"`
-		Instance string `json:"instance,omitempty"`
-	}
-	rows := []row{}
-	used := map[string]bool{}
-	for _, b := range browserext.Detect(c.GOOS, c.Env) {
-		for _, p := range b.Profiles {
-			r := row{Browser: b.Key, Profile: p.Dir, Name: p.Name, State: "not set up"}
-			for _, i := range st.Instances {
-				if i.Labels["browser"] == b.Key && i.Labels["profile"] == p.Dir && i.Labels["data_dir"] == "" {
-					r.State, r.Instance = instanceState(i, running), i.ID
-					used[i.ID] = true
-				}
-			}
-			rows = append(rows, r)
-		}
-	}
-	for _, i := range st.Instances { // custom folders, and copies loaded without the setup page
-		if !used[i.ID] {
-			rows = append(rows, row{
-				Browser: i.Labels["browser"], Profile: i.Labels["profile"], Name: i.Labels["profile_name"],
-				DataDir: i.Labels["data_dir"], State: instanceState(i, running), Instance: i.ID,
-			})
-		}
-	}
-	if asJSON {
-		return writeJSON(c, rows)
-	}
-	for _, r := range rows {
-		c.Printf("%-14s %-12s %-24s %s\n", r.Browser, r.Profile, r.Name, r.State)
-	}
-	if len(rows) == 0 {
-		c.Println("no Chrome, Edge, Brave, Vivaldi or Chromium found")
-	}
-	return nil
-}
-
 // ---- tabs and open ----
 
 func runBrowserTabs(c *cli.Ctx, args []string) error {
-	set, err := parseArgs(args, "browser", "profile", "instance")
+	set, err := parseBrowserArgs(args)
 	if err != nil {
 		return err
 	}
-	if err := set.Reject("browser", "profile", "instance", "json"); err != nil {
+	if err := set.Reject("name", "instance", "json"); err != nil {
 		return err
 	}
-	resp, err := browserRequest(context.Background(), c, set, "tabs", nil, 10*time.Second)
+	ctx := context.Background()
+	client, err := browserClient(ctx, c)
 	if err != nil {
 		return err
 	}
-	tabs := []browserTab{}
-	if err := json.Unmarshal(resp.Result, &tabs); err != nil {
-		return err
+	told := tellWaiting(ctx, c, client, browserTargetOf(set))
+	tabs, err := browserTabs(ctx, client, browserTargetOf(set))
+	told()
+	if err != nil {
+		if len(tabs) == 0 {
+			return err
+		}
+		c.Warnf("aos: %v\n", err) // the other browsers did answer
+	}
+	if len(tabs) == 0 { // this one waits for a browser, and says what is wrong
+		resp, err := browserRequest(ctx, c, set, "tabs", nil, 10*time.Second)
+		if err != nil {
+			return err
+		}
+		tabs = []browserTab{}
+		if err := json.Unmarshal(resp.Result, &tabs); err != nil {
+			return err
+		}
+		belongTo(tabs, *resp.Instance)
 	}
 	if set.Has("json") {
 		return printBrowserJSON(c.Stdout, tabs, true)
 	}
+	several := tabs != nil && slices.ContainsFunc(tabs, func(t browserTab) bool { return t.Instance != tabs[0].Instance })
+	group := ""
 	for _, t := range tabs {
+		if several && t.Instance != group {
+			group = t.Instance
+			c.Printf("%s  (%s)\n", t.Name, group[:min(8, len(group))])
+		}
 		mark := " "
 		if t.Active {
 			mark = "*"
@@ -808,11 +865,11 @@ func shorten(s string, n int) string {
 }
 
 func runBrowserOpen(c *cli.Ctx, args []string) error {
-	set, err := parseArgs(args, "browser", "profile", "instance")
+	set, err := parseBrowserArgs(args)
 	if err != nil {
 		return err
 	}
-	if err := set.Reject("browser", "profile", "instance", "focus", "no-wait", "json"); err != nil {
+	if err := set.Reject("name", "instance", "focus", "no-wait", "json"); err != nil {
 		return err
 	}
 	if len(set.Rest) != 1 {
@@ -829,12 +886,6 @@ func runBrowserOpen(c *cli.Ctx, args []string) error {
 	params := map[string]any{"url": url, "focus": set.Has("focus"), "wait": !set.Has("no-wait")}
 	ctx := context.Background()
 	resp, err := browserRequest(ctx, c, set, "open", params, 45*time.Second)
-	var e *appbridge.Error
-	if errors.As(err, &e) && e.Code == appbridge.CodeNoInstance {
-		if resp, err = startBrowserAndOpen(ctx, c, set, params, err); err != nil {
-			return err
-		}
-	}
 	if err != nil {
 		return err
 	}
@@ -850,43 +901,6 @@ func runBrowserOpen(c *cli.Ctx, args []string) error {
 	}
 	c.Println(tab.ID)
 	return nil
-}
-
-// startBrowserAndOpen starts the one browser the flags can mean, if it was
-// set up before, and asks again.
-func startBrowserAndOpen(ctx context.Context, c *cli.Ctx, set *argSet, params any, cause error) (appbridge.Response, error) {
-	var match []appbridge.Instance
-	target := browserTargetOf(set)
-	for _, i := range appbridge.Known(browserExtDir(c)) {
-		if target.Matches(i) && i.Labels["exe"] != "" {
-			match = append(match, i)
-		}
-	}
-	if len(match) == 0 {
-		return appbridge.Response{}, cause
-	}
-	if len(match) > 1 {
-		var names []string
-		for _, i := range match {
-			names = append(names, instanceTitle(i))
-		}
-		sort.Strings(names)
-		return appbridge.Response{}, &cli.ExitError{Code: exitAmbiguous, Message: "none of these is running, pick one with --browser or --profile:\n  " + strings.Join(names, "\n  ")}
-	}
-	if err := browserext.Launch(c.GOOS, match[0].Labels, "", set.Has("focus")); err != nil {
-		return appbridge.Response{}, fmt.Errorf("could not start %s: %w", instanceTitle(match[0]), err)
-	}
-	req, err := newBrowserRequest(set, "open", params, 45*time.Second)
-	if err != nil {
-		return appbridge.Response{}, err
-	}
-	req.Target.ID, req.Wait = match[0].ID, (30 * time.Second).Milliseconds()
-	client, err := browserClient(ctx, c)
-	if err != nil {
-		return appbridge.Response{}, err
-	}
-	resp, err := client.Request(ctx, req)
-	return resp, browserError(err, resp.Instance, req.Target)
 }
 
 // ---- exec and listen ----
@@ -943,11 +957,11 @@ func browserScript(c *cli.Ctx, set *argSet, kind string) (map[string]any, error)
 }
 
 func runBrowserExec(c *cli.Ctx, args []string) error {
-	set, err := parseArgs(args, "file", "recipe", "input", "tab", "timeout", "browser", "profile", "instance")
+	set, err := parseBrowserArgs(args, "file", "recipe", "input", "tab", "timeout")
 	if err != nil {
 		return err
 	}
-	if err := set.Reject("file", "recipe", "input", "tab", "timeout", "browser", "profile", "instance", "json"); err != nil {
+	if err := set.Reject("file", "recipe", "input", "tab", "timeout", "name", "instance", "json"); err != nil {
 		return err
 	}
 	timeout, err := seconds("--timeout", set.String("timeout", ""), 30*time.Second)
@@ -1006,11 +1020,11 @@ func runBrowserExec(c *cli.Ctx, args []string) error {
 }
 
 func runBrowserListen(c *cli.Ctx, args []string) error {
-	set, err := parseArgs(args, "file", "recipe", "input", "tab", "timeout", "count", "browser", "profile", "instance")
+	set, err := parseBrowserArgs(args, "file", "recipe", "input", "tab", "timeout", "count")
 	if err != nil {
 		return err
 	}
-	if err := set.Reject("file", "recipe", "input", "tab", "timeout", "count", "follow", "browser", "profile", "instance"); err != nil {
+	if err := set.Reject("file", "recipe", "input", "tab", "timeout", "count", "follow", "name", "instance"); err != nil {
 		return err
 	}
 	timeout, err := seconds("--timeout", set.String("timeout", ""), 0)
@@ -1045,6 +1059,12 @@ func runBrowserListen(c *cli.Ctx, args []string) error {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
+	}
+	told := tellWaiting(ctx, c, client, req.Target)
+	err = aimAtTab(ctx, client, &req, params)
+	told()
+	if err != nil {
+		return err
 	}
 	seen := 0
 	var last appbridge.StreamEvent

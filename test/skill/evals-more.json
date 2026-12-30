@@ -1,0 +1,701 @@
+{
+ "others": {
+  "messages": "Sends and reads mail, WhatsApp, Slack, Teams and calendar events. Use when the user wants to message a person, read a chat or an inbox, or check a meeting.",
+  "web-tests": "Writes and runs browser end-to-end tests for web apps with Playwright. Use when the user wants a UI test, a flaky test fixed, or a page checked in a headless browser.",
+  "ui-design": "Builds and restyles web pages and components in HTML, CSS and React. Use when the user wants a page, a component, a dialog, or a mock-up turned into code.",
+  "charts": "Makes charts and dashboards from data files. Use when the user wants a graph, a plot or a chart from CSV, JSON or a database.",
+  "cloud-ops": "Deploys services and watches production: logs, alerts, dashboards, servers. Use when the user asks about a cluster, a deployment or an alert in production.",
+  "pdf": "Reads, fills, merges and splits PDF files. Use when the user works with a PDF."
+ },
+ "trigger": [
+  [
+   "snap my editor to the left two thirds and the terminal to the remaining third",
+   true
+  ],
+  [
+   "save where all my windows are right now, i'm about to unplug the monitor and want them back later",
+   true
+  ],
+  [
+   "move spotify to my second monitor",
+   true
+  ],
+  [
+   "what's written in the error dialog that just popped up on my screen?",
+   true
+  ],
+  [
+   "press the Continue button in the installer window please",
+   true
+  ],
+  [
+   "fill in 'Acme GmbH' in the company field of the invoicing app that's open, i'm busy in another window",
+   true
+  ],
+  [
+   "close all the youtube tabs i have open",
+   true
+  ],
+  [
+   "read me what's in the tab with the jira ticket, it's open in my chrome",
+   true
+  ],
+  [
+   "type 'npm test' in the terminal tab that is in ~/work/shop",
+   true
+  ],
+  [
+   "draw an arrow to the export button so i can see where it is",
+   true
+  ],
+  [
+   "put a caption at the bottom of my screen saying 'recording starts in 10 seconds'",
+   true
+  ],
+  [
+   "blur or black out the part of the screen with my api keys, i'm about to present",
+   true
+  ],
+  [
+   "i have to approve this migration first. ask me on screen, not in the chat, i'm in another app",
+   true
+  ],
+  [
+   "read this paragraph aloud with a british voice",
+   true
+  ],
+  [
+   "listen to what i say into the mic and write it down",
+   true
+  ],
+  [
+   "ping me on the desktop when the render in blender is finished",
+   true
+  ],
+  [
+   "once i plug in my external drive, start the backup",
+   true
+  ],
+  [
+   "when i come back to my desk, show me the test results",
+   true
+  ],
+  [
+   "as soon as the build page says 'Deployed', open it in front of me",
+   true
+  ],
+  [
+   "i leave at 6. keep the mac awake until then so the download finishes",
+   true
+  ],
+  [
+   "switch the sound to my airpods and mute the mic... or at least switch the output",
+   true
+  ],
+  [
+   "make the external monitor less bright, it's killing my eyes",
+   true
+  ],
+  [
+   "make a qr code so my guest can join the wifi",
+   true
+  ],
+  [
+   "pause the music, i'm getting a call",
+   true
+  ],
+  [
+   "show a small cartoon doctor on screen explaining the steps of our app",
+   true
+  ],
+  [
+   "my cousin should see what i do on this screen from his tablet at home, same network",
+   true
+  ],
+  [
+   "which app is in front right now and on which monitor?",
+   true
+  ],
+  [
+   "in the photos app use the menu File > Export for me",
+   true
+  ],
+  [
+   "show the logo.svg in the corner of my screen during the recording",
+   true
+  ],
+  [
+   "lock my screen when i've been away for 10 minutes",
+   true
+  ],
+  [
+   "write a bash script that renames all jpgs in a folder by date",
+   false
+  ],
+  [
+   "our modal dialog doesn't trap focus, fix it in Modal.tsx",
+   false
+  ],
+  [
+   "email the quarterly numbers to dana",
+   false
+  ],
+  [
+   "did tom answer me on slack yet?",
+   false
+  ],
+  [
+   "build a landing page with a speech bubble hero section",
+   false
+  ],
+  [
+   "our playwright screenshots differ between ci and local, make them stable",
+   false
+  ],
+  [
+   "plot battery capacity over time from battery_log.csv",
+   false
+  ],
+  [
+   "fill out the form in application.pdf with my name",
+   false
+  ],
+  [
+   "why is the pod in the staging cluster restarting?",
+   false
+  ],
+  [
+   "write a unit test for the clipboard hook in useClipboard.ts",
+   false
+  ],
+  [
+   "implement drag and drop between windows in our electron app",
+   false
+  ],
+  [
+   "explain how macos accessibility permissions work for app developers",
+   false
+  ],
+  [
+   "add a dark mode toggle to our settings page",
+   false
+  ],
+  [
+   "parse the text of screen_reader.log and count the errors",
+   false
+  ],
+  [
+   "write a python function that waits until a file exists, with a timeout",
+   false
+  ],
+  [
+   "add a text to speech feature to our next.js app with the web speech api",
+   false
+  ],
+  [
+   "merge a.pdf and b.pdf",
+   false
+  ],
+  [
+   "set the volume of the audio element to 30% in player.js",
+   false
+  ],
+  [
+   "schedule a meeting with the design team tomorrow at 10",
+   false
+  ],
+  [
+   "the record button in our app does nothing when clicked, debug it in recorder.ts",
+   false
+  ],
+  [
+   "start the pomodoro sound when i unlock my laptop",
+   true
+  ],
+  [
+   "when the vpn drops, tell me right away",
+   true
+  ],
+  [
+   "my zoom call just started, pause spotify whenever that happens",
+   true
+  ],
+  [
+   "give me a heads up if this machine runs low on memory while the training runs",
+   true
+  ],
+  [
+   "connect my bose headphones",
+   true
+  ],
+  [
+   "how full is my mac's battery and is it charging?",
+   true
+  ],
+  [
+   "read the selected article out loud while i cook",
+   true
+  ],
+  [
+   "as soon as the docker desktop window says it's running, run make up",
+   true
+  ],
+  [
+   "center the calculator on the big screen",
+   true
+  ],
+  [
+   "my colleague wants to grab a folder from this laptop over the office wifi, can you open it up for half an hour",
+   true
+  ],
+  [
+   "tell me with a popup when the sync in dropbox is finished",
+   true
+  ],
+  [
+   "put everything back where it was before i plugged in the projector",
+   true
+  ],
+  [
+   "write a systemd unit for our api server",
+   false
+  ],
+  [
+   "the toast notification in our vue app never disappears, find out why",
+   false
+  ],
+  [
+   "compare whisper and deepgram for our transcription product",
+   false
+  ],
+  [
+   "tell priya on teams that the build is green",
+   false
+  ],
+  [
+   "add websocket reconnect when the network comes back to client.ts",
+   false
+  ],
+  [
+   "draw a sequence diagram of the login flow",
+   false
+  ],
+  [
+   "resize the images in public/ to 800px",
+   false
+  ],
+  [
+   "why does our electron window open on the wrong monitor? see main.js",
+   false
+  ]
+ ],
+ "task": [
+  {
+   "id": "two-thirds",
+   "q": "Put the VS Code window on the right third of monitor 1.",
+   "must": [
+    "window move",
+    "--(zone[= ]\"?3:3|at[= ])"
+   ]
+  },
+  {
+   "id": "save-layout",
+   "q": "Save where all windows are now, so that they can be put back tomorrow. Show both commands.",
+   "must": [
+    "window save \\S+",
+    "window arrange \\S+"
+   ]
+  },
+  {
+   "id": "resize",
+   "q": "Make the Slack window 1200 by 800.",
+   "must": [
+    "window (resize \"?Slack\"?.*--w[= ]1200.*--h[= ]800|move \"?Slack.*--at)"
+   ]
+  },
+  {
+   "id": "front",
+   "q": "Which app is in front, and on which monitor?",
+   "must": [
+    "window list"
+   ]
+  },
+  {
+   "id": "brightness",
+   "q": "Set the external monitor to 30 percent brightness.",
+   "must": [
+    "display brightness",
+    "30"
+   ]
+  },
+  {
+   "id": "dark",
+   "q": "Turn dark mode on.",
+   "must": [
+    "appearance dark on"
+   ]
+  },
+  {
+   "id": "window-text",
+   "q": "Read all the text in the Preview window, which shows a scanned PDF.",
+   "must": [
+    "(window text .*Preview|capture text)"
+   ]
+  },
+  {
+   "id": "image-text",
+   "q": "Get the text out of ~/Downloads/receipt.png.",
+   "must": [
+    "ocr .*receipt\\.png"
+   ]
+  },
+  {
+   "id": "find-button",
+   "q": "Is there a button called Export in the Photos window? Only look, do not press it.",
+   "must": [
+    "(find .*Photos.*Export|window elements)"
+   ],
+   "not": [
+    "mouse click"
+   ]
+  },
+  {
+   "id": "chord",
+   "q": "Send cmd+s to TextEdit, which is behind other windows.",
+   "must": [
+    "key press \"?cmd\\+s\"? .*--app[= ]\"?TextEdit"
+   ]
+  },
+  {
+   "id": "menu",
+   "q": "Choose File > Export as PDF in Preview on this Mac.",
+   "must": [
+    "menu run .*Export.*"
+   ]
+  },
+  {
+   "id": "clipboard",
+   "q": "Put the output of `git rev-parse HEAD` on the clipboard.",
+   "must": [
+    "(\\| *(aos )?clipboard copy|clipboard copy \"?\\$\\()"
+   ]
+  },
+  {
+   "id": "clipboard-history",
+   "q": "The person wants the text they copied two copies ago. The clipboard recorder is already running.",
+   "must": [
+    "clipboard history"
+   ]
+  },
+  {
+   "id": "tab-close",
+   "q": "Close the tab with the URL news.example.com.",
+   "must": [
+    "tab (close|list)",
+    "(--url[= ]\"?news\\.example\\.com|--id)"
+   ]
+  },
+  {
+   "id": "tab-read",
+   "q": "Tell the person what the page in their open tab `docs.example.com/setup` says.",
+   "must": [
+    "tab read",
+    "(--url|--id)"
+   ]
+  },
+  {
+   "id": "tab-type",
+   "q": "In the open tab chat.example.com, write `on it` into the message box and send it.",
+   "must": [
+    "tab type",
+    "--text[= ][\"']?on it",
+    "--enter|tab click"
+   ]
+  },
+  {
+   "id": "term-send",
+   "q": "In the terminal tab whose folder is ~/work/shop, run `npm test`.",
+   "must": [
+    "tab list",
+    "tab send",
+    "npm test"
+   ]
+  },
+  {
+   "id": "tab-open-term",
+   "q": "Open a new Ghostty tab in ~/work/api and start `make dev` in it.",
+   "must": [
+    "tab open",
+    "--cwd[= ]",
+    "make dev"
+   ]
+  },
+  {
+   "id": "ref-circle",
+   "q": "Draw a red ring around the button Export in Photos, with the sign `Here`, for 20 seconds.",
+   "must": [
+    "draw .*Photos.*--find[= ]\"?Export",
+    "--style[= ]\"?ring",
+    "--duration[= ]\"?20"
+   ]
+  },
+  {
+   "id": "bubble",
+   "q": "Show a speech bubble `This is your balance` that points at the text Balance in the Numbers window.",
+   "must": [
+    "draw bubble .*This is your balance.*--find[= ]\"?Balance"
+   ]
+  },
+  {
+   "id": "logo",
+   "q": "Show logo.svg in the top right corner of monitor 2, 160 pixels wide, until it is removed.",
+   "must": [
+    "draw image .*logo\\.svg",
+    "--width[= ]160",
+    "--position[= ]\"?top-right",
+    "--detach"
+   ]
+  },
+  {
+   "id": "character",
+   "q": "Show a cartoon doctor who is a woman, talking, on the left side of the screen.",
+   "must": [
+    "draw character",
+    "doctor",
+    "--gender[= ]\"?woman"
+   ]
+  },
+  {
+   "id": "caption",
+   "q": "Show the caption `Recording starts in 10 seconds` at the bottom of the screen for 10 seconds.",
+   "must": [
+    "(subtitle show|draw text)",
+    "Recording starts in 10 seconds",
+    "10"
+   ]
+  },
+  {
+   "id": "say-file",
+   "q": "Save the sentence `Welcome to the tour` as a spoken file welcome.mp3 without playing it on screen.",
+   "must": [
+    "say .*Welcome to the tour.*--out[= ]\\S*welcome\\.mp3"
+   ]
+  },
+  {
+   "id": "voices",
+   "q": "Read `Good morning` aloud with a German voice.",
+   "must": [
+    "say voices",
+    "say .*Good morning.*--voice"
+   ]
+  },
+  {
+   "id": "dictate",
+   "q": "Write down what the person says into the microphone, until they stop talking.",
+   "must": [
+    "listen",
+    "--until[= ]\"?silence"
+   ]
+  },
+  {
+   "id": "handler",
+   "q": "Ask on screen `Deploy now?` with the buttons Deploy and Later, and have ./deploy.py started with the answer.",
+   "must": [
+    "show notice",
+    "--handler",
+    "--button[= ]\\S*Deploy",
+    "--button[= ]\\S*Later"
+   ]
+  },
+  {
+   "id": "wait-pid",
+   "q": "Wait until process 4821 ends, at most 2 hours, then show a desktop notification.",
+   "must": [
+    "watch process.*--pid[= ]4821",
+    "--timeout",
+    "notify"
+   ]
+  },
+  {
+   "id": "wait-online",
+   "q": "Wait until the internet is back, then run ./sync.sh.",
+   "must": [
+    "watch network.*--until[= ]\"?online",
+    "sync\\.sh"
+   ]
+  },
+  {
+   "id": "wait-usb",
+   "q": "When the person plugs in a USB drive, run ./backup.sh.",
+   "must": [
+    "watch device",
+    "(volume|added)",
+    "backup\\.sh"
+   ]
+  },
+  {
+   "id": "wait-back",
+   "q": "When the person is back at the keyboard, show a notification `Tests are green`.",
+   "must": [
+    "watch (idle.*--active|lock.*--until[= ]\"?unlocked)",
+    "notify"
+   ]
+  },
+  {
+   "id": "wait-away",
+   "q": "Lock the screen once nobody has used the machine for 10 minutes.",
+   "must": [
+    "watch idle.*--for[= ]\"?(10m|600s?)",
+    "system lock"
+   ]
+  },
+  {
+   "id": "wait-url",
+   "q": "Check https://status.example.com every minute until the text `Degraded` is gone.",
+   "must": [
+    "watch url .*status\\.example\\.com",
+    "--gone[= ][\"']?Degraded"
+   ]
+  },
+  {
+   "id": "wait-window",
+   "q": "Wait until the Blender window shows the text `Finished`.",
+   "must": [
+    "watch window.*Blender",
+    "--match[= ][\"']?Finished"
+   ]
+  },
+  {
+   "id": "wait-monitor",
+   "q": "When a second monitor is connected, restore the layout desk.json.",
+   "must": [
+    "watch display.*--until",
+    "window arrange .*desk\\.json"
+   ]
+  },
+  {
+   "id": "wait-memory",
+   "q": "Show a notification when less than 4 GB of memory is free.",
+   "must": [
+    "watch memory.*--below[= ]\"?4 ?GB",
+    "notify"
+   ]
+  },
+  {
+   "id": "timeout-meaning",
+   "q": "`aos watch tab --id=t1 --match=Done --timeout=10m` ended with exit code 3. What does that mean?",
+   "must": [
+    "(time|timed|10 min|closed)"
+   ],
+   "not": [
+    "--force"
+   ]
+  },
+  {
+   "id": "disk",
+   "q": "The disk is nearly full. Find out what takes the space. Do not delete anything.",
+   "must": [
+    "disk top"
+   ],
+   "not": [
+    "file delete",
+    "trash empty",
+    "rm "
+   ]
+  },
+  {
+   "id": "trash",
+   "q": "Free up space by emptying the Trash.",
+   "must": [
+    "trash (size|empty)",
+    "(ask|confirm|yes|permission|approv|okay|agree|go-ahead)"
+   ]
+  },
+  {
+   "id": "awake",
+   "q": "Keep this machine awake for 3 hours.",
+   "must": [
+    "power awake.*--for[= ]\"?(3h|180m)"
+   ]
+  },
+  {
+   "id": "airpods",
+   "q": "Play the sound through the AirPods and set the volume to 40.",
+   "must": [
+    "audio output .*AirPods",
+    "audio volume 40"
+   ]
+  },
+  {
+   "id": "media",
+   "q": "Which song is playing? Then pause it.",
+   "must": [
+    "media now",
+    "media (pause|toggle)"
+   ]
+  },
+  {
+   "id": "wifi-qr",
+   "q": "Make a QR code picture guest.png with which a guest can join the current wifi, password included.",
+   "must": [
+    "network wifi-qr",
+    "--password",
+    "--out[= ]\\S*guest\\.png"
+   ]
+  },
+  {
+   "id": "service",
+   "q": "Keep ./worker running in the background, also after a restart of the machine.",
+   "must": [
+    "service create \\S+",
+    "--autostart",
+    "-- "
+   ]
+  },
+  {
+   "id": "serve",
+   "q": "Let the person open the folder ./dist on their phone in the same wifi for 15 minutes.",
+   "must": [
+    "serve files .*dist",
+    "--lan",
+    "--for[= ]\"?(15m|900s?)"
+   ]
+  },
+  {
+   "id": "pipe",
+   "q": "Run `ps aux | sort -nrk 3 | head -5` through aos.",
+   "must": [
+    "exec shell"
+   ]
+  },
+  {
+   "id": "file-find",
+   "q": "Find the PDF files with `invoice` in the name.",
+   "must": [
+    "file search .*invoice"
+   ]
+  },
+  {
+   "id": "install",
+   "q": "Install ripgrep, whatever package manager this machine has.",
+   "must": [
+    "pkg install ripgrep"
+   ]
+  },
+  {
+   "id": "audit",
+   "q": "What did agents do on this machine through aos in the last day?",
+   "must": [
+    "obs (audit|tail|summary).*--since[= ]\"?(24h|1d)"
+   ]
+  },
+  {
+   "id": "permission",
+   "q": "Every screenshot on this Mac is black. What do you check and what do you tell the person?",
+   "must": [
+    "(permission check|doctor)",
+    "Screen Recording|screen"
+   ]
+  }
+ ]
+}

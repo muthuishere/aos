@@ -1,5 +1,12 @@
 # Speech: `aos say`
 
+Contents:
+
+- Commands
+- Speech and subtitle go together
+- Queueing and acting
+- aos listen: the microphone to text
+
 Free, built-in voices only (macOS and Windows):
 
 - **macOS** — the system `say` (all installed voices, e.g. Samantha).
@@ -190,4 +197,3 @@ aos listen simulate "..." --tap --timeout=4s                        # nobody spe
   is running. `--no-stream`: the old way (the whole recording is sent again for every
   partial, and once more at the end). Without `--partial` it is one request at the end.
 - `--max` (default 120s) ends any recording. Exit 2: no ffmpeg, no microphone, no server.
-

@@ -35,7 +35,7 @@ extension service worker    one per browser profile
 
 ### Commands
 
-`install`, `uninstall`, `status`, `profiles`, `tabs`, `open`, `exec`,
+`install`, `uninstall`, `status`, `tabs`, `open`, `exec`,
 `listen`, `unlisten`, `recipes`, and a hidden `server`. No `click`, `type`,
 `get` or `cookies`: each is a one-line script, the common ones are recipes,
 and `aos tab` already clicks and types. Exit codes follow `aos tab` (3 not
@@ -93,15 +93,28 @@ slow is told how many events it missed.
 ### The server
 
 - Started by the first command that needs it, as the same binary, detached. A
-  lock file decides between two first commands. `status` and `profiles` never
+  lock file decides between two first commands. `status` never
   start it.
 - Ends after 300 s (`browser-ext-idle`, `AOS_BROWSER_EXT_IDLE`; 0 is never)
   without a request or an open listener. Connections, heartbeats and status
   checks do not count, or a connected browser would keep it up for ever.
-- The browser comes back by itself: the extension tries every 3 s, and an alarm
-  revives its worker, which the browser stops after 30 s. Measured on Chrome 158:
-  about 1 s after a short pause, 1 to 4.2 s after pauses of 35 to 93 s.
-  Commands wait up to 8 s for it.
+- The browser comes back by itself. Since v0.26.0 the extension backs off: it
+  tries after 3, 6, 12 and 30 s and then once a minute, and when the person uses
+  the browser. Between attempts the browser can stop its worker: with no server it
+  ran 120 of 240 s in Chromium 145, where the old alarm started it again every 30 s.
+  The price is the first command after a long pause: 22 and 32 s measured, a minute
+  at most. A command waits for a known profile as long as that, and says so.
+- It does not wait for a profile whose browser is closed (by the lock on its data
+  folder), that did not come during the last server's first 65 s, or that connects
+  only by hand, or that went away more than 10 s ago. So an answer never depends on
+  which one is back first. A browser with a data folder of its own cannot be seen
+  closed after the server restarted; it is waited for once.
+- The toolbar popup has Connect now, Connect only when I click, and a name.
+- **The name is the only identity** (owner, 2026-12-30). One folder is loaded into any
+  browser and profile, and `--name` picks one. Until v0.25.0 `install` took a browser
+  and a profile, and a setup page told the extension which one it was in; the first
+  try by hand put one profile's label on another. aos therefore no longer lists
+  profiles and no longer starts a closed browser: it cannot know the profile.
 - Port 14330, or a free one. The address and the token are written to
   `config.json` in the unpacked extension's folder, where the extension reads
   them before each attempt.
@@ -112,21 +125,18 @@ slow is told how many events it missed.
 
 `internal/appbridge` matches requests to connected instances and answers to
 requests. An instance says what app it is, what it can do, and has labels
-(browser, profile) to pick it by. Nothing in it is about browsers, so an add-on
+(a name) to pick it by. Nothing in it is about browsers, so an add-on
 for VS Code, Word, Outlook or Blender could connect the same way. None is
 planned here, and there is no framework for them.
 
 ### Setup
 
-`install` lists the browsers and profiles (from the browser's own list of
-names), asks which one when there are several, unpacks the extension to
-`~/.config/aos/browser-ext/extension`, and opens a page with the steps in that
-profile. The person turns on Developer mode, loads the folder and turns on
-"Allow user scripts". aos does not touch preferences and does not click these
-switches. The extension learns which profile it is in by seeing the setup page.
-
-With `--data-dir` the same works for a separate browser that has only what an
-agent should reach.
+`install` unpacks the extension to `~/.config/aos/browser-ext/extension`, prints
+that folder and the steps, and waits for a browser it does not know yet. The
+person turns on Developer mode, loads the folder, gives the browser a name on the
+page that opens, and turns on "Allow user scripts". aos does not touch
+preferences and does not click these switches. A separate browser profile with the
+extension in it has only what an agent should reach.
 
 ## Security
 
@@ -200,7 +210,8 @@ Vivaldi; any browser on Windows; a real WSL or SSH session.
 - A person has to act once per profile, and again if they turn Developer mode
   off: the browser then disables extensions loaded from a folder.
 - Browsers show a notice about such extensions now and then.
-- The extension's worker tries to connect every 3 s while the browser runs.
+- The extension's worker looks for the server while the browser runs, at most
+  once a minute after a while.
 - `exec --timeout` stops waiting; it cannot stop the script.
 - Top-level pages only, no frames.
 
