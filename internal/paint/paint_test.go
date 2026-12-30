@@ -70,6 +70,7 @@ func TestLoadFontFile(t *testing.T) {
 			t.Errorf("index %d: got %v", i, err)
 		}
 	}
+	p = filepath.Join(t.TempDir(), "both.ttc")
 	if err := os.WriteFile(p, collection(goregular.TTF, gobold.TTF), 0o644); err != nil {
 		t.Fatal(err)
 	}

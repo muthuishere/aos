@@ -38,8 +38,9 @@ func regularCandidates() []string {
 }
 
 var (
-	fontMu    sync.Mutex
-	fontCache = map[string]*opentype.Font{}
+	fontMu      sync.Mutex
+	fontCache   = map[string]*opentype.Font{}
+	collections = map[string]*opentype.Collection{}
 )
 
 func parseFontFile(path string) *opentype.Font {
@@ -231,13 +232,18 @@ func LoadFontFile(name string, index int) (*opentype.Font, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return nil, err
-	}
-	c, err := opentype.ParseCollection(b) // takes a single font as well
-	if err != nil {
-		return nil, fmt.Errorf("%s is not a readable TrueType/OpenType font: %w", p, err)
+	fontMu.Lock()
+	defer fontMu.Unlock()
+	c := collections[p] // a collection can be 10 MB and stays in memory with its fonts
+	if c == nil {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil, err
+		}
+		if c, err = opentype.ParseCollection(b); err != nil { // takes a single font as well
+			return nil, fmt.Errorf("%s is not a readable TrueType/OpenType font: %w", p, err)
+		}
+		collections[p] = c
 	}
 	if index < 0 || index >= c.NumFonts() {
 		return nil, fmt.Errorf("%s has %d font(s), there is no index %d", p, c.NumFonts(), index)
