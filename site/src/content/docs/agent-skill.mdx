@@ -2,7 +2,6 @@
 title: Using it from an agent (the skill)
 description: The agent skill is bundled in the aos binary and installs itself. An agent with a shell can then drive the machine, locally or over SSH, with no server running.
 ---
-import Shot from '../../components/Shot.astro';
 
 The agent skill is a short instruction file that tells an agent that aos exists, what its exit codes mean, and which commands need a screen. It is the main way an agent uses aos, and it needs no server.
 
@@ -21,8 +20,6 @@ aos skill uninstall   # remove it
 ```
 
 Set `AOS_NO_SKILL_AUTOINSTALL=1` to stop the automatic install.
-
-<Shot name="skill-show" alt="The start of the bundled skill" caption="aos skill show | head -8" />
 
 ## Why the skill is the first choice
 
@@ -61,12 +58,19 @@ The token is still required through the tunnel.
 
 Read it with `aos skill show`. In short:
 
-- Ask the binary for help instead of guessing flags.
-- Exit code `0` means it worked. `1` means it ran and failed, or refused on purpose. `2` means it refused before doing anything.
-- `exec capture` runs a program, not a shell line. Use `exec shell` for pipes.
-- `launch` passes unknown flags through to the app.
-- `file delete` refuses filesystem roots and `$HOME`.
-- Some commands run until stopped and never return on their own.
+- **Find the guide for the task.** `SKILL.md` is a short page: a few rules, the exit codes, and a table that names one guide per kind of task. The agent opens only the guide it needs.
+- **Ask the binary for flags** with `--help` instead of guessing.
+- **Name the window** (`--app=X`), so that your focus and pointer stay where they are.
+- **Ask you first** before it ends a process, deletes a file, removes software or records the screen.
+- **Never press a button of `show notice` itself.**
+
+## Is it any good?
+
+`test/skill` in the repository asks real models. One part checks that the skill is picked up for requests such as "put chrome on the left half of my screen" and left alone for "add a confirm dialog to Settings.tsx". The other gives it tasks and checks every command and flag in the answer against what aos has. Nothing is run on your machine; it uses your `claude` account.
+
+```sh
+node test/skill/run.mjs --model=haiku
+```
 
 ## Gotchas
 

@@ -1,5 +1,15 @@
 # aos browser-ext: scripts in the person's own browser
 
+Contents:
+
+- `tab` or `browser-ext`?
+- Set it up (a person, once per profile)
+- Run a script
+- Recipes
+- Listen
+- The server
+- WSL and SSH
+
 `aos browser-ext exec` runs JavaScript in a page of the browser the person
 already uses, with the sessions they are signed in to. It needs the aos
 extension, which a **person** loads once per browser profile. Chrome, Edge,

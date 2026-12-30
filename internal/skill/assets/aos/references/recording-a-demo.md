@@ -1,5 +1,14 @@
 # Recording a demo, end to end
 
+Contents:
+
+- The explainer recipe (captions, pointers, zoom: the order that works)
+- 1. Ask, and agree the details
+- 2. Set the stage
+- 3. Start
+- 4. Drive it, and narrate on screen
+- 5. Stop and check
+
 The playbook for "record a demo of X". It strings together `capture video`,
 `subtitle`, `draw` and focus-free input so the result explains itself and the
 person's own work is not disturbed. Flag details: `references/capture-video.md`,

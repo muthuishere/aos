@@ -1,5 +1,13 @@
 # aos find: locate a button, menu, link or phrase by its text
 
+Contents:
+
+- How it searches (`--source=auto`, the default)
+- Exit codes
+- Rules
+- aos window text: read ALL the text of a window
+- aos window elements: the controls of a window, with a ref each
+
 Returns global coordinates (the same space as `capture`, `mouse` and `draw`), so
 the result can be clicked or pointed at directly. macOS and Windows; on Linux
 through AT-SPI and tesseract (see `window text` below).
@@ -11,6 +19,7 @@ aos find --app=Notepad --text=File --role=menuitem --json   # only menu items
 aos find --title=Settings --text=Allow --exact --json       # whole label must equal it
 aos find --app=Safari --text="Sign in" --all --json         # every match, best first (array)
 aos find --app=Preview --text=Total --source=ocr --json     # pixels only (PDFs, images, canvas)
+aos ocr shot.png [--json]                                   # the text of an image file; --json adds boxes
 ```
 
 Text output: `centerX centerY  WxH+X+Y  source role "label"`.

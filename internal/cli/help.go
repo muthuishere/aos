@@ -88,12 +88,6 @@ func PrintGroupHelp(w io.Writer, g *Group, goos string, display bool) {
 		return
 	}
 	fmt.Fprintln(w, "Commands:")
-	width := 0
-	for _, cmd := range cmds {
-		if n := len(usageLine(cmd)); n > width {
-			width = n
-		}
-	}
 	for _, cmd := range cmds {
 		suffix := ""
 		switch {
@@ -102,7 +96,8 @@ func PrintGroupHelp(w io.Writer, g *Group, goos string, display bool) {
 		case cmd.NeedsDisplay && !display:
 			suffix = "  (needs a display)"
 		}
-		fmt.Fprintf(w, "  %-*s  %s%s\n", width, usageLine(cmd), cmd.Summary, suffix)
+		// Not in columns: one long usage would pad every line, and agents pay for the spaces.
+		fmt.Fprintf(w, "  %s\n      %s%s\n", usageLine(cmd), cmd.Summary, suffix)
 	}
 }
 

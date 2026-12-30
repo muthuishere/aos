@@ -1,5 +1,12 @@
 # The host: WSL and SSH
 
+Contents:
+
+- First: find out where you are
+- WSL
+- SSH (you are on a server, the screen is the person's laptop)
+- Override
+
 Screen commands run on the **host**, the machine whose screen the person sees.
 Everything else runs where you are. Output, JSON and exit codes are identical,
 so write commands the same way in every case.

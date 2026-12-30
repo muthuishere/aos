@@ -1,5 +1,15 @@
 # aos draw: point at things on the human's screen
 
+Contents:
+
+- Text labels and subtitles (no arrow)
+- Speech bubbles (a callout with a tail)
+- Pictures and SVG on screen
+- Look
+- Recipe: verified pointing
+- Recipe: hide something before a screenshot or recording
+- Rules
+
 When the human must do something themselves (click Allow, pick a menu item),
 draw a big arrow with a sign instead of describing where to look. Click-through,
 never steals focus, ends by itself, needs no admin rights and no macOS

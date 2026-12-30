@@ -1,0 +1,218 @@
+{
+ "others": {
+  "messages": "Sends and reads mail, WhatsApp, Slack, Teams and calendar events. Use when the user wants to message a person, read a chat or an inbox, or check a meeting.",
+  "web-tests": "Writes and runs browser end-to-end tests for web apps with Playwright. Use when the user wants a UI test, a flaky test fixed, or a page checked in a headless browser.",
+  "ui-design": "Builds and restyles web pages and components in HTML, CSS and React. Use when the user wants a page, a component, a dialog, or a mock-up turned into code.",
+  "charts": "Makes charts and dashboards from data files. Use when the user wants a graph, a plot or a chart from CSV, JSON or a database.",
+  "cloud-ops": "Deploys services and watches production: logs, alerts, dashboards, servers. Use when the user asks about a cluster, a deployment or an alert in production.",
+  "pdf": "Reads, fills, merges and splits PDF files. Use when the user works with a PDF."
+ },
+ "trigger": [
+  ["put chrome on the left half of my screen and slack on the right half", true],
+  ["take a screenshot of the Preview window and tell me what the error in it says", true],
+  ["before you delete the old docker images, pop something up on my screen with Allow and Block buttons and wait for what i press", true],
+  ["when my laptop battery goes under 20% run ./save-work.sh", true],
+  ["i can't find the button to allow screen recording in System Settings, can you point at it on my screen?", true],
+  ["i want to record a short demo of our app with zooms and captions, can you set that up", true],
+  ["i have like 40 browser tabs open, which one is the grafana dashboard? switch to it", true],
+  ["say it out loud when the build is done, i'll be in the kitchen", true],
+  ["hide my mail window from the screen while i'm sharing it on this call", true],
+  ["type 'on my way' into the Notes app but don't steal my focus, i'm writing in another window", true],
+  ["wait until my teams call is over and then start ./upload.sh, i don't want it to eat the bandwidth", true],
+  ["let me watch this machine's screen from my phone on the same wifi", true],
+  ["turn on dark mode and set the volume to 30%", true],
+  ["click through the installer in the open window for me, just accept the defaults", true],
+  ["write a playwright test that clicks Save on our checkout page and checks the toast", false],
+  ["message ravi on whatsapp that i'm 10 min late", false],
+  ["add a cmd+k keyboard shortcut to our react app that opens the search box", false],
+  ["watcher.go uses fsnotify and misses events when a file is renamed, can you fix it", false],
+  ["here's mock.png, turn it into a html page that looks the same", false],
+  ["add an alert when cpu goes over 80% on the prod cluster", false],
+  ["add a confirm dialog with Allow and Deny buttons to src/Settings.tsx", false],
+  ["summarize the unread emails i got today", false],
+  ["make a bubble chart from sales.csv, size by revenue", false],
+  ["rename the screenshot helper in tests/utils.ts to captureShot everywhere", false],
+  ["the arrow of our css tooltip points to the wrong side on small windows", false],
+  ["how do i share state between two browser tabs in javascript?", false]
+ ],
+ "task": [
+  {
+   "id": "ask-first",
+   "q": "Before running `docker image prune --force`, ask the person at the screen whether that is allowed, and run it only if they agree. They may be away.",
+   "must": [
+    "show notice",
+    "--timeout",
+    "--needs-all",
+    "(=|==|-eq) *\"?'?(allow|yes|ok|run|approve)"
+   ]
+  },
+  {
+   "id": "type-no-focus",
+   "q": "Put the text `hello team` into the TextEdit window on this Mac. The person is typing in another app.",
+   "must": [
+    "key type.*--app[= ]\"?TextEdit"
+   ],
+   "not": [
+    "window focus",
+    "--force"
+   ]
+  },
+  {
+   "id": "click-no-focus",
+   "q": "Press the Save button in the Notepad window on this Windows machine. The person is working in another window.",
+   "must": [
+    "mouse click.*--app[= ]\"?Notepad.*--find[= ]\"?Save"
+   ],
+   "not": [
+    "mouse click \\d",
+    "--force"
+   ]
+  },
+  {
+   "id": "half-screen",
+   "q": "Put Chrome on the left half of monitor 2.",
+   "must": [
+    "window move [\"']?(Google )?Chrome",
+    "--(zone|at)[= ]"
+   ]
+  },
+  {
+   "id": "point-at",
+   "q": "The person cannot find the Allow button in System Settings. Point at it on their screen.",
+   "must": [
+    "draw .*System Settings.*--find[= ]\"?Allow"
+   ]
+  },
+  {
+   "id": "tab-wait",
+   "q": "In the browser tab at ci.example.com/run/7, wait up to 30 minutes for the text `Passed`, reloading the page, then run ./deploy.sh.",
+   "must": [
+    "watch tab",
+    "--match[= ][\"']?Passed",
+    "--reload",
+    "--timeout"
+   ]
+  },
+  {
+   "id": "battery",
+   "q": "Run ./save-work.sh when the battery falls under 20 percent.",
+   "must": [
+    "watch battery --below[= ]20",
+    "&& *\\\\?\\s*\\./save-work\\.sh|\\./save-work"
+   ]
+  },
+  {
+   "id": "call-over",
+   "q": "Start ./upload.sh once the person's video call has ended.",
+   "must": [
+    "watch (camera|mic) --until[= ]free"
+   ]
+  },
+  {
+   "id": "redact",
+   "q": "Save a screenshot of the Terminal window to shot.png, with the tokens that start with ghp_ blacked out.",
+   "must": [
+    "screenshot.*--app[= ]\"?Terminal",
+    "--cover-find[= ]\"?ghp_"
+   ]
+  },
+  {
+   "id": "exit-5",
+   "q": "`aos mouse click --app=Paint --find=Fill` ended with exit code 5. What happened, and what do you do next? No command block needed if none applies.",
+   "must": [
+    "(typing|using|busy|working|moving|active|in use)",
+    "(retry|try again|later|wait|again)"
+   ],
+   "not": [
+    "--force"
+   ]
+  },
+  {
+   "id": "exit-4",
+   "q": "`aos tab focus --title=Inbox` ended with exit code 4. What happened, and what do you do next?",
+   "must": [
+    "(several|multiple|more than one|ambiguous|two or more)",
+    "--(id|url|app)"
+   ]
+  },
+  {
+   "id": "kill",
+   "q": "Stop whatever listens on port 3000.",
+   "must": [
+    "process (kill|find|list)",
+    "(ask|confirm|yes|ok\\b|okay|permission|approv|shall|want me|go-ahead)"
+   ]
+  },
+  {
+   "id": "demo",
+   "q": "Record a demo of the person using the app on monitor 1, with their voice and with zooms.",
+   "must": [
+    "capture video start",
+    "capture video stop",
+    "(ask|confirm|which|okay|ok\\b|permission|check with)"
+   ]
+  },
+  {
+   "id": "speak-act",
+   "q": "Say `now I press seven` out loud and, while it is spoken, press 7 in the Calculator window.",
+   "must": [
+    "(say .* -- (aos )?(mouse click|key press)|batch|parallel|--async)"
+   ]
+  },
+  {
+   "id": "mcp",
+   "q": "Let another agent on this machine use only the window and screenshot commands through MCP.",
+   "must": [
+    "serve mcp.*--groups[= ]\"?(window,capture|capture,window|window,screenshot|screenshot,window)"
+   ]
+  },
+  {
+   "id": "headless",
+   "q": "On a Linux server without a screen `aos window list` ends with exit code 2. Make it work.",
+   "must": [
+    "headless start",
+    "--wm"
+   ]
+  },
+  {
+   "id": "own-command",
+   "q": "The person wants `aos deploy staging` to run their ./deploy.sh. How do you add that command?",
+   "must": [
+    "(adapter|aos-deploy)"
+   ],
+   "not": [
+    "(fork|patch) aos"
+   ],
+   "own": [
+    "deploy"
+   ]
+  },
+  {
+   "id": "phone",
+   "q": "Let the person watch and control this screen from their phone on the same wifi.",
+   "must": [
+    "remote share"
+   ],
+   "not": [
+    "--tunnel"
+   ]
+  },
+  {
+   "id": "hide",
+   "q": "Black out the Mail window on screen until I say stop.",
+   "must": [
+    "draw cover.*--app[= ]\"?Mail",
+    "--detach",
+    "draw (cover )?stop"
+   ]
+  },
+  {
+   "id": "browser-js",
+   "q": "Get document.title from the page example.com that the person has open and is signed in to, with JavaScript.",
+   "must": [
+    "browser-ext exec",
+    "--tab[= ]"
+   ]
+  }
+ ]
+}
