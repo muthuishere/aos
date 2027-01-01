@@ -120,7 +120,12 @@ func envStorePath(global bool, dir string, add bool) (bool, []string, error) {
 	if !changed {
 		return false, nil, nil
 	}
-	if err := envPut(k, "Path", next, oldType); err != nil {
+	if next == "" {
+		err = k.DeleteValue("Path")
+	} else {
+		err = envPut(k, "Path", next, oldType)
+	}
+	if err != nil {
 		return false, nil, err
 	}
 	envBroadcast()
@@ -160,7 +165,10 @@ func editWindowsPath(path, dir string, add bool) (string, bool) {
 	if path == "" {
 		return dir, true
 	}
-	return strings.TrimRight(path, ";") + ";" + dir, true
+	if strings.HasSuffix(path, ";") {
+		return path + dir + ";", true // so that removing it gives back the same text
+	}
+	return path + ";" + dir, true
 }
 
 // envBroadcast tells Explorer and other running programs to read the

@@ -155,18 +155,19 @@ func envExpand(dir string) string { return dir }
 
 func envExists(path string) bool { _, err := os.Stat(path); return err == nil }
 
-// bashLoginFile is the one file a bash login shell reads: the first that
-// exists. Creating an earlier one would hide the others.
-func bashLoginFile(home string) string {
-	for _, name := range []string{".bash_profile", ".bash_login", ".profile"} {
+// loginFiles are the files login shells read: sh and desktop sessions read only
+// .profile, and bash reads the first of its own two instead when there is one.
+func loginFiles(home string) []string {
+	files := []string{filepath.Join(home, ".profile")}
+	for _, name := range []string{".bash_profile", ".bash_login"} {
 		if p := filepath.Join(home, name); envExists(p) {
-			return p
+			return append(files, p)
 		}
 	}
-	return filepath.Join(home, ".profile")
+	return files
 }
 
-// bashLoginFiles are all of them, for taking the line out again.
-func bashLoginFiles(home string) []string {
+// allLoginFiles are all of them, for taking the line out again.
+func allLoginFiles(home string) []string {
 	return []string{filepath.Join(home, ".bash_profile"), filepath.Join(home, ".bash_login"), filepath.Join(home, ".profile")}
 }

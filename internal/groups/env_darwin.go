@@ -12,7 +12,7 @@ import (
 
 // envStartupFiles lists the files that load a scope. add false lists every
 // file that may hold the line. Terminal windows are login shells on macOS, so
-// bash needs only its login file.
+// bash needs only its login files.
 func envStartupFiles(global, add bool) []string {
 	if global {
 		return []string{envRoot + "/etc/zshenv", envRoot + "/etc/profile"}
@@ -23,9 +23,9 @@ func envStartupFiles(global, add bool) []string {
 	}
 	files := []string{filepath.Join(home, ".zshenv")}
 	if add {
-		return append(files, bashLoginFile(home))
+		return append(files, loginFiles(home)...)
 	}
-	return append(files, bashLoginFiles(home)...)
+	return append(files, allLoginFiles(home)...)
 }
 
 // envLaunchctl runs a program for the desktop part; tests replace it.

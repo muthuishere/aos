@@ -42,7 +42,7 @@ removes the file and the line.
 | | user | global |
 |---|---|---|
 | zsh | `~/.zshenv` | `/etc/zshenv`, or `/etc/zsh/zshenv` where `/etc/zsh` exists |
-| bash login | the first of `.bash_profile`, `.bash_login`, `.profile` | `/etc/profile` (macOS), `/etc/profile.d/aos-env.sh` (Linux) |
+| login shells | `.profile`, and the first of `.bash_profile`, `.bash_login` that exists | `/etc/profile` (macOS), `/etc/profile.d/aos-env.sh` (Linux) |
 | bash terminal (Linux) | `~/.bashrc` | `/etc/bash.bashrc` or `/etc/bashrc` |
 
 zsh reads `.zshenv` for every script. A plain `export` there would undo

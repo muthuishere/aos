@@ -36,9 +36,9 @@ func envStartupFiles(global, add bool) []string {
 	}
 	files := []string{filepath.Join(home, ".bashrc")}
 	if add {
-		files = append(files, bashLoginFile(home))
+		files = append(files, loginFiles(home)...)
 	} else {
-		files = append(files, bashLoginFiles(home)...)
+		files = append(files, allLoginFiles(home)...)
 	}
 	if zshenv := filepath.Join(home, ".zshenv"); zsh || envExists(zshenv) {
 		files = append(files, zshenv)

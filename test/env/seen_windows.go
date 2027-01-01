@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"golang.org/x/sys/windows"
@@ -50,9 +49,9 @@ func seen(name string) map[string]string {
 	return got
 }
 
-// leftovers is a digest of both keys: names, types and values, none printed.
-func leftovers() string {
-	var all []string
+// leftovers is every value of both keys, as a digest of its type and text.
+func leftovers() map[string]string {
+	got := map[string]string{}
 	for root, path := range map[registry.Key]string{registry.CURRENT_USER: "Environment",
 		registry.LOCAL_MACHINE: `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`} {
 		k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
@@ -62,12 +61,11 @@ func leftovers() string {
 		names, _ := k.ReadValueNames(-1)
 		for _, n := range names {
 			v, typ, _ := k.GetStringValue(n)
-			all = append(all, fmt.Sprint(path, n, typ, v))
+			got[path+": "+n] = fmt.Sprintf("%d %x", typ, sha256.Sum256([]byte(v)))
 		}
 		k.Close()
 	}
-	sort.Strings(all)
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(all, "\x00"))))
+	return got
 }
 
 // reloaded lets a Git Bash that is older than the change reload.

@@ -77,21 +77,20 @@ func app(name string) (string, bool) {
 	return "the app did not answer", true
 }
 
-// leftovers is the content of every file aos may touch.
-func leftovers() string {
+// leftovers is the content of every file aos may touch. A final line break does
+// not count: aos adds the one that is missing, so that the next line somebody
+// appends does not end up behind its own.
+func leftovers() map[string]string {
 	home, _ := os.UserHomeDir()
-	var b strings.Builder
+	got := map[string]string{}
 	for _, f := range []string{home + "/.zshenv", home + "/.bashrc", home + "/.bash_profile", home + "/.bash_login", home + "/.profile",
 		home + "/.config/aos/env.sh", home + "/Library/LaunchAgents/com.muthuishere.aos.env.plist",
 		"/Library/LaunchAgents/com.muthuishere.aos.env.global.plist", "/etc/aos/env.sh", "/etc/zshenv", "/etc/zsh/zshenv",
 		"/etc/profile", "/etc/profile.d/aos-env.sh", "/etc/bash.bashrc", "/etc/bashrc"} {
-		raw, err := os.ReadFile(f)
-		b.WriteString(f + " " + string(raw))
-		if err != nil {
-			b.WriteString("(none)")
-		}
+		raw, _ := os.ReadFile(f)
+		got[f] = strings.TrimSuffix(string(raw), "\n")
 	}
-	return b.String()
+	return got
 }
 
 // reloaded starts shells that are older than a change and lets them reload:

@@ -67,8 +67,10 @@ func TestEnvLeavesNoTrace(t *testing.T) {
 	if info, _ := os.Stat(dotfiles); info.Mode().Perm() != 0o640 {
 		t.Errorf("mode changed to %v", info.Mode())
 	}
-	if envExists(filepath.Join(home, ".profile")) {
-		t.Error(".profile was created although bash reads .bash_profile")
+	for _, name := range []string{".profile", ".bash_profile"} { // sh reads the one, bash the other
+		if raw, _ := os.ReadFile(filepath.Join(home, name)); !strings.Contains(string(raw), "added by aos env") {
+			t.Errorf("%s does not load the variables", name)
+		}
 	}
 	path, _, _ := envFile(false)
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {

@@ -43,6 +43,11 @@ func TestEditWindowsPath(t *testing.T) {
 	if !changed || added != old+`;C:\New` {
 		t.Errorf("add: %q", added)
 	}
+	if got, _ := editWindowsPath("C:\\a;", `C:\New`, true); got != `C:\a;C:\New;` {
+		t.Errorf("add after a closing separator: %q", got)
+	} else if back, _ := editWindowsPath(got, `C:\New`, false); back != `C:\a;` {
+		t.Errorf("the closing separator was lost: %q", back)
+	}
 	if back, changed := editWindowsPath(added, `C:\New`, false); !changed || back != old {
 		t.Errorf("remove: %q", back)
 	}

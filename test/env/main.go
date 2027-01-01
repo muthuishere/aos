@@ -69,7 +69,14 @@ func main() {
 	if userScope() {
 		scope(*path)
 	}
-	check("nothing is left behind", leftovers() == before, "startup files or registry differ")
+	after := leftovers()
+	var differ []string
+	for what := range before {
+		if after[what] != before[what] {
+			differ = append(differ, what)
+		}
+	}
+	check("nothing is left behind", len(differ) == 0 && len(after) == len(before), fmt.Sprintf("%q differ", differ))
 	if failed > 0 {
 		fmt.Println(failed, "failed")
 		os.Exit(1)
