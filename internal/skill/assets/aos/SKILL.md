@@ -8,9 +8,10 @@ description: >
   recording a demo, sharing the screen with a phone. Use when something should happen
   as soon as the machine or the person does something: a program or call ends, a page
   changes, a device is plugged in, the battery is low, they leave or come back. Use for
-  the machine's own settings: sound, brightness, dark mode, wifi, sleep, lock. Use it
-  instead of osascript, screencapture, caffeinate and similar tools. Not for writing or
-  testing app code, and not for sending mail or chat messages.
+  the machine's own settings: sound, brightness, dark mode, wifi, sleep, lock, lasting
+  environment variables and PATH. Use it instead of osascript, screencapture, caffeinate
+  and similar tools. Not for writing or testing app code, and not for sending mail or
+  chat messages.
 ---
 
 # aos
@@ -58,7 +59,7 @@ One-line jobs ("when the call is over, start X") and how to change a program:
 - **Ask before you end, delete or change something of theirs** that they did not ask you
   to. "Stop what is on port 3000" is the yes; look first what it is, and ask when it is
   not what they would expect. This is about `process kill`,
-  `file delete`, `pkg remove` / `upgrade`, `service remove`, `system restart` /
+  `file delete`, `pkg remove` / `upgrade`, `service remove`, `env` with `--global`, `system restart` /
   `shutdown` / `logout`, and before you record the screen or the microphone.
 - **Their answer is theirs.** Never press a button of `show notice` yourself, and name
   the button that means yes in `--needs-all`, so that nobody approves a text they
@@ -97,6 +98,7 @@ One-line jobs ("when the call is over, start X") and how to change a program:
 | record a demo | `capture video start smart` | [recording-a-demo](references/recording-a-demo.md), flags in [capture-video](references/capture-video.md) |
 | cartoon characters that tell a story | `draw character priya` | [storytelling](references/storytelling.md) |
 | files, sharing a folder, programs, packages, services, clipboard, sound, media, network, disk, trash, power | `serve files DIR --lan`, `exec capture -- CMD`, `process list`, `disk top`, `audio volume 40` | [system-and-files](references/system-and-files.md) |
+| an environment variable or PATH folder that stays, "command not found" | `env set NAME=VALUE`, `env path add DIR`, `env path list --all`; then `eval "$(aos shell reload)"` | [environment](references/environment.md) |
 | several steps in one call | `batch steps.yaml` | [batch](references/batch.md) |
 | several steps with logic between them | `code run prog.js`; ready ones in [scenarios](assets/scenarios/index.md) | [code](references/code.md) |
 | screen on a phone, Linux without a screen, MCP | `remote share`, `headless start --wm`, `serve mcp` | [remote-headless-mcp](references/remote-headless-mcp.md) |

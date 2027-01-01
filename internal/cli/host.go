@@ -54,6 +54,8 @@ var hostTable = map[string]bool{
 
 	// The agent's own machine.
 	"exec": false, "batch": false, "code": false, "process": false, "file": false, "pkg": false, "service": false,
+	// The variables of the machine its programs run on.
+	"env": false, "shell": false,
 	// The memory its own programs run out of: inside WSL that is the WSL machine's.
 	"watch memory": false,
 	"watch file":   false, "watch process": false, "watch url": false, "network": false, "trash": false, "battery": true, "power": true, "disk": true,

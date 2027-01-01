@@ -1,0 +1,3 @@
+Environment variables and PATH folders that stay set after a restart, on macOS, Windows and Linux. The default is you; `--global` is everyone on the machine and needs `sudo`, or on Windows a terminal run as administrator. Without those rights it exits 6 and changes nothing. Programs that are already open keep the old value.
+
+The guides: [Environment variables](../../environment/variables/) and [PATH folders](../../environment/path/).

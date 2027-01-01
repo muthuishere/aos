@@ -1,0 +1,57 @@
+---
+title: Environment variables
+description: aos env sets environment variables that survive a restart, for you or for everyone on the machine, with the same command on macOS, Windows and Linux.
+---
+
+`aos env` sets variables that stay set. You do not edit `.zshrc`, call `setx` or open the registry.
+
+```sh
+aos env set JAVA_HOME=/opt/jdk21
+aos env get JAVA_HOME
+aos env list
+aos env remove JAVA_HOME
+```
+
+**Programs that are already open keep the old value.** Open a new terminal or [reload this one](/aos/environment/reload/), and restart the app.
+
+For the folders your shell finds programs in, see [PATH folders](/aos/environment/path/).
+
+## For you, or for everyone
+
+The default is the current user. `--global` is everyone on the machine, and needs admin rights:
+
+```sh
+sudo aos env set JAVA_HOME=/opt/jdk21 --global       # macOS, Linux
+aos env set JAVA_HOME=C:\jdk21 --global              # Windows, in a terminal run as administrator
+```
+
+- Without the rights it exits 6 and changes nothing. It does not set it for you instead.
+- `sudo` without `--global` is refused, because it would set the variable for root.
+- **When both are set, your value wins.** `list` says so, and removing yours brings the global one back.
+
+## Values
+
+- Spaces, quotes, `$` and backslashes are kept exactly. Quote them for your own shell: `aos env set 'GREETING=it costs $5'`.
+- `echo value | aos env set NAME --stdin` keeps the value out of the shell history.
+- **Not for passwords or keys.** Values are plain text that your other programs can read.
+- Line breaks are refused, and so are names a login or a shell owns, such as `HOME`.
+
+## Where they are stored
+
+| | for you | `--global` | who sees them |
+|---|---|---|---|
+| Windows | `HKCU\Environment` | the machine's `Session Manager\Environment` key | every program started afterwards |
+| macOS | `~/.config/aos/env.sh` | `/etc/aos/env.sh` | zsh and bash, and apps opened from the Dock |
+| Linux | `~/.config/aos/env.sh` | `/etc/aos/env.sh` | zsh and bash; desktop apps after the next login |
+
+On Windows this is the same place as the system's own Environment Variables window. On macOS and Linux, one marked line in the shells' startup files loads the file, and on macOS a login agent passes the variables to apps. Removing the last variable removes the file, the line and the agent.
+
+## Gotchas
+
+- **A value set later in your own `.zshrc` still wins.** On macOS and Linux, `list` shows only what was set with aos.
+- **One run can differ.** `JAVA_HOME=/other ./build.sh` works as always.
+- **Linux cron jobs, systemd units and a plain `bash -c`** do not read these files. Set the variable in the job or the unit.
+- **fish** is not supported.
+- **Inside WSL** it changes WSL. To change Windows from there, run `aos.exe env set NAME=VALUE`. Over SSH it changes the server.
+
+Every flag: [aos env reference](/aos/reference/env/).

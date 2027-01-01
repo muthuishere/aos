@@ -29,6 +29,7 @@ earlier:
 | `process kill <pid\|name> [--force]` · `process kill --port=<n>` | ends a process (or every process listening on the port); `--force` skips the graceful signal |
 | `file delete <path> [--recursive]` | no trash, no undo |
 | `pkg remove <pkg...>` · `pkg upgrade` | changes installed software machine-wide |
+| `env set` / `env remove` / `env path` with `--global` | changes it for every user of the machine |
 | `service remove <name>` | stops a service and deletes its definition |
 | `file write` / `file move` onto an existing path | overwrites it |
 
@@ -150,6 +151,8 @@ aos pkg refresh            # update the index
 aos pkg upgrade            # everything; confirm first
 aos pkg remove ripgrep     # confirm first
 ```
+
+Environment variables and PATH folders that stay set: [environment](environment.md).
 
 ## Hardware and state
 
