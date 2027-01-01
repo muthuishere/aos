@@ -2,7 +2,7 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
-## Unreleased
+## v0.27.0 - 2027-01-01
 
 - `aos env`: environment variables that stay set, for you or with `--global` for everyone on the machine (needs sudo or an administrator). `set`, `get`, `list`, `remove`, and for PATH `path add`, `path list` (`--all` for the whole PATH in search order), `path remove`, one folder at a time so that PATH cannot be wiped. macOS (terminals and apps), Windows (the registry, no length cut as with `setx`) and Linux. Nothing is left behind after the last `remove`. See docs/adr/0012-persistent-environment-variables.md.
 - `aos shell reload`: use changed variables and PATH in a terminal that is already open. On its own it starts a fresh shell in the same window; `eval "$(aos shell reload)"` changes the shell you are in and takes out what was removed (sh, bash, zsh; Git Bash on Windows). PowerShell: open a new tab.

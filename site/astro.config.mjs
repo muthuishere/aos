@@ -22,7 +22,7 @@ const surface = `${registry.commands} commands across ${registry.groups} groups`
 export default defineConfig({
 	site: 'https://muthuishere.github.io',
 	base: '/aos',
-	// The addresses from before the pages were grouped by topic (v0.26.0). Links
+	// The addresses from before the pages were grouped by topic (v0.27.0). Links
 	// to them are out there, in release notes and in older readmes.
 	redirects: {
 		'/what-it-is': '/aos/start/what-it-is/',

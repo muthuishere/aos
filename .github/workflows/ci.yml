@@ -81,3 +81,7 @@ jobs:
           test "$(out/windows/aos.exe env get AOSLIVE_WIN | tr -d '\r')" = from-wsl
           if /opt/check/aos env get AOSLIVE_WIN; then echo "WSL has it too"; exit 1; fi
           out/windows/aos.exe env remove AOSLIVE_WIN
+          # And the other way: inside WSL, aos changes only WSL.
+          /opt/check/aos env set AOSLIVE_WSL=1
+          if out/windows/aos.exe env get AOSLIVE_WSL; then echo "Windows has it too"; exit 1; fi
+          /opt/check/aos env remove AOSLIVE_WSL

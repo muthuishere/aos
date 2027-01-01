@@ -1,6 +1,6 @@
 # ADR 0012: `aos env`, environment variables that stay set
 
-- Status: **Proposed** (issue #170)
+- Status: **Accepted** (owner, issue #170, 2027-01-01)
 - Date: 2027-01-01
 
 ## Context
