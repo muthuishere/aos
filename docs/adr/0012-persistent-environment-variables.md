@@ -93,8 +93,8 @@ A value keeps its type; `%NAME%` parts of other PATH entries are not touched.
 | macOS user scope | `test/env` passes: zsh, bash, sh, an app; startup files identical afterwards |
 | Linux, both scopes | `test/env -global -path` passes on Ubuntu 22.04 as root, as a person and with sudo; a second account sees only the global value |
 | Windows user scope | `test/env` passes on Windows 11: a new program and `cmd`; both registry keys identical afterwards |
-| macOS and Windows `--global` | Needs an administrator: the "Live env check" step in CI does it; not run yet |
-| WSL, both scopes, and `aos.exe` from inside it | The "wsl" job in CI does it; not run yet |
+| macOS and Windows `--global`, the real Windows PATH | `test/env` passes on GitHub's runners; on macOS launchd has the global value too |
+| WSL, both scopes, and `aos.exe` from inside it | Passes on a GitHub Windows runner with Ubuntu 24.04; `aos.exe` changed Windows and not WSL |
 
 `sudo` keeps the person's HOME on macOS, so aos under sudo installs no skill and
 leaves its activity log owned by the person.
