@@ -9,6 +9,14 @@
  },
  "trigger": [
   [
+   "set JAVA_HOME permanently to /opt/jdk21 on this machine",
+   true
+  ],
+  [
+   "add ~/.cargo/bin to my PATH so it stays there",
+   true
+  ],
+  [
    "snap my editor to the left two thirds and the terminal to the remaining third",
    true
   ],

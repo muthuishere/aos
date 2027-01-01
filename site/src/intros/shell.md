@@ -1,0 +1,1 @@
+Brings a terminal that is already open up to date with the variables and PATH folders stored by [`aos env`](../env/). The guide: [Reload a terminal](../../environment/reload/).

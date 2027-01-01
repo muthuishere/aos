@@ -2,6 +2,13 @@
 
 Releases before v0.11.0 are described in their tag messages (`git show v0.10.0`).
 
+## Unreleased
+
+- `aos env`: environment variables that stay set, for you or with `--global` for everyone on the machine (needs sudo or an administrator). `set`, `get`, `list`, `remove`, and for PATH `path add`, `path list` (`--all` for the whole PATH in search order), `path remove`, one folder at a time so that PATH cannot be wiped. macOS (terminals and apps), Windows (the registry, no length cut as with `setx`) and Linux. Nothing is left behind after the last `remove`. See docs/adr/0012-persistent-environment-variables.md.
+- `aos shell reload`: use changed variables and PATH in a terminal that is already open. On its own it starts a fresh shell in the same window; `eval "$(aos shell reload)"` changes the shell you are in and takes out what was removed (sh, bash, zsh; Git Bash on Windows). PowerShell: open a new tab.
+- aos run with `sudo` no longer leaves files owned by root in your home (the agent skill, the activity log).
+- Not done for `env`: on macOS a PATH folder is for terminals, not for apps opened from the Dock; fish; on Linux, cron jobs, systemd units and a plain `bash -c`; a restart or new login was not tried on any system, nor Linux desktop apps.
+
 ## v0.26.0 - 2026-12-30
 
 - `aos show notice`: a card with up to four buttons that waits and prints the ID of the pressed one, `timeout` or `closed` (exit 3), for a script or agent that has to ask the person at the screen. It takes no focus, follows light and dark mode, and shows `--code` as it is, with hidden characters written out. `--needs-all=<id>` leaves that button out when the text cannot be shown whole and keeps it off for the first second. `--handler=<program> [-- <args>]` starts a program with the answer, where aos was called. macOS and Windows; from WSL it shows on the Windows desktop.

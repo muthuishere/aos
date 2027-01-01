@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/muthuishere/aos/internal/sys"
 )
 
 // StampFile sits inside an installed skill and holds the hash of the bundle it
@@ -88,6 +90,9 @@ func SetAutoInstall(on bool) {
 func Ensure(env func(string) string) ([]Result, error) {
 	if strings.TrimSpace(env(AutoInstallEnv)) != "" {
 		return nil, nil
+	}
+	if _, _, sudo := sys.SudoUser(); sudo {
+		return nil, nil // the next run without sudo does it, as the right user
 	}
 	if path, err := optOutPath(); err == nil {
 		if _, err := os.Stat(path); err == nil {

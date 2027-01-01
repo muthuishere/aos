@@ -1,0 +1,30 @@
+---
+title: aos shell
+description: The terminal you are in - load changed environment variables and PATH
+sidebar:
+  label: shell
+  order: 1
+---
+
+<p class="cmd-lead">The terminal you are in: load changed environment variables and PATH</p>
+
+1 command. Run `aos shell --help` for the same list from the binary, or [see every group](../commands/).
+
+Brings a terminal that is already open up to date with the variables and PATH folders stored by [`aos env`](../env/). The guide: [Reload a terminal](../../environment/reload/).
+
+## Commands
+
+### aos shell reload
+
+<p class="cmd-lead">Load the stored variables and PATH (aos env) without a new terminal window: on its own it starts a fresh shell in this window, inside eval it changes the shell you are in</p>
+
+Under WSL / SSH: runs inside WSL (where aos was started). [How the host works](../../host/overview/)
+
+```sh
+aos shell reload
+```
+
+```sh
+aos shell reload                 # a fresh shell here; exit goes back
+eval "$(aos shell reload)"       # this shell: sh, bash, zsh; Git Bash on Windows
+```

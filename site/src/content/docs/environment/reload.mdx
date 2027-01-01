@@ -1,0 +1,36 @@
+---
+title: Reload a terminal
+description: aos shell reload loads changed environment variables and PATH folders into a terminal that is already open, on macOS, Linux, WSL and Windows.
+---
+
+A terminal that was open before `aos env set` or `aos env path add` keeps its old values. `aos shell reload` brings it up to date, so you do not need a new window.
+
+```sh
+aos env path add ~/.cargo/bin
+aos shell reload
+```
+
+On its own it starts a **fresh shell in the same window**. `exit` goes back to the old one.
+
+To change **the shell you are in**, and keep its history, folder and own variables:
+
+```sh
+eval "$(aos shell reload)"
+```
+
+This also takes out variables and folders that you removed with aos. Everything else in the shell stays. There are two ways because a program cannot change the shell that started it; `eval` lets the shell do it itself.
+
+| | on its own | with `eval` |
+|---|---|---|
+| macOS, Linux, WSL | your shell, fish too | sh, bash, zsh |
+| Windows, Command Prompt | yes | |
+| Windows, Git Bash | | yes; a removed variable stays until the next terminal |
+| Windows, PowerShell | no: open a new tab | no |
+
+## Gotchas
+
+- **It reloads what aos stores**, not your `.zshrc`. For that, `source ~/.zshrc`.
+- **A value you set by hand in this terminal is replaced** when aos stores that name too.
+- **Apps are not shells.** Restart an editor to give it new values.
+
+See also [Environment variables](/aos/environment/variables/) and [PATH folders](/aos/environment/path/).

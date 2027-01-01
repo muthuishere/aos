@@ -36,6 +36,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `display` | `brightness`, `of`, `list`, `active`, `focused`, `modes`, `mode`, `mirror` |  |
 | `doctor` |  | `aos doctor` |
 | `draw` | `aos draw`, `text`, `bubble`, `image`, `character`, `stop`, `config`, `fonts`, `cover`, `cover list`, `cover stop`, `cover update` |  |
+| `env` |  | `set`, `get`, `list`, `remove`, `path list`, `path add`, `path remove` |
 | `exec` |  | `run`, `capture`, `shell` |
 | `file` | `recent` | `read`, `write`, `append`, `list`, `stat`, `mkdir`, `copy`, `move`, `delete`, `search` |
 | `find` | `aos find` |  |
@@ -61,6 +62,7 @@ per command as `"host": "windows-host"` or `"host": "local"`.
 | `say` | `aos say`, `voices`, `wait`, `stop` |  |
 | `serve` |  | `mcp`, `tools`, `files` |
 | `service` |  | `create`, `remove`, `start`, `stop`, `status`, `list` |
+| `shell` |  | `reload` |
 | `shortcuts` | `list`, `run` |  |
 | `show` | `notice` |  |
 | `skill` |  | `install`, `uninstall`, `show`, `path` |

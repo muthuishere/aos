@@ -32,3 +32,52 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test ./...
+      # Real scopes on a throwaway machine: `--global` needs an administrator,
+      # which the runners have and a developer's machine should not need.
+      - name: Live env check
+        shell: bash
+        run: |
+          mkdir -p out && go build -o out/ ./cmd/aos ./test/env
+          if [ "$RUNNER_OS" = Windows ]; then
+            out/env.exe -global -path
+            exit
+          fi
+          out/env -path
+          sudo out/env -global -path
+          if [ "$RUNNER_OS" = macOS ]; then
+            sudo out/aos env set AOSLIVE_APP=1 --global
+            test "$(launchctl getenv AOSLIVE_APP)" = 1
+            sudo out/aos env remove AOSLIVE_APP --global
+            test -z "$(launchctl getenv AOSLIVE_APP)"
+          fi
+
+  # `aos env` and `aos shell reload` inside a real WSL, and Windows from there.
+  wsl:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: stable }
+      - name: Build
+        shell: bash
+        run: |
+          mkdir -p out/linux out/windows
+          GOOS=linux CGO_ENABLED=0 go build -o out/linux/ ./cmd/aos ./test/env
+          go build -o out/windows/ ./cmd/aos
+      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with: { distribution: Ubuntu-24.04, additional-packages: zsh sudo }
+      - name: Live env check in WSL
+        shell: wsl-bash {0}
+        run: |
+          set -eu
+          uname -r
+          mkdir -p /opt/check && cp out/linux/* /opt/check/ && chmod -R a+rx /opt/check
+          /opt/check/env -global -path
+          useradd -m -s /bin/bash bob
+          su - bob -c "/opt/check/env -path"
+          # From inside WSL, aos.exe changes Windows and leaves WSL alone.
+          export AOS_NO_SKILL_AUTOINSTALL=1
+          out/windows/aos.exe env set AOSLIVE_WIN=from-wsl
+          test "$(out/windows/aos.exe env get AOSLIVE_WIN | tr -d '\r')" = from-wsl
+          if /opt/check/aos env get AOSLIVE_WIN; then echo "WSL has it too"; exit 1; fi
+          out/windows/aos.exe env remove AOSLIVE_WIN

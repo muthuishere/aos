@@ -216,6 +216,22 @@ or sudo. Every service aos creates is namespaced `aos.<name>`, and
 `list` and `remove` only ever see that namespace: this CLI cannot delete a
 service it did not create.
 
+## Environment variables
+
+```sh
+aos env set JAVA_HOME=/opt/jdk21        # for you
+aos env path add /opt/jdk21/bin
+aos env list && aos env path list       # path list --all: the whole PATH
+aos env remove JAVA_HOME
+aos shell reload                        # use the change in this window
+sudo aos env set JAVA_HOME=/opt/jdk21 --global   # for everyone; Windows: a terminal run as administrator
+```
+
+They stay set after a restart, on macOS, Windows and Linux. Programs that are
+already open keep the old value; `aos shell reload` updates a terminal. Values are plain text, so not for passwords.
+Guides: [environment variables](https://muthuishere.github.io/aos/environment/variables/)
+and [PATH folders](https://muthuishere.github.io/aos/environment/path/).
+
 ## Headless machines
 
 Most of aos needs no screen at all. On a server, in CI, or in a container,
@@ -266,8 +282,8 @@ not offering it — it will try, fail, and try again.
 
 ## Command groups
 
-219 public commands in 49 groups (`aos commands --all`; 226 in 51 groups counting
-hidden ones). `aos doctor` reports how many this machine can run: 222 of 226 on
+250 public commands in 57 groups (`aos commands --all`; 259 in 59 groups counting
+hidden ones). `aos doctor` reports how many this machine can run: 255 of 259 on
 macOS, where `headless start` and `stop` are Linux-only and `notify hold` and
 `power awake-hold` are Windows-only.
 
@@ -275,7 +291,7 @@ macOS, where `headless start` and `stop` are Linux-only and `notify hold` and
 |---|---|
 | **Desktop** | `window` (list · focus · move to zone/split/coords · resize · wait · text · save a layout · arrange it back), `tab` (list · focus · open · send · close · read · type · click browser and terminal tabs), `browser-ext` (run scripts in your own browser's pages · listen for page events), `display` (list · brightness · modes · mirror · `of` a window), `mouse`, `key`, `permission`, `app`, `focus` (Do Not Disturb), `menu`, `shortcuts` |
 | **Point** | `find` locates a button, menu or text by its label · `draw` puts a click-through arrow, ring or box with a sign on screen · `draw cover` blacks out a window, part of it or a token, and follows the window · `color` reads a pixel |
-| **Machine** | `system` (lock · sleep · info · load · memory · thermal · uptime · restart · shutdown · logout), `process`, `power`, `battery`, `network` (status · wifi · captive-portal · wifi-qr · speed · ports · vpn · public-ip), `audio`, `bluetooth`, `media`, `appearance`, `disk` (list · usage · top · eject), `trash`, `font`, `pkg`, `debug` |
+| **Machine** | `system` (lock · sleep · info · load · memory · thermal · uptime · restart · shutdown · logout), `process`, `power`, `battery`, `network` (status · wifi · captive-portal · wifi-qr · speed · ports · vpn · public-ip), `audio`, `bluetooth`, `media`, `appearance`, `disk` (list · usage · top · eject), `trash`, `font`, `pkg`, `env` (set · get · list · remove variables · `path` add · list · remove; `--global` for everyone), `shell` (reload), `debug` |
 | **Content** | `capture` (screenshot · video · text · qr), `clipboard`, `file`, `exec`, `open`, `launch` (`--or-focus`), `webapp`, `subtitle`, `say`, `notify`, `batch`, `code` |
 | **Remote** | `remote` — hand this screen and its input to a browser on the LAN, for as long as the command runs |
 | **Watch** | `watch` — wait for something to happen: a tab, window text, a URL, the network, idle, lock and sleep, a process, the battery, a monitor, a device, the camera or mic, the clipboard, a file. Exits 0 when the condition is met, 3 on timeout |

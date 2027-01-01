@@ -152,6 +152,14 @@ export default defineConfig({
 					],
 				},
 				{
+					label: 'Environment and PATH',
+					items: [
+						{ label: "Environment variables", slug: 'environment/variables' },
+						{ label: "PATH folders", slug: 'environment/path' },
+						{ label: "Reload a terminal", slug: 'environment/reload' },
+					],
+				},
+				{
 					label: 'Servers and sharing',
 					items: [
 						{ label: "Headless machines", slug: 'machines/headless' },

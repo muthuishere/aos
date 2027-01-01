@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/muthuishere/aos/internal/sys"
 )
 
 // Span is one unit of work, shaped like an OTLP span.
@@ -145,7 +147,12 @@ func (r *Recorder) Record(span Span) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := os.MkdirAll(r.dir, 0o755); err != nil {
+	uid, gid, sudo := sys.SudoUser()
+	if sudo {
+		if _, err := os.Stat(r.dir); err != nil {
+			return // do not make root-owned folders in the person's home
+		}
+	} else if err := os.MkdirAll(r.dir, 0o755); err != nil {
 		return
 	}
 	file, err := os.OpenFile(r.Path(time.Unix(0, span.StartNanos)),
@@ -154,6 +161,9 @@ func (r *Recorder) Record(span Span) {
 		return
 	}
 	defer file.Close()
+	if sudo {
+		_ = file.Chown(uid, gid) // today's file must stay writable without sudo
+	}
 	file.Write(append(line, '\n'))
 }
 

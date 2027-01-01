@@ -1,0 +1,61 @@
+---
+title: PATH folders
+description: Add, list and remove folders in PATH with aos env path, for you or for everyone, without editing shell files or risking the rest of PATH.
+---
+
+PATH is the list of folders your shell looks in for programs. `aos env path` changes it one folder at a time, so the rest stays as it is.
+
+```sh
+aos env path add /opt/jdk21/bin
+aos env path list
+aos env path remove /opt/jdk21/bin
+```
+
+A folder is added at the end. Adding it twice changes nothing. Open a new terminal to use it, or [reload this one](/aos/environment/reload/).
+
+For everyone on the machine, add `--global` and run it with `sudo`, or on Windows in a terminal run as administrator:
+
+```sh
+sudo aos env path add /opt/jdk21/bin --global
+```
+
+## See the whole PATH
+
+`list` shows the folders that are stored. On macOS and Linux those are the ones added with aos. `--all` shows every folder, in the order they are searched, and where it comes from:
+
+```console
+$ aos env path list --all
+other   /usr/local/bin
+other   /usr/bin
+other   /bin
+global  /opt/tools/bin
+user    /opt/jdk21/bin
+user    /opt/old/bin  (no such folder)
+```
+
+| | |
+|---|---|
+| `user` | added for you |
+| `global` | added for everyone |
+| `other` | from your own shell files, an installer or the system. `remove` does not touch these |
+| `(no such folder)` | the folder was deleted or never existed |
+| `(not in this terminal yet: open a new one)` | stored, but this terminal is older than the change |
+
+`--json` gives the same as data.
+
+## "Command not found" after an install
+
+```sh
+aos env path list --all          # is the program's folder there?
+aos env path add ~/.cargo/bin    # no: add it
+aos shell reload                 # and use it in this window
+```
+
+## Gotchas
+
+- **`aos env set PATH=...` is refused.** One typo there would hide every program on the machine.
+- **macOS: terminals only.** Apps opened from the Dock keep the system PATH, because macOS has no way to add to it, only to replace it.
+- **Windows:** the other entries, including `%NAME%` parts, stay exactly as they were. `setx` would cut a PATH at 1,024 characters; this does not.
+- **Linux cron jobs and systemd units** have a PATH of their own.
+
+Variables: [Environment variables](/aos/environment/variables/). Every flag: [aos env reference](/aos/reference/env/).
